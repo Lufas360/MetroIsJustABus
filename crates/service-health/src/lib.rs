@@ -33,22 +33,28 @@ fn handle(mut stream: TcpStream, service: &str, page: Option<&str>) -> io::Resul
     stream.flush()
 }
 
-fn response(request: &str, service: &str, page: Option<&str>) -> (&'static str, &'static str, String) {
+fn response(
+    request: &str,
+    service: &str,
+    page: Option<&str>,
+) -> (&'static str, &'static str, String) {
     match request.split_whitespace().collect::<Vec<_>>().as_slice() {
         ["GET", "/healthz", "HTTP/1.0" | "HTTP/1.1"] => (
             "200 OK",
             "application/json",
             format!("{{\"status\":\"ok\",\"service\":\"{service}\"}}"),
         ),
-        ["GET", "/", "HTTP/1.0" | "HTTP/1.1"] if page.is_some() => {
-            (
-                "200 OK",
-                "text/html; charset=utf-8",
-                page.unwrap_or_default().to_owned(),
-            )
-        }
+        ["GET", "/", "HTTP/1.0" | "HTTP/1.1"] if page.is_some() => (
+            "200 OK",
+            "text/html; charset=utf-8",
+            page.unwrap_or_default().to_owned(),
+        ),
         ["GET", _, "HTTP/1.0" | "HTTP/1.1"] => ("404 Not Found", "text/plain", "Not found".into()),
-        _ => ("400 Bad Request", "text/plain", "Unsupported request".into()),
+        _ => (
+            "400 Bad Request",
+            "text/plain",
+            "Unsupported request".into(),
+        ),
     }
 }
 
@@ -79,7 +85,10 @@ mod tests {
 
     #[test]
     fn only_web_serves_the_passenger_page() {
-        assert_eq!(response("GET / HTTP/1.1", "core-api", None).0, "404 Not Found");
+        assert_eq!(
+            response("GET / HTTP/1.1", "core-api", None).0,
+            "404 Not Found"
+        );
         assert_eq!(
             response("GET / HTTP/1.1", "passenger-web", Some("<h1>Metro</h1>")).2,
             "<h1>Metro</h1>"
