@@ -83,9 +83,10 @@ GitHub publication succeeded with approved access outside the sandbox.
 
 ## Verification in this session
 
-Debug/release builds, three Rust unit tests, four deployment fault-injection tests,
-documentation with warnings denied, Compose configuration, and shell/configuration
-syntax checks passed. Process integration could not run because socket binding was
-denied. Formatting/Clippy and Docker runtime checks could not run because their
-components/daemon were unavailable. See `docs/evidence/ai-log.csv` for the record.
-Do not treat generated workflow files as evidence of a successful GitHub run.
+After correcting the initial CI formatting failure, local formatting, Clippy,
+three Rust unit tests, doc tests, debug builds, documentation with warnings denied,
+and all seven process/deployment tests passed with approved sandbox access.
+Compose configuration validation passed. Earlier release builds and syntax checks
+are recorded in the evidence log. Local Docker runtime checks remain unverified
+because the daemon is unavailable. See `docs/evidence/ai-log.csv` for actual GitHub
+run results; generated workflow files alone do not establish successful CI.
