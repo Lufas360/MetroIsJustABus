@@ -1,0 +1,23 @@
+# MetroIsJustABus agent context
+
+Read `README.md`, `docs/requirements.md`, and the applicable ADRs before changing
+behavior. The source project brief is
+`Automated_Software_Development_Project_Complete.v1.0.pdf`. Proposed architecture
+and unanswered requirements are not confirmed stakeholder decisions.
+
+- Keep core backend, notifications, and passenger web independently deployable.
+  The current HTTP code is a health-only scaffold; replace it before adding APIs.
+- Link behavior changes to requirement IDs and meaningful validation. Include
+  concurrency, duplicates, timeout and recovery scenarios when the behavior needs them.
+- Record AI tasks, actual checks, failures, corrections, and human review in
+  `docs/evidence/ai-log.csv`; never invent evidence or elapsed effort.
+- Use GitButler for version-control inspection and changes. Use `but diff` for
+  changes and `but status` for topology. Keep focused branches and stack dependent
+  work above its dependency. Preserve unrelated work.
+- Update with `but pull --check`, then `but pull`. Publish authorized stacks with
+  `but pr new <top-branch> --draft -t`. Do not use raw Git writes or `gh pr create`.
+- Before completing code work, run formatting, Clippy, unit/doc tests, process
+  integration tests and relevant container checks from the README. Report any
+  checks blocked by the environment as unverified.
+- Do not claim GitHub Actions, a deployed environment, domain functionality, or
+  production readiness based only on generated configuration or health probes.
