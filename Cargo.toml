@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/service-health", "services/core-api", "services/notifications", "web"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+[workspace.dependencies]
+service-health = { path = "crates/service-health" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+strip = true
