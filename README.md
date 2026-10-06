@@ -74,10 +74,12 @@ with `but pull --check` followed by `but pull`. Publish an authorized stack from
 its top branch using `but pr new <top-branch> --draft -t`; do not use `gh pr create`
 for stacked PRs.
 
-At the time of bootstrap, the local target/push remote is `gb-local/main` and
-`gb-local`, respectively. Connect the GitHub remote and seed its `main` from the
-local initialization commit before selecting `origin/main` as the GitButler target
-and publishing the stack. The Codex environment cannot currently reach GitHub.
+The GitButler target is `origin/main` and the push remote is `origin`. GitHub
+`main` contains only empty initialization commits; the bootstrap is available for
+review as a dependent draft stack: [Rust foundation](https://github.com/Lufas360/MetroIsJustABus/pull/1),
+[CI and delivery](https://github.com/Lufas360/MetroIsJustABus/pull/2), and
+[project documentation](https://github.com/Lufas360/MetroIsJustABus/pull/3).
+GitHub publication succeeded with approved access outside the sandbox.
 
 ## Verification in this session
 

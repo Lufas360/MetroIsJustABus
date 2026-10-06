@@ -15,6 +15,8 @@ access; Docker daemon, rustfmt, and Clippy were unavailable. A native browser at
 also failed to provide usable GitHub access. The process integration test attempt
 was blocked by the sandbox denying socket binding. The user subsequently created
 the private GitHub repository and initialized the local repository successfully
-from their terminal. Local commits can now be created, but GitHub access remains
-blocked and the local push remote is still `gb-local`. These are environment
-limitations, not evidence of successful publication or deployment.
+from their terminal. On 2026-10-06, approved access outside the sandbox allowed
+GitHub publication: an empty `main` baseline and three dependent draft PRs.
+The target/push remote is now `origin/main`/`origin`. Earlier environment limits
+remain historical evidence; publication does not establish successful CI,
+container runtime checks, or deployment.
