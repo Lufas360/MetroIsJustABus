@@ -1,0 +1,4 @@
+node_modules
+dist
+Cargo.toml
+src/main.rs
