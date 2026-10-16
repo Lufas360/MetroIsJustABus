@@ -88,5 +88,7 @@ three Rust unit tests, doc tests, debug builds, documentation with warnings deni
 and all seven process/deployment tests passed with approved sandbox access.
 Compose configuration validation passed. Earlier release builds and syntax checks
 are recorded in the evidence log. Local Docker runtime checks remain unverified
-because the daemon is unavailable. See `docs/evidence/ai-log.csv` for actual GitHub
-run results; generated workflow files alone do not establish successful CI.
+because the daemon is unavailable. GitHub Actions [CI/delivery run](https://github.com/Lufas360/MetroIsJustABus/actions/runs/37443093107)
+and [documentation stack run](https://github.com/Lufas360/MetroIsJustABus/actions/runs/37443097413)
+passed Rust checks and container build, smoke, outage/recovery, and artifact checks.
+Development deployment was skipped on these PR runs. See `docs/evidence/ai-log.csv`.
