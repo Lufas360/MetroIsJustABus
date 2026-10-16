@@ -88,6 +88,7 @@ const rationale = {
   'D-09': 'Offline validation needs conflict resolution when one single-use ticket is used on two offline devices, which is out of proportion to the timeline. The failure behaviour is made explicit instead.',
   'D-10': 'Real data makes the system and demo credible and fixes the geography. The network is small enough (5 lines, about 42 stations) to model completely.',
   'D-11': 'No external identity dependency. Device keys separate machine identities from people.',
+  'D-13': 'Keeps the model simple (no schedule versions) while past delays stay meaningful because each delay stores the time it was compared with. Small, valuable operational events are kept; high-volume GPS pings are not. Auditing staff and security events gives accountability without duplicating passenger records already kept in orders and tickets.',
   'D-12': 'Keeps the number of deployables manageable for five people while keeping the independent boundaries the brief requires (p.8).',
 }
 
@@ -101,7 +102,7 @@ const ambiguities = [
   ['AMB-07', 'Missing', 'Notification channels, delivery latency and history are unspecified.', 'D-08, FR-33. Latency open.'],
   ['AMB-08', 'Missing', 'Authentication and authorization of passengers, staff and devices are not described.', 'D-11, FR-42, FR-43.'],
   ['AMB-09', 'Ambiguity', 'Schedules vary by "day of the week or other operational conditions" (p.7).', 'FR-01.4 (day types). Other conditions are modelled as disruptions (assumption).'],
-  ['AMB-10', 'Ambiguity', '"Historical information may be relevant" (p.8): which information and for how long.', 'FR-41. Retention period open.'],
+  ['AMB-10', 'Ambiguity', '"Historical information may be relevant" (p.8): which information and for how long.', 'D-13, FR-41, FR-44..46, A-05.'],
   ['AMB-11', 'Ambiguity', 'Precedence between overlapping or conflicting disruptions.', 'FR-14 (operator overrides telemetry). Overlaps open.'],
   ['AMB-12', 'Missing', 'No network data (lines, stops, schedules) is provided.', 'D-10, FR-01.1/2. Data source open.'],
   ['AMB-13', 'Missing', 'No performance, availability or load targets.', 'Open question.'],
@@ -141,7 +142,7 @@ const trace = [
   ['Trip occupancy and capacity (p.7)', 'FR-05, FR-11, FR-29..31', 'telemetry-gateway, core-api'],
   ['Accounts, subscriptions, notifying affected passengers, preferences (p.7)', 'FR-06, FR-07, FR-32..35, FR-42', 'notifications, core-api'],
   ['Staff maintain network, tickets and disruptions; changes notify (p.7)', 'FR-08, FR-34, FR-36..38, FR-40', 'core-api, notifications'],
-  ['Information lifecycles and history (p.7-8)', 'FR-41', 'core-api'],
+  ['Information lifecycles and history (p.7-8)', 'FR-41, FR-44..46', 'core-api, passenger-web'],
   ['Partial failures must not stop unrelated functionality (p.8)', 'NFR-03, NFR-10', 'all'],
   ['No duplicate tickets, validations or notifications (p.8)', 'FR-12, FR-19, FR-26, FR-35', 'core-api, notifications, telemetry-gateway'],
   ['Distributed architecture minimum (p.8)', 'NFR-01, NFR-08', 'all'],

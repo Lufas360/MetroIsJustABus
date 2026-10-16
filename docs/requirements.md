@@ -92,7 +92,10 @@ No domain requirements are implemented by the health scaffold.
 | FR-38 | Manage ticket types and prices; look up tickets; void tickets | Brief p.7 | Admin tests |
 | FR-39 | Live fleet map, delays, occupancy dashboard, validation history and statistics | Brief p.7 | UI tests |
 | FR-40 | Register buses and validators; issue and revoke device API keys | D-11 | Auth tests |
-| FR-41 | Audit log of staff changes (who, what, when); history kept for schedules, disruptions, validations | Brief p.7-8 | Audit tests |
+| FR-41 | Append-only audit log of staff changes (who, what, when, before/after values) and security events (logins, failed logins, device key issue/revoke), written in the same transaction as the change | Brief p.7-8, D-13 | Audit tests incl. rollback leaves no entry |
+| FR-44 | Schedule edits overwrite the current schedule (no versions); every stop event and delay stores the scheduled time it was compared with, so past delays stay correct | D-13 | Delay history survives schedule edit |
+| FR-45 | Operational history is kept permanently: stop events, delays, passenger counts, disruptions, validations; raw position pings only in the telemetry stream (~1 day) | D-13, A-04 | Persistence and retention tests |
+| FR-46 | Admins have an audit log page with filters (who, what, when); operators see operational history; passengers see only their own tickets, validations and notifications | D-13 | Role-based view tests |
 
 ### Accounts and security (refines FR-06)
 
@@ -126,6 +129,7 @@ No domain requirements are implemented by the health scaffold.
 | D-10 | Real Coimbra Metrobus network: all 5 lines, real shapes, accurate map | FR-01.x, FR-16 |
 | D-11 | Email + password auth; device API keys for buses and validators | FR-17, FR-24, FR-40, FR-42, FR-43 |
 | D-12 | Admin and validator served by the web app; five backend services | NFR-08 |
+| D-13 | History: schedules overwritten with audit log; operational events kept permanently, raw pings short-lived; audit covers staff and security events; admin audit page, passengers see own history | FR-41, FR-44..46 |
 
 ## Assumptions
 
@@ -136,12 +140,14 @@ No domain requirements are implemented by the health scaffold.
 - A-03: Prices are illustrative, not the operator's real fares. Intermodal MOVE-C
   tickets are out of scope.
 - A-04: Losing an individual GPS ping is acceptable; losing a domain event is not.
+- A-05: Business history is never deleted during the project. A real-world retention
+  and data-protection policy is out of scope and only documented.
 
 ## Scope
 
 - MVP: network + map, telemetry with delays, single ride purchase, QR validation,
   delay notification, basic admin.
-- Then: 3-day and monthly passes, auto-renewal, occupancy dashboards, audit log.
+- Then: 3-day and monthly passes, auto-renewal, occupancy dashboards, audit log and history views.
 - Stretch: rotating QR tokens (anti-screenshot), refunds, fare-evasion report (FR-31).
 
 ## Open questions
