@@ -3,7 +3,6 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates crates
 COPY services services
-COPY web web
 RUN cargo build --release --workspace --locked
 
 FROM debian:bookworm-slim AS runtime

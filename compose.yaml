@@ -1,37 +1,108 @@
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-rust-env: &rust-env
+  BIND_ADDRESS: 0.0.0.0:8080
+  NATS_URL: nats://nats:4222
+  LOG_FORMAT: ${LOG_FORMAT:-text}
+
 services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: metro
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-metro}
+      POSTGRES_DB: core
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "metro", "-d", "core"]
+      interval: 5s
+      retries: 10
+
+  nats:
+    image: nats:2.11-alpine
+    restart: unless-stopped
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - natsdata:/data
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${NATS_PORT:-4222}:4222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      retries: 10
+
   core-api:
+    <<: *hardened
     image: metro-core-api:${IMAGE_TAG:-local}
-    build:
-      context: .
-      args:
-        BINARY: core-api
+    build: { context: ., args: { BINARY: core-api } }
+    environment:
+      <<: *rust-env
+      DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/core
+    depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+
   notifications:
+    <<: *hardened
     image: metro-notifications:${IMAGE_TAG:-local}
-    build:
-      context: .
-      args:
-        BINARY: notifications
+    build: { context: ., args: { BINARY: notifications } }
+    environment:
+      <<: *rust-env
+      DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/notifications
+    depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${NOTIFICATIONS_PORT:-8081}:8080"
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+
+  telemetry-gateway:
+    <<: *hardened
+    image: metro-telemetry-gateway:${IMAGE_TAG:-local}
+    build: { context: ., args: { BINARY: telemetry-gateway } }
+    environment:
+      <<: *rust-env
+      DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
+    depends_on: [nats]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-8083}:8080"
+
+  bus-simulator:
+    <<: *hardened
+    image: metro-bus-simulator:${IMAGE_TAG:-local}
+    build: { context: ., args: { BINARY: bus-simulator } }
+    environment:
+      <<: *rust-env
+      GATEWAY_URL: http://telemetry-gateway:8080
+      DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
+    depends_on: [telemetry-gateway]
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${SIMULATOR_PORT:-8084}:8080"
+
+  payment-mock:
+    <<: *hardened
+    image: metro-payment-mock:${IMAGE_TAG:-local}
+    build: { context: ., args: { BINARY: payment-mock } }
+    environment:
+      <<: *rust-env
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PAYMENT_PORT:-8085}:8080"
+
   passenger-web:
+    <<: *hardened
     image: metro-passenger-web:${IMAGE_TAG:-local}
-    build:
-      context: .
-      args:
-        BINARY: passenger-web
+    build: { context: ./web }
+    tmpfs: [/tmp]
+    depends_on: [core-api, notifications]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-8082}:8080"
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+
+volumes:
+  pgdata:
+  natsdata:
