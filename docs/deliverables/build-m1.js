@@ -220,6 +220,7 @@ const body = [
   bullet('**Public information** on the Coimbra Metrobus (Sistema de Mobilidade do Mondego, operated by Metro Mondego), used for the network model.'),
   bullet('**Repository:** docs/requirements.md is the source of truth; this document is generated from it.'),
   h2('1.3 Conventions'),
+  bullet('Every requirement is stated as "MetroIsJustABus shall ...".'),
   bullet('**FR / NFR / PROC:** functional, non-functional and process requirements. FR-01..08 and NFR-01..07 restate the brief; higher numbers and dotted IDs (FR-01.1) refine them.'),
   bullet('**D-NN** decisions, **A-NN** assumptions, **AMB-NN** ambiguities and gaps found in the brief.'),
   bullet('**Source** names the brief page or decision a requirement comes from; **Verification** names how it will be checked.'),
