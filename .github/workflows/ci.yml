@@ -46,9 +46,35 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  web:
+    name: Web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
   containers:
     name: Container checks
-    needs: checks
+    needs: [checks, web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -61,15 +87,18 @@ jobs:
         run: |
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
-          docker compose stop notifications
+          # Core must keep serving while supporting components are down (NFR-10).
+          docker compose stop notifications bus-simulator telemetry-gateway nats
           python3 scripts/smoke.py --core-only
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
       - name: Package the tested images and deployment configuration
         run: |
           mkdir -p artifacts/scripts
-          docker save metro-core-api:$IMAGE_TAG metro-notifications:$IMAGE_TAG metro-passenger-web:$IMAGE_TAG > artifacts/images.tar
-          cp compose.yaml artifacts/
+          images=$(docker compose config --images | sort -u)
+          echo "$images"
+          docker save $images > artifacts/images.tar
+          cp -r compose.yaml deploy artifacts/
           cp scripts/deploy.sh scripts/smoke.py artifacts/scripts/
           printf '%s\n' "$IMAGE_TAG" > artifacts/source-sha
           cd artifacts
