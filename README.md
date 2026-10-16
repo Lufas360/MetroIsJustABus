@@ -1,36 +1,58 @@
 # MetroIsJustABus
 
-Rust starter for the Automated Software Engineering 2026/2027 course project.
-Based on `Automated_Software_Development_Project_Complete.v1.0.pdf` (2026-09-29).
+Course project for Automated Software Engineering 2026/2027, based on
+`Automated_Software_Development_Project_Complete.v1.0.pdf` (2026-09-29).
+Requirements: [docs/requirements.md](docs/requirements.md). Architecture and work split:
+[docs/project-start.md](docs/project-start.md).
 
-This scaffold builds and tests three independently deployable processes: `core-api`,
-`notifications`, and `passenger-web`. They currently expose only health endpoints;
-the web process also serves a placeholder passenger page. Domain functionality,
-component communication, persistence, authentication, and production infrastructure
-remain to be implemented. The tiny standard-library HTTP server is for bootstrap
-checks only; replace it with Axum/Tokio before implementing application APIs.
+The scaffold runs every component with a thin end-to-end path (simulated buses ->
+telemetry gateway -> NATS -> core API -> live map). Domain features are stubbed:
+scaffolded endpoints return `501` with the requirement ID that implements them.
+
+| Component | Port | Path |
+| --- | --- | --- |
+| `core-api` | 8080 | `services/core-api` |
+| `notifications` | 8081 | `services/notifications` |
+| `passenger-web` (React) | 8082 | `web` |
+| `telemetry-gateway` | 8083 | `services/telemetry-gateway` |
+| `bus-simulator` | 8084 | `services/bus-simulator` |
+| `payment-mock` | 8085 | `services/payment-mock` |
+| PostgreSQL / NATS | 5432 / 4222 | `deploy/`, Compose |
+
+Shared Rust code: `crates/platform` (server, health, DB/NATS helpers) and
+`crates/contracts` (events and DTOs; change with care, NFR-02).
 
 ## Start locally
 
-Install Rust via [rustup](https://rustup.rs/) and Docker with Compose v2.
-The toolchain is pinned in `rust-toolchain.toml`; commit `Cargo.lock` changes.
+Install Rust via [rustup](https://rustup.rs/), Node.js 22+, and Docker with Compose v2.
+The Rust toolchain is pinned in `rust-toolchain.toml`; commit `Cargo.lock` and
+`web/package-lock.json` changes.
 
 ```sh
+# Backend checks
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
 python3 -m unittest discover -s tests -v
+
+# Web checks
+(cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build)
+
+# Whole system
+cp .env.example .env   # change ports here if 5432 etc. are taken
 docker compose up --build -d --wait
 python3 scripts/smoke.py
 ```
 
-Open <http://localhost:8082>. Core and notification probes are at
-<http://localhost:8080/healthz> and <http://localhost:8081/healthz>.
-Use `docker compose down` to stop the local stack. To run without Docker, use
-`cargo run -p core-api`, `cargo run -p notifications`, and
-`cargo run -p passenger-web` in separate terminals. Host processes bind to loopback
-by default; container processes bind to their container interface.
+Open <http://localhost:8082> to see the live map. `/healthz` is liveness and
+`/readyz` reports database/NATS reachability on every Rust service.
+
+Fast loop while working on one component: run the infrastructure and everything else
+in Compose, stop the component you are changing and run it on the host, e.g.
+`docker compose stop core-api && cargo run -p core-api` (defaults point at
+`127.0.0.1` for PostgreSQL and NATS), or `cd web && npm run dev` (Vite proxies `/api`
+to the local services). Use `docker compose down` to stop, `down -v` to also delete data.
 
 ## CI and delivery
 

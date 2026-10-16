@@ -4,3 +4,5 @@ artifacts
 .env
 .env.*
 *.pdf
+web/node_modules
+web/dist

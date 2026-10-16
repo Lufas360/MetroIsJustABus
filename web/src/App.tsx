@@ -1,0 +1,37 @@
+import { NavLink, Route, Routes } from 'react-router-dom'
+import MapPage from './pages/MapPage'
+import Placeholder from './pages/Placeholder'
+
+export default function App() {
+  return (
+    <div className="app">
+      <header className="topbar">
+        <strong>MetroIsJustABus</strong>
+        <nav>
+          <NavLink to="/" end>Mapa</NavLink>
+          <NavLink to="/tickets">Bilhetes</NavLink>
+          <NavLink to="/validator">Validador</NavLink>
+          <NavLink to="/admin">Admin</NavLink>
+        </nav>
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<MapPage />} />
+          <Route
+            path="/tickets"
+            element={<Placeholder title="Bilhetes" requirements="FR-03, FR-18..23" />}
+          />
+          <Route
+            path="/validator"
+            element={<Placeholder title="Validador" requirements="FR-24..28" />}
+          />
+          <Route
+            path="/admin"
+            element={<Placeholder title="Operação" requirements="FR-36..41" />}
+          />
+          <Route path="*" element={<Placeholder title="Página não encontrada" />} />
+        </Routes>
+      </main>
+    </div>
+  )
+}
