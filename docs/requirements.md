@@ -154,11 +154,10 @@ No domain requirements are implemented by the health scaffold.
 ## Open questions
 
 - Data source for stations, shapes and timetables: official GTFS feed if available,
-  otherwise OpenStreetMap + official timetable PDFs. Owner: TBD.
+  otherwise OpenStreetMap + official timetable PDFs.
 - Bus capacity per vehicle type, and the thresholds for low/medium/full.
 - Ticket prices.
 - Which latency/availability/load targets should tests enforce?
 - Does NATS + outbox satisfy the teaching staff's expected async boundary?
-- Which hosting resources and runner facilities are available to the team?
 
 Record each new answer with its source, date, owner, and affected requirement IDs.

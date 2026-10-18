@@ -219,7 +219,7 @@ const body = [
   bullet('**Project brief:** Automated_Software_Development_Project_Complete.v1.0.pdf, version 1.0 (29 September 2026). Cited as "Brief p.N" or "(p.N)".'),
   bullet('**Team decisions:** requirements session of 16 October 2026, recorded as D-01..D-12 (Section 7).'),
   bullet('**Public information** on the Coimbra Metrobus (Sistema de Mobilidade do Mondego, operated by Metro Mondego), used for the network model.'),
-  bullet('**Repository:** docs/requirements.md is the source of truth; this document is generated from it.'),
+  bullet('**Repository:** docs/requirements.md is the document made by the team that served as the source of truth; this document is generated from it.'),
   h2('1.3 Conventions'),
   bullet('Every requirement is stated as "MetroIsJustABus shall ...".'),
   bullet('**FR / NFR / PROC:** functional, non-functional and process requirements. FR-01..08 and NFR-01..07 restate the brief; higher numbers and dotted IDs (FR-01.1) refine them.'),
@@ -254,7 +254,7 @@ const body = [
 
   h1('5. Process requirements'),
   ...reqTable(brief.filter(isProc)),
-  p('The brief weights process, agentic engineering and the analysis of evidence at 60% of the grade. PROC-01 therefore applies to every activity, including this requirements work (Section 12).'),
+  p('PROC-01 applies to every activity, including this requirements work (Section 12).'),
 
   h1('6. Ambiguities, inconsistencies and missing information'),
   p('Found by analysing the brief section by section. Each is resolved by a decision, requirement or assumption, or is still open (Section 9).', { keepNext: true }),
@@ -280,7 +280,7 @@ const body = [
   h2('10.3 Consistency and failure handling'),
   bullet('Each service owns its data; no service reads another service\'s database.'),
   bullet('Core domain events are written to an outbox in the same transaction as the change and relayed to JetStream; event ids double as deduplication ids, and consumers keep an inbox of processed ids. This gives at-least-once delivery with idempotent effects.'),
-  bullet('Retryable operations (purchase, validation, telemetry) carry idempotency keys or sequence numbers.'),
+  bullet('Retriable operations (purchase, validation, telemetry) carry idempotency keys or sequence numbers.'),
   bullet('Services start without their dependencies, report readiness separately from liveness, and reconnect on their own. Core keeps serving the network and validating issued tickets while notifications, telemetry or payment are down (NFR-10).'),
   p('The full rationale is in ADR 0002 (docs/adr/0002-components-and-messaging.md).'),
 
