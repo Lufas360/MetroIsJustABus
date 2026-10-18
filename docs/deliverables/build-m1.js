@@ -89,6 +89,7 @@ const rationale = {
   'D-10': 'Real data makes the system and demo credible and fixes the geography. The network is small enough (5 lines, about 42 stations) to model completely.',
   'D-11': 'No external identity dependency. Device keys separate machine identities from people.',
   'D-13': 'Keeps the model simple (no schedule versions) while past delays stay meaningful because each delay stores the time it was compared with. Small, valuable operational events are kept; high-volume GPS pings are not. Auditing staff and security events gives accountability without duplicating passenger records already kept in orders and tickets.',
+  'D-14': 'The brief only says validations "may" affect occupancy (p.7). Door sensors count everyone who boards, including passengers without a valid ticket, so they measure occupancy directly. Keeping ticketing out avoids double counting and coupling, so a failure in one cannot corrupt the other.',
   'D-12': 'Keeps the number of deployables manageable for five people while keeping the independent boundaries the brief requires (p.8).',
 }
 
@@ -97,7 +98,7 @@ const ambiguities = [
   ['AMB-02', 'Missing', 'How tickets are paid for is not mentioned.', 'D-04, FR-19..21.'],
   ['AMB-03', 'Ambiguity', 'Validity "may depend on ... previous validations" (p.7): transfers and repeated scans are undefined.', 'FR-18 (60 min with transfers), FR-26.'],
   ['AMB-04', 'Missing', 'Trips may be delayed or disrupted (p.7), but the brief does not say how the system learns about it.', 'D-01, D-07, FR-10, FR-14.'],
-  ['AMB-05', 'Ambiguity', '"Passenger activity, including ticket validations, may affect the occupancy" (p.7): the signal, how occupancy decreases, and whether capacity is enforced are unspecified.', 'D-06, FR-11, FR-30.'],
+  ['AMB-05', 'Ambiguity', '"Passenger activity, including ticket validations, may affect the occupancy" (p.7): the signal, how occupancy decreases, and whether capacity is enforced are unspecified.', 'D-06, D-14: occupancy only from door sensors; validations never affect it (FR-11, FR-30).'],
   ['AMB-06', 'Ambiguity', 'Capacity visible to passengers "where appropriate" (p.7).', 'D-06, FR-29.'],
   ['AMB-07', 'Missing', 'Notification channels, delivery latency and history are unspecified.', 'D-08, FR-33. Latency open.'],
   ['AMB-08', 'Missing', 'Authentication and authorization of passengers, staff and devices are not described.', 'D-11, FR-42, FR-43.'],
@@ -107,7 +108,7 @@ const ambiguities = [
   ['AMB-12', 'Missing', 'No network data (lines, stops, schedules) is provided.', 'D-10, FR-01.1/2. Data source open.'],
   ['AMB-13', 'Missing', 'No performance, availability or load targets.', 'Open question.'],
   ['AMB-14', 'Inconsistency', 'A "core backend responsible for the main functionality" is required, yet "a single backend ... through a REST API does not satisfy" the requirement (p.8); the core boundary is unclear.', 'NFR-08, D-12, ADR 0002.'],
-  ['AMB-15', 'Inconsistency', 'The project constitution treats trip capacity as an invariant under concurrency, while D-06 makes capacity advisory.', 'Counters must stay consistent under concurrent updates, but capacity is not a hard limit. Constitution wording to be reconciled.'],
+  ['AMB-15', 'Inconsistency', 'The project constitution treats trip capacity as an invariant under concurrency, while D-06 makes capacity advisory.', 'Constitution amended to v1.1.0 (D-14): occupancy comes only from door sensors, is independent of ticketing, and capacity is advisory.'],
   ['AMB-16', 'Ambiguity', 'Validation behaviour when components are unavailable, given "without ... recording the same validation" twice (p.8).', 'D-09, FR-25, FR-26.'],
   ['AMB-17', 'Missing', 'Time zone and time handling are not mentioned, though validity depends on time.', 'NFR-11, A-02.'],
 ]
@@ -261,7 +262,7 @@ const body = [
 
   h1('7. Decisions and rationale'),
   table(['ID', 'Decision', 'Affects', 'Rationale'],
-    tableAfter('## Decisions log (2026-10-16, team)').map(([id, d, a]) => [id, d, a, rationale[id]]),
+    tableAfter('## Decisions log (team; D-01..D-13 on 2026-10-16, D-14 on 2026-10-18)').map(([id, d, a]) => [id, d, a, rationale[id]]),
     [750, 2700, 1500, 4650]), spacer(),
 
   h1('8. Assumptions'),

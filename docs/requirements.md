@@ -42,7 +42,7 @@ No domain requirements are implemented by the health scaffold.
 | --- | --- | --- | --- |
 | FR-09 | MetroIsJustABus shall receive a position report (vehicle, trip, lat/lon, timestamp, sequence number) from each bus about every 5 s. | D-01 | Contract test |
 | FR-10 | MetroIsJustABus shall receive stop arrival and departure times from buses and derive each trip's delay against the schedule. | D-01 | Delay calculation unit tests |
-| FR-11 | MetroIsJustABus shall derive occupancy from the boarded/alighted counts reported by buses at each stop. | D-06 | Occupancy derivation tests |
+| FR-11 | MetroIsJustABus shall derive occupancy only from the boarded/alighted counts reported by each bus's door sensors at each stop. | D-06, D-14 | Occupancy derivation tests |
 | FR-12 | MetroIsJustABus shall deduplicate telemetry by (vehicle, sequence) and ignore out-of-order positions that arrive late. | NFR-03 | Duplicate/reorder tests |
 | FR-13 | MetroIsJustABus shall show a bus as "position unknown" when it has not reported for more than 30 s. | NFR-03 | Timeout test |
 | FR-14 | MetroIsJustABus shall automatically create a disruption when a delay exceeds 5 min, and let operators edit, dismiss or extend it, with operator changes taking precedence over telemetry. | D-07 | Integration test incl. override precedence |
@@ -71,8 +71,8 @@ No domain requirements are implemented by the health scaffold.
 | ID | Requirement | Source | Verification |
 | --- | --- | --- | --- |
 | FR-29 | MetroIsJustABus shall show staff the exact occupancy and capacity of each trip, and passengers a coarse level (low/medium/full). | D-06 | Role-based view tests |
-| FR-30 | MetroIsJustABus shall treat capacity as advisory and never refuse a validation because a bus is full. | D-06 | Test |
-| FR-31 | MetroIsJustABus shall let staff compare validations with boarding counts per trip as a fare-evasion indicator. | D-06 | Report test |
+| FR-30 | MetroIsJustABus shall keep ticketing and occupancy independent: a validation never changes occupancy, and occupancy or capacity never causes a validation to be refused. | D-06, D-14 | Validation leaves occupancy unchanged; full bus still validates |
+| FR-31 | MetroIsJustABus shall give staff a read-only report comparing validations with door-sensor boarding counts per trip as a fare-evasion indicator. | D-06, D-14 | Report test; report changes neither value |
 
 ### Notifications (refines FR-06, FR-07)
 
@@ -113,7 +113,7 @@ No domain requirements are implemented by the health scaffold.
 | NFR-10 | MetroIsJustABus shall keep schedule browsing and validation of already-issued tickets available while notifications, telemetry or payment are down. | Brief p.8 | Component-down tests |
 | NFR-11 | MetroIsJustABus shall store all times in UTC, display them in Europe/Lisbon time, and not use an accelerated simulation clock. | A-02 | Timezone boundary tests |
 
-## Decisions log (2026-10-16, team)
+## Decisions log (team; D-01..D-13 on 2026-10-16, D-14 on 2026-10-18)
 
 | ID | Decision | Affects |
 | --- | --- | --- |
@@ -130,6 +130,7 @@ No domain requirements are implemented by the health scaffold.
 | D-11 | Email + password auth; device API keys for buses and validators | FR-17, FR-24, FR-40, FR-42, FR-43 |
 | D-12 | Admin and validator served by the web app; five backend services | NFR-08 |
 | D-13 | History: schedules overwritten with audit log; operational events kept permanently, raw pings short-lived; audit covers staff and security events; admin audit page, passengers see own history | FR-41, FR-44..46 |
+| D-14 | Ticketing and occupancy are separate: occupancy comes only from door sensors, validations never affect it; FR-31 stays as a read-only report | FR-11, FR-30, FR-31, constitution IV |
 
 ## Assumptions
 

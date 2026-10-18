@@ -1,15 +1,16 @@
 <!--
 Sync Impact Report
-Version change: (unratified template) -> 1.0.0
-Modified principles: none renamed; all five template principle slots filled
-  I. Independent Deployable Components
-  II. Requirements Traceability and Honest Status
-  III. Contract-First Communication
-  IV. Failure-Aware Correctness (NON-NEGOTIABLE)
-  V. Verified AI-Assisted Development
-Added sections: Delivery and Technology Constraints; Development Workflow and Quality Gates
+Version change: 1.0.0 -> 1.1.0 (2026-10-18)
+Modified principles:
+  IV. Failure-Aware Correctness: "trip capacity (FR-05)" was named as a concurrency
+      invariant, implying an enforced limit. Replaced by decision D-14: occupancy is
+      derived only from bus door sensors, is independent of ticketing, and capacity is
+      advisory. Resolves inconsistency AMB-15 in the M1 requirements document.
+Added sections: none
 Removed sections: none
+Previous change: (unratified template) -> 1.0.0 (2026-10-14), all five principles filled.
 Follow-up TODOs:
+  - Amendment 1.1.0 needs approval by the team members owning core-api and telemetry.
   - RATIFICATION_DATE set to the date of first adoption in this repository (2026-10-14);
     the team has not yet formally reviewed it. Confirm or correct after team review.
   - Open questions in docs/requirements.md remain unanswered stakeholder decisions and are
@@ -54,8 +55,10 @@ tested interfaces.
 ### IV. Failure-Aware Correctness (NON-NEGOTIABLE)
 Behavior that crosses a process, network or persistence boundary MUST define and test its
 handling of concurrency, duplicate requests or events (idempotency), timeouts, retries,
-partial outages and recovery (NFR-03). Invariants such as ticket validity (FR-04) and
-trip capacity (FR-05) MUST be tested under concurrent access. A notification outage MUST
+partial outages and recovery (NFR-03). Ticket validity (FR-04) MUST be tested under
+concurrent access. Occupancy (FR-05, FR-11) MUST be derived only from bus door-sensor
+counts and MUST tolerate duplicate and out-of-order telemetry; ticketing and occupancy
+MUST NOT change each other, and capacity is advisory (FR-30). A notification outage MUST
 NOT make core functionality unavailable, and recovery MUST be demonstrated by a test.
 
 Rationale: distributed correctness defects are rarely found by happy-path tests, and the
@@ -116,4 +119,4 @@ This constitution supersedes other project practices where they conflict. `AGENT
   constitution; deviations MUST be justified in the PR description and, if lasting,
   recorded in an ADR.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-10-14
+**Version**: 1.1.0 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-10-18
