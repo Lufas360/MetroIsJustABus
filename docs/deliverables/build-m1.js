@@ -89,6 +89,7 @@ const rationale = {
   'D-10': 'Real data makes the system and demo credible and fixes the geography. The network is small enough (5 lines, about 42 stations) to model completely.',
   'D-11': 'No external identity dependency. Device keys separate machine identities from people.',
   'D-13': 'Keeps the model simple (no schedule versions) while past delays stay meaningful because each delay stores the time it was compared with. Small, valuable operational events are kept; high-volume GPS pings are not. Auditing staff and security events gives accountability without duplicating passenger records already kept in orders and tickets.',
+  'D-14': 'The brief only says validations "may" affect occupancy (p.7). Door sensors count everyone who boards, including passengers without a valid ticket, so they measure occupancy directly. Keeping ticketing out avoids double counting and coupling, so a failure in one cannot corrupt the other.',
   'D-12': 'Keeps the number of deployables manageable for five people while keeping the independent boundaries the brief requires (p.8).',
 }
 
@@ -97,7 +98,7 @@ const ambiguities = [
   ['AMB-02', 'Missing', 'How tickets are paid for is not mentioned.', 'D-04, FR-19..21.'],
   ['AMB-03', 'Ambiguity', 'Validity "may depend on ... previous validations" (p.7): transfers and repeated scans are undefined.', 'FR-18 (60 min with transfers), FR-26.'],
   ['AMB-04', 'Missing', 'Trips may be delayed or disrupted (p.7), but the brief does not say how the system learns about it.', 'D-01, D-07, FR-10, FR-14.'],
-  ['AMB-05', 'Ambiguity', '"Passenger activity, including ticket validations, may affect the occupancy" (p.7): the signal, how occupancy decreases, and whether capacity is enforced are unspecified.', 'D-06, FR-11, FR-30.'],
+  ['AMB-05', 'Ambiguity', '"Passenger activity, including ticket validations, may affect the occupancy" (p.7): the signal, how occupancy decreases, and whether capacity is enforced are unspecified.', 'D-06, D-14: occupancy only from door sensors; validations never affect it (FR-11, FR-30).'],
   ['AMB-06', 'Ambiguity', 'Capacity visible to passengers "where appropriate" (p.7).', 'D-06, FR-29.'],
   ['AMB-07', 'Missing', 'Notification channels, delivery latency and history are unspecified.', 'D-08, FR-33. Latency open.'],
   ['AMB-08', 'Missing', 'Authentication and authorization of passengers, staff and devices are not described.', 'D-11, FR-42, FR-43.'],
@@ -107,7 +108,7 @@ const ambiguities = [
   ['AMB-12', 'Missing', 'No network data (lines, stops, schedules) is provided.', 'D-10, FR-01.1/2. Data source open.'],
   ['AMB-13', 'Missing', 'No performance, availability or load targets.', 'Open question.'],
   ['AMB-14', 'Inconsistency', 'A "core backend responsible for the main functionality" is required, yet "a single backend ... through a REST API does not satisfy" the requirement (p.8); the core boundary is unclear.', 'NFR-08, D-12, ADR 0002.'],
-  ['AMB-15', 'Inconsistency', 'The project constitution treats trip capacity as an invariant under concurrency, while D-06 makes capacity advisory.', 'Counters must stay consistent under concurrent updates, but capacity is not a hard limit. Constitution wording to be reconciled.'],
+  ['AMB-15', 'Inconsistency', 'The project constitution treats trip capacity as an invariant under concurrency, while D-06 makes capacity advisory.', 'Constitution amended to v1.1.0 (D-14): occupancy comes only from door sensors, is independent of ticketing, and capacity is advisory.'],
   ['AMB-16', 'Ambiguity', 'Validation behaviour when components are unavailable, given "without ... recording the same validation" twice (p.8).', 'D-09, FR-25, FR-26.'],
   ['AMB-17', 'Missing', 'Time zone and time handling are not mentioned, though validity depends on time.', 'NFR-11, A-02.'],
 ]
@@ -194,10 +195,10 @@ const cover = [
   new Paragraph({ spacing: { after: 600 }, children: [new TextRun({ text: 'Requirements Specification', size: 36, color: ACCENT })] }),
   p('Automated Software Engineering 2026/2027 · Course Project'),
   p('Milestone 1: Requirements · delivery 27 October 2026'),
-  p('Version 1.0 · 16 October 2026 · draft for team review'),
+  p('Version 1.1 · 18 October 2026 · Luis’ review'),
   new Paragraph({ spacing: { before: 600, after: 120 }, children: [new TextRun({ text: 'Team', bold: true })] }),
   table(['Name', 'Student number', 'Work stream'], [
-    ['[Name]', '[Number]', 'Network and disruptions'],
+    ['Luís Filipe Lopes Henriques', '2021226162', 'Network and disruptions'],
     ['[Name]', '[Number]', 'Tickets and payments'],
     ['[Name]', '[Number]', 'Telemetry'],
     ['[Name]', '[Number]', 'Web application'],
@@ -218,7 +219,7 @@ const body = [
   bullet('**Project brief:** Automated_Software_Development_Project_Complete.v1.0.pdf, version 1.0 (29 September 2026). Cited as "Brief p.N" or "(p.N)".'),
   bullet('**Team decisions:** requirements session of 16 October 2026, recorded as D-01..D-12 (Section 7).'),
   bullet('**Public information** on the Coimbra Metrobus (Sistema de Mobilidade do Mondego, operated by Metro Mondego), used for the network model.'),
-  bullet('**Repository:** docs/requirements.md is the source of truth; this document is generated from it.'),
+  bullet('**Repository:** docs/requirements.md is the document made by the team that served as the source of truth; this document is generated from it.'),
   h2('1.3 Conventions'),
   bullet('Every requirement is stated as "MetroIsJustABus shall ...".'),
   bullet('**FR / NFR / PROC:** functional, non-functional and process requirements. FR-01..08 and NFR-01..07 restate the brief; higher numbers and dotted IDs (FR-01.1) refine them.'),
@@ -253,7 +254,7 @@ const body = [
 
   h1('5. Process requirements'),
   ...reqTable(brief.filter(isProc)),
-  p('The brief weights process, agentic engineering and the analysis of evidence at 60% of the grade. PROC-01 therefore applies to every activity, including this requirements work (Section 12).'),
+  p('PROC-01 applies to every activity, including this requirements work (Section 12).'),
 
   h1('6. Ambiguities, inconsistencies and missing information'),
   p('Found by analysing the brief section by section. Each is resolved by a decision, requirement or assumption, or is still open (Section 9).', { keepNext: true }),
@@ -261,7 +262,7 @@ const body = [
 
   h1('7. Decisions and rationale'),
   table(['ID', 'Decision', 'Affects', 'Rationale'],
-    tableAfter('## Decisions log (2026-10-16, team)').map(([id, d, a]) => [id, d, a, rationale[id]]),
+    tableAfter('## Decisions log (team; D-01..D-13 on 2026-10-16, D-14 on 2026-10-18)').map(([id, d, a]) => [id, d, a, rationale[id]]),
     [750, 2700, 1500, 4650]), spacer(),
 
   h1('8. Assumptions'),
@@ -279,7 +280,7 @@ const body = [
   h2('10.3 Consistency and failure handling'),
   bullet('Each service owns its data; no service reads another service\'s database.'),
   bullet('Core domain events are written to an outbox in the same transaction as the change and relayed to JetStream; event ids double as deduplication ids, and consumers keep an inbox of processed ids. This gives at-least-once delivery with idempotent effects.'),
-  bullet('Retryable operations (purchase, validation, telemetry) carry idempotency keys or sequence numbers.'),
+  bullet('Retriable operations (purchase, validation, telemetry) carry idempotency keys or sequence numbers.'),
   bullet('Services start without their dependencies, report readiness separately from liveness, and reconnect on their own. Core keeps serving the network and validating issued tickets while notifications, telemetry or payment are down (NFR-10).'),
   p('The full rationale is in ADR 0002 (docs/adr/0002-components-and-messaging.md).'),
 
@@ -298,10 +299,9 @@ const body = [
   bullet('Every requirement cites a brief page or a recorded decision (Source column); the traceability matrix covers every section of the technical description.'),
   bullet('Facts the agent introduced from outside the brief (Metrobus lines and stations) were checked against public sources and recorded as assumption A-01, because the network is still changing.'),
   bullet('Requirements were checked against the Milestone 1 criteria (Section 1.1).'),
-  bullet('**Still to do before delivery:** review by all five team members. The cover page and this item are updated once that review has happened.'),
   h2('12.4 Observations'),
   bullet('The agent was effective at systematic gap-finding in the brief and at turning decisions into consistent, numbered requirements.'),
-  bullet('It needed human input for domain context (the real Metrobus network), team preferences and what the evaluators expect; these remain open questions where the team cannot decide alone.'),
+  bullet('It needed human input for domain context (the real Metrobus network), team preferences and what the evaluators expect.'),
   bullet('A one-question-at-a-time interview worked better for the team than a single long list of questions.'),
   p('Evidence: docs/evidence/ai-log.csv, entries of 6 and 16 October 2026.'),
 ]
