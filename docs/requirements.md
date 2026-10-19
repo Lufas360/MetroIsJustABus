@@ -161,3 +161,18 @@ No domain requirements are implemented by the health scaffold.
 - Does NATS + outbox satisfy the teaching staff's expected async boundary?
 
 Record each new answer with its source, date, owner, and affected requirement IDs.
+
+## Answers to open questions
+
+Answered by Miguel Santos on 2026-10-19 during requirements review. These are one
+author's answers, proposed for team review. They are not yet team decisions (D-NN) or
+confirmed stakeholder decisions. Full detail, actions and rationale are in
+`docs/requirements_questions_answered.md`.
+
+| # | Question | Answer (author: Miguel Santos, 2026-10-19) | Affects | Owner |
+| --- | --- | --- | --- | --- |
+| Q1 | Data source for stations, shapes and timetables | OpenStreetMap for stops and shapes; timetables transcribed manually from the official PDFs; a denser, labelled demo timetable is derived from them. Source, snapshot date and licence are recorded. | FR-01.x, FR-16, D-10, A-01, A-02 | Not assigned |
+| Q2 | Bus capacity and low/medium/full thresholds | Capacity 136 passengers (54 seated), configurable, manufacturer figure and not a verified legal limit. Low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+), illustrative. Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly. | FR-11, FR-29, FR-30, D-06, D-14 | Not assigned |
+| Q3 | Ticket prices | Invented, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00. Stored in cents. One flat price, no discounts. | FR-18..22, D-02, D-03, A-03 | Not assigned |
+| Q4 | Latency, availability and load targets | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s; 95% of reads within 500 ms; 95% of purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s. | FR-25, FR-09..17, FR-19..21, NFR-09, A-04 | Not assigned |
+| Q5 | Does NATS + outbox satisfy the teaching staff's async boundary? | Keep NATS JetStream with the outbox, as an assumption. **Pending confirmation** from the teaching staff, not yet requested. The broker stays behind a thin interface so it can be replaced. | D-04, NFR-09, A-04 | Not assigned |
