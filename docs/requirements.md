@@ -35,6 +35,7 @@ No domain requirements are implemented by the health scaffold.
 | FR-01.2 | MetroIsJustABus shall store each line's route shape (polyline) and the coordinates of each stop. | D-10 | Map renders shapes; data validation test |
 | FR-01.3 | MetroIsJustABus shall show passengers an interactive map of the real network with lines, stations and live buses. | D-10 | E2E/UI test |
 | FR-01.4 | MetroIsJustABus shall support schedules that vary by day type (weekday/weekend); timetables may be simplified to regular headways. | Brief p.7, D-10 | Schedule query tests |
+| FR-01.5 | MetroIsJustABus shall take stop coordinates and route shapes from OpenStreetMap and timetables from the official operator PDFs transcribed manually, derive a denser demo timetable labelled as derived, and record the source, snapshot date and licence of the data. | D-15 | Seed data review; source record present |
 
 ### Bus telemetry (refines FR-02, FR-05)
 
@@ -54,7 +55,7 @@ No domain requirements are implemented by the health scaffold.
 
 | ID | Requirement | Source | Verification |
 | --- | --- | --- | --- |
-| FR-18 | MetroIsJustABus shall offer three ticket types: single ride (valid 60 min from first validation, transfers allowed), 3-day pass and auto-renewing monthly pass. | D-02 | Validity boundary tests |
+| FR-18 | MetroIsJustABus shall offer three ticket types: single ride (valid 60 min from first validation, transfers allowed, EUR 1.50), 3-day pass (EUR 6.00) and auto-renewing monthly pass (EUR 30.00), with prices stored in cents, one flat price per type and no discounts. | D-02, D-17 | Validity boundary tests |
 | FR-19 | MetroIsJustABus shall process purchases as order PENDING -> payment -> PAID -> ticket ISSUED, using one idempotency key end to end. | D-04 | Retry/timeout tests: never double charge or double issue |
 | FR-20 | MetroIsJustABus shall include a mock payment service whose test cards produce approval, decline, timeout and slow response. | D-04 | Contract and failure tests |
 | FR-21 | MetroIsJustABus shall automatically reconcile payments that were approved but did not result in an issued ticket. | NFR-03 | Crash-between-steps test |
@@ -70,9 +71,10 @@ No domain requirements are implemented by the health scaffold.
 
 | ID | Requirement | Source | Verification |
 | --- | --- | --- | --- |
-| FR-29 | MetroIsJustABus shall show staff the exact occupancy and capacity of each trip, and passengers a coarse level (low/medium/full). | D-06 | Role-based view tests |
+| FR-29 | MetroIsJustABus shall show staff the exact occupancy and capacity of each trip, and passengers a coarse level: low below 40% of capacity, medium 40% to 80%, full above 80%, computed from the count clamped to 0..capacity. | D-06, D-16 | Role-based view and threshold boundary tests |
 | FR-30 | MetroIsJustABus shall keep ticketing and occupancy independent: a validation never changes occupancy, and occupancy or capacity never causes a validation to be refused. | D-06, D-14 | Validation leaves occupancy unchanged; full bus still validates |
 | FR-31 | MetroIsJustABus shall give staff a read-only report comparing validations with door-sensor boarding counts per trip as a fare-evasion indicator. | D-06, D-14 | Report test; report changes neither value |
+| FR-47 | MetroIsJustABus shall store a configurable passenger capacity per bus (default 136, of which 54 seated; manufacturer figure, not a verified legal limit) and flag to staff any reported count outside 0..capacity as a sensor anomaly. | D-16 | Capacity configuration and anomaly tests |
 
 ### Notifications (refines FR-06, FR-07)
 
@@ -112,8 +114,13 @@ No domain requirements are implemented by the health scaffold.
 | NFR-09 | MetroIsJustABus shall exchange asynchronous events through NATS JetStream, publishing core domain events through a transactional outbox and telemetry directly. | D-04 | Lost-event and redelivery tests |
 | NFR-10 | MetroIsJustABus shall keep schedule browsing and validation of already-issued tickets available while notifications, telemetry or payment are down. | Brief p.8 | Component-down tests |
 | NFR-11 | MetroIsJustABus shall store all times in UTC, display them in Europe/Lisbon time, and not use an accelerated simulation clock. | A-02 | Timezone boundary tests |
+| NFR-12 | MetroIsJustABus shall, with 100 concurrent passengers and 35 buses reporting every 5 s, show a bus position no older than 10 s, complete 95% of validations within 1 s, 95% of reads within 500 ms and 95% of purchases within 3 s. | D-18 | Load test at stated concurrency |
+| NFR-13 | MetroIsJustABus shall lose no domain event across a service restart and shall recover a killed service within 60 s. No availability percentage is set. | D-18, A-04 | Kill/restart and event-count tests |
 
-## Decisions log (team; D-01..D-13 on 2026-10-16, D-14 on 2026-10-18)
+## Decisions log
+
+Team decisions: D-01..D-13 on 2026-10-16, D-14 on 2026-10-18. D-15..D-18 come from
+Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-27.
 
 | ID | Decision | Affects |
 | --- | --- | --- |
@@ -131,6 +138,10 @@ No domain requirements are implemented by the health scaffold.
 | D-12 | Admin and validator served by the web app; five backend services | NFR-08 |
 | D-13 | History: schedules overwritten with audit log; operational events kept permanently, raw pings short-lived; audit covers staff and security events; admin audit page, passengers see own history | FR-41, FR-44..46 |
 | D-14 | Ticketing and occupancy are separate: occupancy comes only from door sensors, validations never affect it; FR-31 stays as a read-only report | FR-11, FR-30, FR-31, constitution IV |
+| D-15 | Network data: OpenStreetMap for stops and shapes, official PDF timetables transcribed manually, and a denser demo timetable derived from them and labelled as such; source, snapshot date and licence recorded | FR-01.1, FR-01.2, FR-01.5, FR-16, A-01, A-02 |
+| D-16 | Bus capacity 136 passengers (54 seated), configurable; manufacturer figure, not a verified legal limit. Illustrative levels: low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+). Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly | FR-11, FR-29, FR-30, FR-47 |
+| D-17 | Invented prices, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00; stored in cents, one flat price per type, no discounts | FR-18..22, A-03 |
+| D-18 | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s, reads within 500 ms and purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s | NFR-12, NFR-13 |
 
 ## Assumptions
 
@@ -143,6 +154,10 @@ No domain requirements are implemented by the health scaffold.
 - A-04: Losing an individual GPS ping is acceptable; losing a domain event is not.
 - A-05: Business history is never deleted during the project. A real-world retention
   and data-protection policy is out of scope and only documented.
+- A-06: NATS JetStream with a transactional outbox satisfies the teaching staff's expected
+  asynchronous boundary. Confirmed by Miguel Santos on 2026-10-27; no separate confirmation
+  from the teaching staff is recorded. The broker stays behind a thin interface so it can
+  be replaced.
 
 ## Scope
 
@@ -153,26 +168,17 @@ No domain requirements are implemented by the health scaffold.
 
 ## Open questions
 
-- Data source for stations, shapes and timetables: official GTFS feed if available,
-  otherwise OpenStreetMap + official timetable PDFs.
-- Bus capacity per vehicle type, and the thresholds for low/medium/full.
-- Ticket prices.
-- Which latency/availability/load targets should tests enforce?
-- Does NATS + outbox satisfy the teaching staff's expected async boundary?
-
-Record each new answer with its source, date, owner, and affected requirement IDs.
+None. The five original questions are answered below; Q5 is recorded as assumption A-06.
 
 ## Answers to open questions
 
-Answered by Miguel Santos on 2026-10-19 during requirements review. These are one
-author's answers, proposed for team review. They are not yet team decisions (D-NN) or
-confirmed stakeholder decisions. Full detail, actions and rationale are in
-`docs/requirements_questions_answered.md`.
+Answered by Miguel Santos on 2026-10-19 during requirements review. The team approved
+Q1 to Q4 as decisions D-15..D-18 and accepted Q5 as assumption A-06 on 2026-10-27.
 
-| # | Question | Answer (author: Miguel Santos, 2026-10-19) | Affects | Owner |
+| # | Question | Answer (author: Miguel Santos, 2026-10-19) | Affects | Recorded as |
 | --- | --- | --- | --- | --- |
-| Q1 | Data source for stations, shapes and timetables | OpenStreetMap for stops and shapes; timetables transcribed manually from the official PDFs; a denser, labelled demo timetable is derived from them. Source, snapshot date and licence are recorded. | FR-01.x, FR-16, D-10, A-01, A-02 | Not assigned |
-| Q2 | Bus capacity and low/medium/full thresholds | Capacity 136 passengers (54 seated), configurable, manufacturer figure and not a verified legal limit. Low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+), illustrative. Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly. | FR-11, FR-29, FR-30, D-06, D-14 | Not assigned |
-| Q3 | Ticket prices | Invented, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00. Stored in cents. One flat price, no discounts. | FR-18..22, D-02, D-03, A-03 | Not assigned |
-| Q4 | Latency, availability and load targets | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s; 95% of reads within 500 ms; 95% of purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s. | FR-25, FR-09..17, FR-19..21, NFR-09, A-04 | Not assigned |
-| Q5 | Does NATS + outbox satisfy the teaching staff's async boundary? | Keep NATS JetStream with the outbox, as an assumption. **Pending confirmation** from the teaching staff, not yet requested. The broker stays behind a thin interface so it can be replaced. | D-04, NFR-09, A-04 | Not assigned |
+| Q1 | Data source for stations, shapes and timetables | OpenStreetMap for stops and shapes; timetables transcribed manually from the official PDFs; a denser, labelled demo timetable is derived from them. Source, snapshot date and licence are recorded. | FR-01.x, FR-16, A-01, A-02 | D-15, FR-01.5 |
+| Q2 | Bus capacity and low/medium/full thresholds | Capacity 136 passengers (54 seated), configurable, manufacturer figure and not a verified legal limit. Low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+), illustrative. Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly. | FR-11, FR-29, FR-30, FR-47 | D-16, FR-29, FR-47 |
+| Q3 | Ticket prices | Invented, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00. Stored in cents. One flat price, no discounts. | FR-18..22, A-03 | D-17, FR-18 |
+| Q4 | Latency, availability and load targets | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s; 95% of reads within 500 ms; 95% of purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s. | FR-25, FR-09..17, FR-19..21, NFR-09, A-04 | D-18, NFR-12, NFR-13 |
+| Q5 | Does NATS + outbox satisfy the teaching staff's async boundary? | Keep NATS JetStream with the outbox, as an assumption. The broker stays behind a thin interface so it can be replaced. | NFR-09, A-04 | A-06 |
