@@ -73,8 +73,8 @@ No domain requirements are implemented by the health scaffold.
 | --- | --- | --- | --- |
 | FR-29 | MetroIsJustABus shall show staff the exact occupancy and capacity of each trip, and passengers a coarse level: low below 40% of capacity, medium 40% to 80%, full above 80%, computed from the count clamped to 0..capacity. | D-06, D-16 | Role-based view and threshold boundary tests |
 | FR-30 | MetroIsJustABus shall keep ticketing and occupancy independent: a validation never changes occupancy, and occupancy or capacity never causes a validation to be refused. | D-06, D-14 | Validation leaves occupancy unchanged; full bus still validates |
-| FR-47 | MetroIsJustABus shall store a configurable passenger capacity per bus (default 136, of which 54 seated; manufacturer figure, not a verified legal limit) and flag to staff any reported count outside 0..capacity as a sensor anomaly. | D-16 | Capacity configuration and anomaly tests |
 | FR-31 | MetroIsJustABus shall give staff a read-only report comparing validations with door-sensor boarding counts per trip as a fare-evasion indicator. | D-06, D-14 | Report test; report changes neither value |
+| FR-47 | MetroIsJustABus shall store a configurable passenger capacity per bus (default 136, of which 54 seated; manufacturer figure, not a verified legal limit) and flag to staff any reported count outside 0..capacity as a sensor anomaly. | D-16 | Capacity configuration and anomaly tests |
 
 ### Notifications (refines FR-06, FR-07)
 
@@ -114,14 +114,13 @@ No domain requirements are implemented by the health scaffold.
 | NFR-09 | MetroIsJustABus shall exchange asynchronous events through NATS JetStream, publishing core domain events through a transactional outbox and telemetry directly. | D-04 | Lost-event and redelivery tests |
 | NFR-10 | MetroIsJustABus shall keep schedule browsing and validation of already-issued tickets available while notifications, telemetry or payment are down. | Brief p.8 | Component-down tests |
 | NFR-11 | MetroIsJustABus shall store all times in UTC, display them in Europe/Lisbon time, and not use an accelerated simulation clock. | A-02 | Timezone boundary tests |
-| NFR-12 | MetroIsJustABus shall, with 100 concurrent passengers and 35 buses reporting every 5 s, show a bus position no older than 10 s, complete 95% of validations within 1 s, 95% of reads within 500 ms and 95% of purchases within 3 s. These targets are illustrative. | D-18 | Load test at stated concurrency |
+| NFR-12 | MetroIsJustABus shall, with 100 concurrent passengers and 35 buses reporting every 5 s, show a bus position no older than 10 s, complete 95% of validations within 1 s, 95% of reads within 500 ms and 95% of purchases within 3 s. | D-18 | Load test at stated concurrency |
 | NFR-13 | MetroIsJustABus shall lose no domain event across a service restart and shall recover a killed service within 60 s. No availability percentage is set. | D-18, A-04 | Kill/restart and event-count tests |
 
 ## Decisions log
 
 Team decisions: D-01..D-13 on 2026-10-16, D-14 on 2026-10-18. D-15..D-18 come from
-Miguel Santos's answers of 2026-10-19 and were approved by the team (approval date
-not recorded).
+Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-27.
 
 | ID | Decision | Affects |
 | --- | --- | --- |
@@ -174,8 +173,7 @@ None. The five original questions are answered below; Q5 is recorded as assumpti
 ## Answers to open questions
 
 Answered by Miguel Santos on 2026-10-19 during requirements review. The team approved
-Q1 to Q4 as decisions D-15..D-18 and accepted Q5 as assumption A-06 (approval date not
-recorded).
+Q1 to Q4 as decisions D-15..D-18 and accepted Q5 as assumption A-06 on 2026-10-27.
 
 | # | Question | Answer (author: Miguel Santos, 2026-10-19) | Affects | Recorded as |
 | --- | --- | --- | --- | --- |

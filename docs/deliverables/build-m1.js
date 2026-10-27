@@ -158,11 +158,22 @@ const trace = [
   ['AI-assisted and agentic engineering (p.1-6, 10)', 'PROC-01', 'process'],
 ]
 
+const interventions = [
+  ['30-day pass with no automatic renewal', 'Auto-renewing monthly pass with retries and a grace period (D-03).'],
+  ['In-app and email notifications', 'In-app only (D-08).'],
+  ['A few real SMTUC city-bus lines as seed data', 'The actual Coimbra Metrobus network, all 5 lines, with an accurate map (D-10).'],
+  ['Messaging choice presented as options', 'Team asked for an explanation of NATS JetStream before choosing NATS + outbox (D-04).'],
+  ['All open questions asked at once', 'Team asked for one question at a time; the agent switched to a step-by-step interview.'],
+  ['Frontend stack as an open choice', 'React/Vite/TypeScript frontend, with the team\'s earlier decision to use Rust for the backend kept.'],
+  ['Open-question answers kept as proposals', 'Team approved Q1-Q4 as decisions D-15..D-18 and Q5 as assumption A-06.'],
+]
+
 const milestoneMap = [
   ['Main functional and non-functional requirements', 'Sections 3, 4, 5'],
   ['Ambiguities, inconsistencies, missing information and assumptions', 'Sections 6, 8'],
   ['Traceability to the project description', 'Source columns; Section 10'],
   ['Initial decomposition into components and responsibilities', 'Section 9'],
+  ['Evidence of LLM/AI use in requirements analysis', 'Section 11'],
   ['Justification of requirements and main decisions', 'Section 7'],
 ]
 
@@ -187,7 +198,7 @@ const cover = [
   new Paragraph({ spacing: { after: 600 }, children: [new TextRun({ text: 'Requirements Specification', size: 36, color: ACCENT })] }),
   p('Automated Software Engineering 2026/2027 · Course Project'),
   p('Milestone 1: Requirements · delivery 27 October 2026'),
-  p('Version 1.2 · 24 October 2026 · Open questions resolved (D-15..D-18)'),
+  p('Version 1.2 · 27 October 2026 · Open questions resolved (D-15..D-18)'),
   new Paragraph({ spacing: { before: 600, after: 120 }, children: [new TextRun({ text: 'Team', bold: true })] }),
   table(['Name', 'Student number'], [
     ['Luís Filipe Lopes Henriques', '2021226162'],
@@ -209,7 +220,7 @@ const body = [
   table(['Milestone 1 criterion', 'Where'], milestoneMap, [6400, 3200]), spacer(),
   h2('1.2 Sources'),
   bullet('**Project brief:** Automated_Software_Development_Project_Complete.v1.0.pdf, version 1.0 (29 September 2026). Cited as "Brief p.N" or "(p.N)".'),
-  bullet('**Team decisions:** requirements session of 16 October 2026, recorded as D-01..D-14; D-15..D-18 from Miguel Santos\'s answers of 19 October 2026, approved by the team (Section 7).'),
+  bullet('**Team decisions:** requirements session of 16 October 2026, recorded as D-01..D-14; D-15..D-18 from Miguel Santos\'s answers of 19 October 2026, approved by the team on 27 October 2026 (Section 7).'),
   bullet('**Public information** on the Coimbra Metrobus (Sistema de Mobilidade do Mondego, operated by Metro Mondego), used for the network model.'),
   bullet('**Repository:** docs/requirements.md is the document made by the team that served as the source of truth; this document is generated from it.'),
   h2('1.3 Conventions'),
@@ -246,7 +257,7 @@ const body = [
 
   h1('5. Process requirements'),
   ...reqTable(brief.filter(isProc)),
-  p('PROC-01 applies to every activity, including this requirements work.'),
+  p('PROC-01 applies to every activity, including this requirements work (Section 11).'),
 
   h1('6. Ambiguities, inconsistencies and missing information'),
   p('Found by analysing the brief section by section. Each is resolved by a decision, requirement or assumption, or is recorded as an assumption pending review (Section 8).', { keepNext: true }),
@@ -276,6 +287,24 @@ const body = [
   h1('10. Traceability matrix'),
   p('Each statement of the brief maps to the requirements that implement it and the components responsible. Refined requirements trace back through their parent IDs and the Source column.', { keepNext: true }),
   table(['Brief statement', 'Requirements', 'Components'], trace, [4400, 2700, 2500]), spacer(),
+
+  h1('11. Use of AI in requirements engineering'),
+  h2('11.1 Tools and tasks'),
+  bullet('**6 October 2026, Codex (model not recorded):** read all ten pages of the brief and produced the first inventory (FR-01..08, NFR-01..07, PROC-01) with a list of questions needing decisions.'),
+  bullet('**16 October 2026, Claude Code (Claude Opus 5.5):** read the brief and the repository, proposed the telemetry, ticketing, payment and admin design, and listed missing items. It then interviewed the team one decision at a time, checked public facts about the Metrobus network, wrote docs/requirements.md and ADR 0002, and generated this document from them.'),
+  bullet('**24 and 27 October 2026, Claude Code (Claude Sonnet 5.5):** wrote the team\'s answers to the open questions into the requirements as D-15..D-18, FR-01.5, FR-47, NFR-12, NFR-13 and A-06, and regenerated this document.'),
+  h2('11.2 Human intervention'),
+  p('The agent proposed; the team decided. Where the team departed from the agent\'s recommendation:', { keepNext: true }),
+  table(['Agent proposal', 'Team decision'], interventions, [4300, 5300]), spacer(),
+  h2('11.3 Validation'),
+  bullet('Every requirement cites a brief page or a recorded decision (Source column); the traceability matrix covers every section of the technical description.'),
+  bullet('Facts the agent introduced from outside the brief (Metrobus lines and stations) were checked against public sources and recorded as assumption A-01, because the network is still changing.'),
+  bullet('Requirements were checked against the Milestone 1 criteria (Section 1.1).'),
+  h2('11.4 Observations'),
+  bullet('The agent was effective at systematic gap-finding in the brief and at turning decisions into consistent, numbered requirements.'),
+  bullet('It needed human input for domain context (the real Metrobus network), team preferences and what the evaluators expect.'),
+  bullet('A one-question-at-a-time interview worked better for the team than a single long list of questions.'),
+  p('Evidence: docs/evidence/ai-log.csv, entries of 6, 16, 24 and 27 October 2026.'),
 ]
 
 const doc = new Document({
