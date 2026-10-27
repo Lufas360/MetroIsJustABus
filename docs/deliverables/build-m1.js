@@ -204,7 +204,7 @@ const cover = [
     ['Luís Filipe Lopes Henriques', '2021226162'],
     ['Miguel Cabeleira dos Santos', '2024129272'],
     ['Ivo Leonardo Almeida Freire', '2022257546'],
-    ['Simão Cavaleiro', '20232215'],
+    ['Simão Cavaleiro', '2023221527'],
     ['André Ramos', '2023227306'],
   ], [5600, 4000]),
   new Paragraph({ children: [new PageBreak()] }),
