@@ -155,8 +155,7 @@ Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-2
 - A-05: Business history is never deleted during the project. A real-world retention
   and data-protection policy is out of scope and only documented.
 - A-06: NATS JetStream with a transactional outbox satisfies the teaching staff's expected
-  asynchronous boundary. Confirmed by Miguel Santos on 2026-10-27; no separate confirmation
-  from the teaching staff is recorded. The broker stays behind a thin interface so it can
+  asynchronous boundary. Confirmed by the team on 2026-10-27. The broker stays behind a thin interface so it can
   be replaced.
 
 ## Scope
