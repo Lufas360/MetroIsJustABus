@@ -8,6 +8,114 @@ Items marked **(call)** are assumptions made while drafting and need confirmatio
 Milestones from the brief: **M2 2026-11-17** (working pipeline + development
 deployment), **M3 2026-12-11** (final operational system).
 
+## Progress tracker
+
+Source of truth for "can I start?". A box is ticked by **the owner, in the PR that
+delivers it**, so the tick merges with the work. Do not tick on intent.
+
+| Box | Tick when |
+| --- | --- |
+| Spec | `spec.md` is approved at the `review-spec` gate by the named reviewer |
+| Plan | `plan.md` and its contracts (`crates/contracts`, API, events) are approved by every affected owner. **Others may code against the contract from here.** |
+| Built | Implementation merged to `main` with tests and CI green, and an `ai-log.csv` row exists |
+| Dev | Running on the development deployment and verified there (smoke or the feature's own check). Only after M2 deployment exists |
+
+"Start after" names the box someone else must see ticked before beginning the dependent
+step. Starting from a *Plan* tick (contract) is allowed for consumers; starting from a
+*Built* tick is required where the code itself is needed.
+
+### Housekeeping and unblockers
+
+- [ ] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
+- [ ] H2 Constitution 1.1.0 approved by team (Miguel, Simão)
+- [ ] H3 GitButler workspace and reviewer rotation agreed (all)
+- [ ] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
+- [ ] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
+- [ ] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
+- [ ] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006
+- [ ] U5 Seeded test users + static bus/validator device key (Miguel) -> unblocks Luís and André's integration work
+- [ ] U6 Development runner registered and `ENABLE_DEV_DEPLOY=true` (Luís) -> enables every *Dev* box
+
+### Features
+
+Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
+
+#### Foundation
+- **001 network-and-schedules** [Simão] | Start after: none
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **002 auth-roles-devices** [Miguel] | Start after: none
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **014 deployment-pipeline** [Luís] | Start after: none (`ci.yml` exists)
+  - [ ] Spec  - [ ] Plan  - [ ] Built (dev runner + first deploy)  - [ ] Dev (rollback exercised, run URL + SHA recorded)
+
+#### Telemetry and disruptions
+- **003 telemetry-ingest** [Luís] | Start after: 001 shapes (U1) for build; 002 Plan (U2) for device keys
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **004 live-tracking-delays** [Simão] | Start after: 001 Built, 003 Plan
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **005 disruptions** [Simão] | Start after: 004 Built
+  - [ ] Spec  - [ ] Plan  - [ ] Built (auto + operator)  - [ ] Dev
+- **012 occupancy** [Simão] | Start after: 003 Built, 004 Built
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+
+#### Tickets and payments
+- **006b payment-mock** [Ivo] | Start after: none
+  - [ ] Spec  - [ ] Plan (U4)  - [ ] Built  - [ ] Dev
+- **006 ticket-purchase** [Miguel] | Start after: 002 Built, 006b Plan; Built requires 006b Built
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **007 qr-validation** [Miguel API, Luís UI] | Start after: 002 Built, 006 Built (API); API Plan for the validator UI
+  - [ ] Spec  - [ ] Plan  - [ ] API Built  - [ ] Validator UI Built  - [ ] Dev
+- **011 passes-renewal** [Miguel] | Start after: 006 Built, 008 Plan
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **013 audit-and-history** [Miguel] | Start after: 002 Built
+  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+
+#### Notifications
+- **008 notifications-inbox** [Ivo] | Start after: U3 (event contracts); FR-34 disruption matching needs 005 Plan
+  - [ ] Spec  - [ ] Plan  - [ ] Built (MVP)  - [ ] Renewal events wired (after 011 Built)  - [ ] Dev
+
+#### Web
+- **009 passenger-web** [André] | Start after: 001 Plan; each slice below has its own gate
+  - [ ] Spec  - [ ] Plan
+  - [ ] 009a map + browsing Built (needs U1, 004 Plan)
+  - [ ] 009b account + purchase + QR Built (needs 002 Plan, 006 Plan)
+  - [ ] 009c inbox Built (needs 008 Plan)
+  - [ ] 009d passes, occupancy label, timezone Built (needs 011 Plan, 012 Plan)
+  - [ ] Dev
+- **010 admin-console** [Luís] | Start after: 002 Built, 001 Plan; each area needs its API Plan
+  - [ ] Spec  - [ ] Plan
+  - [ ] Network + disruptions pages Built (005)
+  - [ ] Tickets + devices pages Built (006, 002)
+  - [ ] Fleet map + occupancy dashboard Built (004, 012)
+  - [ ] Audit page Built (013)
+  - [ ] Dev
+
+#### Verification
+- **015 failure-and-load-tests** [Ivo] | Start after: 003, 004, 006, 008 each Built (per scenario)
+  - [ ] Spec  - [ ] Plan
+  - [ ] Kill/restart + event-loss tests Built (NFR-13)
+  - [ ] Component-down isolation tests Built (NFR-10)
+  - [ ] Load test at 100 passengers + 35 buses Built (NFR-12)
+  - [ ] Dev (run against deployment, results recorded)
+
+### Milestone gates
+
+- [ ] M2 code freeze, Nov 14: 001, 002, 003, 004, 006b, 006, 007, 008 (MVP), 009a/b/c, 014 Built
+- [ ] M2 deployed, Nov 17: those features Dev-ticked, smoke and outage/recovery run recorded
+- [ ] Phase C complete, Dec 1: 005 full, 010, 011, 012, 013, 009d Built
+- [ ] Production deployed and rollback exercised (014), Dec 6
+- [ ] M3 final checks, Dec 11: 015 results recorded, evidence log complete, report done
+
+### Updating the tracker
+
+- Tick in your feature PR; a reviewer checks the box matches the definition above.
+- If a box was ticked wrongly, untick it in a PR and say why in the description, so
+  dependents know to stop.
+- When a feature slips, add `(slip: reason, new date)` after its heading instead of
+  silently moving dates.
+- Keep boxes consistent with `docs/evidence/ai-log.csv`; a *Built* or *Dev* tick without
+  an evidence row or real run is not valid (constitution II).
+
 ## 1. Ground rules
 
 ### 1.1 Ownership (starting hint from the team, refined)
