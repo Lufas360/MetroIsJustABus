@@ -61,10 +61,11 @@ to the local services). Use `docker compose down` to stop, `down -v` to also del
 
 1. All pull requests, pushes to `main`, and manual runs execute formatting, Clippy,
    unit/doc tests, process integration tests, and documentation checks.
-2. Container checks build the three images, check health and the passenger page,
-   stop notifications to check core availability, then check recovery.
-3. The tested images, Compose file, deployment scripts, checksums, and source SHA
-   become a `deployment-<sha>` Actions artifact.
+2. Container checks build all images, run the smoke checks (including live telemetry),
+   stop NATS, notifications and telemetry to check core availability, then check recovery.
+3. On pushes to `main` only, the tested images, Compose file, deployment scripts,
+   checksums, and source SHA become a `deployment-<sha>` Actions artifact (kept 7 days;
+   PR runs skip it because artifact storage is limited).
 4. A push to `main` deploys that exact bundle to the development self-hosted runner
    when `ENABLE_DEV_DEPLOY=true`. Deployment runs health checks and attempts to
    restore the previous images/configuration on failure.

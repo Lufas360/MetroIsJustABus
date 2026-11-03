@@ -46,7 +46,7 @@ downtime, not a rolling/blue-green deployment.
 
 Record actual deployment, failed deployment, and rollback exercises. A stored
 previous image must still exist; do not prune it before proving the next version.
-Artifact retention is 30 days. Archive release/evaluation bundles for longer-term
+Deployment bundles are only built on pushes to `main` and kept 7 days. Archive release/evaluation bundles for longer-term
 evidence. Health probes currently establish process availability only.
 
 ## Production work before final delivery

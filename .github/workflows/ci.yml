@@ -92,7 +92,9 @@ jobs:
           python3 scripts/smoke.py --core-only
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
+      # Only main is deployed, so only main needs the bundle (artifact storage is limited).
       - name: Package the tested images and deployment configuration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p artifacts/scripts
           images=$(docker compose config --images | sort -u)
@@ -104,11 +106,12 @@ jobs:
           cd artifacts
           sha256sum images.tar > images.tar.sha256
       - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: deployment-${{ github.sha }}
           path: artifacts/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
           compression-level: 0
       - name: Container logs
         if: failure()
