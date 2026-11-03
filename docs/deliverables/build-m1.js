@@ -198,14 +198,14 @@ const cover = [
   new Paragraph({ spacing: { after: 600 }, children: [new TextRun({ text: 'Requirements Specification', size: 36, color: ACCENT })] }),
   p('Automated Software Engineering 2026/2027 · Course Project'),
   p('Milestone 1: Requirements · delivery 27 October 2026'),
-  p('Version 1.2 · 27 October 2026 · Open questions resolved (D-15..D-18)'),
+  p('Version 1.2 · 27 October 2026'),
   new Paragraph({ spacing: { before: 600, after: 120 }, children: [new TextRun({ text: 'Team', bold: true })] }),
   table(['Name', 'Student number'], [
     ['Luís Filipe Lopes Henriques', '2021226162'],
     ['Miguel Cabeleira dos Santos', '2024129272'],
     ['Ivo Leonardo Almeida Freire', '2022257546'],
-    ['[Name]', '[Number]'],
-    ['[Name]', '[Number]'],
+    ['Simão Cavaleiro', '2023221527'],
+    ['André Ramos', '2023227306'],
   ], [5600, 4000]),
   new Paragraph({ children: [new PageBreak()] }),
   new Paragraph({ spacing: { after: 200 }, children: [new TextRun({ text: 'Contents', size: 32, bold: true, color: ACCENT })] }),
@@ -260,7 +260,7 @@ const body = [
   p('PROC-01 applies to every activity, including this requirements work (Section 11).'),
 
   h1('6. Ambiguities, inconsistencies and missing information'),
-  p('Found by analysing the brief section by section. Each is resolved by a decision, requirement or assumption, or is recorded as an assumption pending review (Section 8).', { keepNext: true }),
+  p('Found by analysing the brief section by section. Each is resolved by a decision, requirement or assumption, or is marked as open.', { keepNext: true }),
   table(['ID', 'Type', 'Finding', 'Resolution'], ambiguities, [950, 1250, 4500, 2900]), spacer(),
 
   h1('7. Decisions and rationale'),
@@ -270,7 +270,6 @@ const body = [
 
   h1('8. Assumptions'),
   ...assumptions.map(bullet),
-  p('**Confirmation:** A-06 (NATS JetStream with the outbox) was confirmed by Miguel Santos on 27 October 2026. No separate confirmation from the teaching staff is recorded.'),
 
   h1('9. Initial component decomposition'),
   h2('9.1 Components and responsibilities'),
