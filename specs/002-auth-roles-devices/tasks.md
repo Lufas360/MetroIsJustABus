@@ -122,16 +122,16 @@ authenticates only as that device. **Independent test**: quickstart scenario 4.
 
 ### Tests for US3
 
-- [ ] T029 [P] [US3] Database-backed test in `services/core-api/tests/devices.rs`: register `bus-09` (type bus) and list it; a duplicate id returns `409`; an id outside `^[a-z0-9][a-z0-9-]{1,62}$` or a type other than `bus`/`validator` returns `422 invalid_request`; operators and passengers get `403` (AUTH-011).
-- [ ] T030 [P] [US3] Database-backed test in `services/core-api/tests/devices.rs`: issuing a key returns the full key once; the list shows only `key_hint` and never the key; the database row holds only the hash (compare against `sha256(key)`), and the key matches `mk_` plus 43 base64url characters; two issues create two active keys (AUTH-012).
-- [ ] T031 [P] [US3] Database-backed test in `services/core-api/tests/verify.rs`: `POST /internal/v1/device-keys/verify` returns `valid` with `device_id` and `device_type`, `invalid` for an unknown or malformed key, `revoked` for a disabled device; a missing or wrong `X-Service-Token` returns `401`; many wrong keys in a row do not stop later valid verifications; a bus key on the validator route `POST /api/v1/validations` is `403` and on a passenger route `403` (AUTH-014, 015, R5).
+- [X] T029 [P] [US3] Database-backed test in `services/core-api/tests/devices.rs`: register `bus-09` (type bus) and list it; a duplicate id returns `409`; an id outside `^[a-z0-9][a-z0-9-]{1,62}$` or a type other than `bus`/`validator` returns `422 invalid_request`; operators and passengers get `403` (AUTH-011).
+- [X] T030 [P] [US3] Database-backed test in `services/core-api/tests/devices.rs`: issuing a key returns the full key once; the list shows only `key_hint` and never the key; the database row holds only the hash (compare against `sha256(key)`), and the key matches `mk_` plus 43 base64url characters; two issues create two active keys (AUTH-012).
+- [X] T031 [P] [US3] Database-backed test in `services/core-api/tests/verify.rs`: `POST /internal/v1/device-keys/verify` returns `valid` with `device_id` and `device_type`, `invalid` for an unknown or malformed key, `revoked` for a disabled device; a missing or wrong `X-Service-Token` returns `401`; many wrong keys in a row do not stop later valid verifications; a bus key on the validator route `POST /api/v1/validations` is `403` and on a passenger route `403` (AUTH-014, 015, R5).
 - [X] T032 [P] [US3] Process test in `tests/test_services.py`: `/internal/` is not served through the nginx config in `web/nginx.conf` (assert the config only proxies `/api/` and `/api/v1/(notifications|subscriptions)`), documenting that the verify endpoint is internal (R5).
 
 ### Implementation for US3
 
-- [ ] T033 [US3] Create `services/core-api/src/devices.rs`: register, list (with key hints, states, no key material), disable, issue key (32 random bytes from the OS source, `mk_` plus base64url without padding, store SHA-256 in `key_hash`, first 8 characters in `key_hint`, return the key once, `201 IssueKeyResponse`), each emitting its `SecurityEvent` inside the transaction (AUTH-011, 012).
-- [ ] T034 [US3] Add the device resolver to the access layer in `services/core-api/src/devices.rs` and `services/core-api/src/access.rs`: look up `X-Device-Key` by SHA-256 hash, require an active key on an active device, produce `Principal::Device { id, device_type }`, and let the table's `Device(&[...])` rule decide (AUTH-014).
-- [ ] T035 [US3] Implement `POST /internal/v1/device-keys/verify` in `services/core-api/src/devices.rs` with the `Service` rule checking `X-Service-Token` in constant time, the outcome mapping from the contract (disabled device gives `revoked`), no per-address rate limit (research R5), and registration of all admin device routes in `services/core-api/src/access.rs` (AUTH-015). Add `AUTH_SERVICE_TOKEN` (dev-only default) for `core-api` in `compose.yaml`.
+- [X] T033 [US3] Create `services/core-api/src/devices.rs`: register, list (with key hints, states, no key material), disable, issue key (32 random bytes from the OS source, `mk_` plus base64url without padding, store SHA-256 in `key_hash`, first 8 characters in `key_hint`, return the key once, `201 IssueKeyResponse`), each emitting its `SecurityEvent` inside the transaction (AUTH-011, 012).
+- [X] T034 [US3] Add the device resolver to the access layer in `services/core-api/src/devices.rs` and `services/core-api/src/access.rs`: look up `X-Device-Key` by SHA-256 hash, require an active key on an active device, produce `Principal::Device { id, device_type }`, and let the table's `Device(&[...])` rule decide (AUTH-014).
+- [X] T035 [US3] Implement `POST /internal/v1/device-keys/verify` in `services/core-api/src/devices.rs` with the `Service` rule checking `X-Service-Token` in constant time, the outcome mapping from the contract (disabled device gives `revoked`), no per-address rate limit (research R5), and registration of all admin device routes in `services/core-api/src/access.rs` (AUTH-015). Add `AUTH_SERVICE_TOKEN` (dev-only default) for `core-api` in `compose.yaml`.
 
 **Checkpoint**: devices exist, keys work only as that device on device routes, and other services can verify them.
 
@@ -144,12 +144,12 @@ test**: quickstart scenario 5.
 
 ### Tests for US4
 
-- [ ] T036 [P] [US4] Database-backed test in `services/core-api/tests/revocation.rs`: use a key, revoke it, verify returns `revoked` and device routes return `401`; other keys of the same device and other devices are unaffected; issuing a new key after a revoke works and the old key stays refused; revoking twice and disabling twice return `204` (AUTH-013).
-- [ ] T037 [P] [US4] Database-backed race test in `services/core-api/tests/revocation.rs`: run many concurrent verifications while one revoke executes; every result is `valid` or `revoked`, none is `valid` after the revoke call has returned, and no request errors (spec Story 4 scenario 2, SC-003, AUTH-018).
+- [X] T036 [P] [US4] Database-backed test in `services/core-api/tests/revocation.rs`: use a key, revoke it, verify returns `revoked` and device routes return `401`; other keys of the same device and other devices are unaffected; issuing a new key after a revoke works and the old key stays refused; revoking twice and disabling twice return `204` (AUTH-013).
+- [X] T037 [P] [US4] Database-backed race test in `services/core-api/tests/revocation.rs`: run many concurrent verifications while one revoke executes; every result is `valid` or `revoked`, none is `valid` after the revoke call has returned, and no request errors (spec Story 4 scenario 2, SC-003, AUTH-018).
 
 ### Implementation for US4
 
-- [ ] T038 [US4] Add revoke to `services/core-api/src/devices.rs`: one statement `UPDATE device_keys SET revoked_at = now(), revoked_by = $admin WHERE id = $key AND revoked_at IS NULL`, idempotent `204`, `404 not_found` for an unknown key id, `device_key_revoked` event emitted inside the same transaction; register `POST /api/v1/admin/device-keys/{key_id}/revoke` in `services/core-api/src/access.rs` (AUTH-013).
+- [X] T038 [US4] Add revoke to `services/core-api/src/devices.rs`: one statement `UPDATE device_keys SET revoked_at = now(), revoked_by = $admin WHERE id = $key AND revoked_at IS NULL`, idempotent `204`, `404 not_found` for an unknown key id, `device_key_revoked` event emitted inside the same transaction; register `POST /api/v1/admin/device-keys/{key_id}/revoke` in `services/core-api/src/access.rs` (AUTH-013).
 
 **Checkpoint**: revocation is immediate on the core and race-safe.
 
