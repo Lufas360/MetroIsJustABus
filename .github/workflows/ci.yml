@@ -103,6 +103,8 @@ jobs:
         run: |
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
+          # Accounts, roles and device keys through the published contract (feature 002).
+          python3 scripts/auth_e2e.py
           # Core must keep serving while supporting components are down (NFR-10).
           docker compose stop notifications bus-simulator telemetry-gateway nats
           python3 scripts/smoke.py --core-only
