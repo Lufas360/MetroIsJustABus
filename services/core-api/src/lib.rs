@@ -3,7 +3,9 @@
 //! [`AppState`] and [`access::router`] directly.
 
 pub mod access;
+pub mod accounts;
 pub mod bootstrap;
+pub mod devices;
 pub mod http;
 pub mod outbox;
 pub mod passwords;

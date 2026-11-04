@@ -2,6 +2,7 @@
 //! their own transaction; feature 013 will add a sink that persists them. Until then
 //! [`LogSink`] writes one structured line per event with ids only.
 
+use chrono::Utc;
 use contracts::auth::{SecurityEvent, SecurityEventKind};
 use futures::future::BoxFuture;
 use sha2::{Digest, Sha256};
@@ -15,6 +16,27 @@ pub trait SecurityEventSink: Send + Sync + 'static {
         conn: &'a mut PgConnection,
         event: SecurityEvent,
     ) -> BoxFuture<'a, Result<(), sqlx::Error>>;
+}
+
+/// Stamps and records an event; `actor` and `subject` are ids, or the attempted email for
+/// a failed sign-in.
+pub async fn emit(
+    sink: &dyn SecurityEventSink,
+    conn: &mut PgConnection,
+    kind: SecurityEventKind,
+    actor: Option<String>,
+    subject: Option<String>,
+) -> Result<(), sqlx::Error> {
+    sink.record(
+        conn,
+        SecurityEvent {
+            occurred_at: Utc::now(),
+            kind,
+            actor,
+            subject,
+        },
+    )
+    .await
 }
 
 /// Writes one `tracing` line per event. Attempted emails are replaced by a short hash.
@@ -73,7 +95,6 @@ fn redact(value: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     fn event(kind: SecurityEventKind, actor: Option<&str>, subject: Option<&str>) -> SecurityEvent {
         SecurityEvent {

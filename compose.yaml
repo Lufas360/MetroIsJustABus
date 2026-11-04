@@ -9,6 +9,12 @@ x-rust-env: &rust-env
   NATS_URL: nats://nats:4222
   LOG_FORMAT: ${LOG_FORMAT:-text}
 
+# DEV-ONLY default shared by core-api (signs sessions) and notifications (verifies them).
+# It is committed on purpose so `docker compose up` works with no setup; core-api refuses to
+# start with it when APP_ENV=production (specs/002-auth-roles-devices, research R9).
+x-auth-session-secret: &auth-session-secret
+  AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:-dev-only-session-secret-do-not-use-in-production}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -45,7 +51,7 @@ services:
     image: metro-core-api:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: core-api } }
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *auth-session-secret]
       DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/core
     depends_on: [postgres, nats]
     ports:
@@ -56,7 +62,7 @@ services:
     image: metro-notifications:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: notifications } }
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *auth-session-secret]
       DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/notifications
     depends_on: [postgres, nats]
     ports:

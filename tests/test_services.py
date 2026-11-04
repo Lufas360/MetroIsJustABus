@@ -175,6 +175,33 @@ class ServicesTest(unittest.TestCase):
                     self.assertEqual(status, 401)
                     self.assertEqual(body["error"], "unauthenticated")
 
+    def test_a_valid_session_fails_closed_when_the_database_is_down(self):
+        # The token verifies (it is signed with the development default), but the account
+        # cannot be read, so the request must not pass (AUTH-018).
+        token = session_token(DEV_SESSION_SECRET, role="admin")
+        # One route per access rule; each waits for the database pool's 3 s acquire timeout.
+        sample = (
+            ("GET", "/api/v1/auth/me"),
+            ("POST", "/api/v1/orders"),
+            ("POST", "/api/v1/admin/lines"),
+            ("GET", "/api/v1/admin/staff"),
+        )
+        for method, path in sample:
+            with self.subTest(route=f"{method} {path}"):
+                status, _, body = call(
+                    method,
+                    self.urls["core-api"] + path,
+                    {"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(status, 503)
+                self.assertEqual(body["error"], "database_unavailable")
+
+    def test_a_device_key_fails_closed_when_the_database_is_down(self):
+        status, _, body = call(
+            "POST", self.urls["core-api"] + "/api/v1/validations", {"X-Device-Key": "dev-key-01"}
+        )
+        self.assertEqual((status, body["error"]), (503, "database_unavailable"))
+
     def test_public_routes_are_unchanged(self):
         status, _, _ = call("GET", self.urls["core-api"] + "/healthz")
         self.assertEqual(status, 200)
@@ -183,6 +210,19 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(body["error"], "database_unavailable")
         status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
         self.assertEqual((status, body), (200, []))
+
+    def test_internal_routes_are_not_proxied_by_nginx(self):
+        # The device-key verify endpoint is internal (research R5): the web proxy forwards
+        # /api/ and nothing else, and it overwrites X-Forwarded-For (research R7).
+        config = (Path(__file__).resolve().parents[1] / "web" / "nginx.conf").read_text()
+        proxied = []
+        for block in config.split("location ")[1:]:
+            header, _, body = block.partition("{")
+            if "proxy_pass" in body.split("}")[0]:
+                proxied.append(header.strip())
+                self.assertIn("proxy_set_header X-Forwarded-For $remote_addr;", body.split("}")[0])
+        self.assertEqual(proxied, ["~ ^/api/v1/(notifications|subscriptions)", "/api/"])
+        self.assertNotIn("$proxy_add_x_forwarded_for", config)
 
     def test_z_notification_failure_does_not_stop_core(self):
         self.stop(self.processes["notifications"])

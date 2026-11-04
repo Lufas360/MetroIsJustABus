@@ -14,7 +14,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, routes};
+use crate::{AppState, accounts, devices, routes};
 
 pub struct Entry {
     pub method: &'static str,
@@ -55,220 +55,52 @@ const STAFF: Access = Access::Roles(&[Role::Operator, Role::Admin]);
 const ADMIN: Access = Access::Roles(&[Role::Admin]);
 const VALIDATOR: Access = Access::Device(&[DeviceType::Validator]);
 
+#[rustfmt::skip]
 pub static TABLE: &[Entry] = &[
     // Network and schedules (FR-01, FR-02)
-    entry("GET", "/api/v1/lines", Access::Public, || {
-        get(routes::list_lines)
-    }),
-    entry(
-        "GET",
-        "/api/v1/lines/{id}",
-        Access::Public,
-        todo_route!(get, "FR-01"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/stops",
-        Access::Public,
-        todo_route!(get, "FR-01"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/trips",
-        Access::Public,
-        todo_route!(get, "FR-01"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/disruptions",
-        Access::Public,
-        todo_route!(get, "FR-02"),
-    ),
+    entry("GET", "/api/v1/lines", Access::Public, || get(routes::list_lines)),
+    entry("GET", "/api/v1/lines/{id}", Access::Public, todo_route!(get, "FR-01")),
+    entry("GET", "/api/v1/stops", Access::Public, todo_route!(get, "FR-01")),
+    entry("GET", "/api/v1/trips", Access::Public, todo_route!(get, "FR-01")),
+    entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
     // Live data (FR-13, FR-15, FR-29)
-    entry("GET", "/api/v1/vehicles", Access::Public, || {
-        get(routes::list_vehicles)
-    }),
-    entry(
-        "GET",
-        "/api/v1/trips/{id}/occupancy",
-        Access::Public,
-        todo_route!(get, "FR-29"),
-    ),
+    entry("GET", "/api/v1/vehicles", Access::Public, || get(routes::list_vehicles)),
+    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
     // Accounts (FR-42)
-    entry(
-        "POST",
-        "/api/v1/auth/register",
-        Access::Public,
-        todo_route!(post, "FR-42"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/auth/login",
-        Access::Public,
-        todo_route!(post, "FR-42"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/auth/me",
-        Access::Account,
-        todo_route!(get, "FR-42"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/auth/password",
-        Access::Account,
-        todo_route!(post, "FR-42"),
-    ),
+    entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
+    entry("POST", "/api/v1/auth/login", Access::Public, || post(accounts::login)),
+    entry("GET", "/api/v1/auth/me", Access::Account, || get(accounts::me)),
+    entry("POST", "/api/v1/auth/password", Access::Account, || post(accounts::change_password)),
     // Tickets (FR-03, FR-18..22)
-    entry(
-        "GET",
-        "/api/v1/ticket-types",
-        Access::Public,
-        todo_route!(get, "FR-18"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/orders",
-        PASSENGER,
-        todo_route!(post, "FR-19"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/tickets",
-        PASSENGER,
-        todo_route!(get, "FR-03"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/tickets/{id}/qr",
-        PASSENGER,
-        todo_route!(get, "FR-23"),
-    ),
-    entry(
-        "DELETE",
-        "/api/v1/tickets/{id}/renewal",
-        PASSENGER,
-        todo_route!(delete, "FR-22"),
-    ),
+    entry("GET", "/api/v1/ticket-types", Access::Public, todo_route!(get, "FR-18")),
+    entry("POST", "/api/v1/orders", PASSENGER, todo_route!(post, "FR-19")),
+    entry("GET", "/api/v1/tickets", PASSENGER, todo_route!(get, "FR-03")),
+    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, todo_route!(get, "FR-23")),
+    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
     // Validators (FR-04, FR-24..28)
-    entry(
-        "POST",
-        "/api/v1/validations",
-        VALIDATOR,
-        todo_route!(post, "FR-04"),
-    ),
+    entry("POST", "/api/v1/validations", VALIDATOR, todo_route!(post, "FR-04")),
     // Operations (FR-36..39, FR-29)
-    entry(
-        "POST",
-        "/api/v1/admin/lines",
-        STAFF,
-        todo_route!(post, "FR-36"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/schedules",
-        STAFF,
-        todo_route!(post, "FR-36"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/admin/disruptions",
-        STAFF,
-        todo_route!(get, "FR-37"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/disruptions",
-        STAFF,
-        todo_route!(post, "FR-37"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/ticket-types",
-        STAFF,
-        todo_route!(post, "FR-38"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/admin/validations",
-        STAFF,
-        todo_route!(get, "FR-39"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/admin/occupancy",
-        STAFF,
-        todo_route!(get, "FR-29"),
-    ),
-    entry(
-        "GET",
-        "/api/v1/admin/audit",
-        ADMIN,
-        todo_route!(get, "FR-41"),
-    ),
+    entry("POST", "/api/v1/admin/lines", STAFF, todo_route!(post, "FR-36")),
+    entry("POST", "/api/v1/admin/schedules", STAFF, todo_route!(post, "FR-36")),
+    entry("GET", "/api/v1/admin/disruptions", STAFF, todo_route!(get, "FR-37")),
+    entry("POST", "/api/v1/admin/disruptions", STAFF, todo_route!(post, "FR-37")),
+    entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
+    entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
+    entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/admin/audit", ADMIN, todo_route!(get, "FR-41")),
     // Staff accounts (FR-42)
-    entry(
-        "GET",
-        "/api/v1/admin/staff",
-        ADMIN,
-        todo_route!(get, "FR-42"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/staff",
-        ADMIN,
-        todo_route!(post, "FR-42"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/staff/{id}/disable",
-        ADMIN,
-        todo_route!(post, "FR-42"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/staff/{id}/password",
-        ADMIN,
-        todo_route!(post, "FR-42"),
-    ),
+    entry("GET", "/api/v1/admin/staff", ADMIN, todo_route!(get, "FR-42")),
+    entry("POST", "/api/v1/admin/staff", ADMIN, todo_route!(post, "FR-42")),
+    entry("POST", "/api/v1/admin/staff/{id}/disable", ADMIN, todo_route!(post, "FR-42")),
+    entry("POST", "/api/v1/admin/staff/{id}/password", ADMIN, todo_route!(post, "FR-42")),
     // Devices and keys (FR-40)
-    entry(
-        "GET",
-        "/api/v1/admin/devices",
-        ADMIN,
-        todo_route!(get, "FR-40"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/devices",
-        ADMIN,
-        todo_route!(post, "FR-40"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/devices/{id}/disable",
-        ADMIN,
-        todo_route!(post, "FR-40"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/devices/{id}/keys",
-        ADMIN,
-        todo_route!(post, "FR-40"),
-    ),
-    entry(
-        "POST",
-        "/api/v1/admin/device-keys/{key_id}/revoke",
-        ADMIN,
-        todo_route!(post, "FR-40"),
-    ),
+    entry("GET", "/api/v1/admin/devices", ADMIN, todo_route!(get, "FR-40")),
+    entry("POST", "/api/v1/admin/devices", ADMIN, todo_route!(post, "FR-40")),
+    entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, todo_route!(post, "FR-40")),
+    entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, todo_route!(post, "FR-40")),
+    entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, todo_route!(post, "FR-40")),
     // Internal, not proxied by nginx
-    entry(
-        "POST",
-        "/internal/v1/device-keys/verify",
-        Access::Service,
-        todo_route!(post, "FR-40"),
-    ),
+    entry("POST", "/internal/v1/device-keys/verify", Access::Service, todo_route!(post, "FR-40")),
 ];
 
 /// Builds the router from [`TABLE`] and nothing else. A path outside the table is `404`.
@@ -292,7 +124,6 @@ pub fn router(state: AppState) -> Router {
 /// Resolves verified credentials against the database; a read error fails the request
 /// closed (`503`) instead of letting it through.
 pub struct CoreResolver {
-    #[allow(dead_code)] // Used once accounts and devices are read from the database.
     db: sqlx::PgPool,
 }
 
@@ -305,13 +136,14 @@ impl CoreResolver {
 impl PrincipalResolver for CoreResolver {
     fn account(
         &self,
-        _claims: SessionClaims,
+        claims: SessionClaims,
     ) -> BoxFuture<'_, Result<Option<Principal>, Unavailable>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(accounts::resolve_account(&self.db, claims))
     }
 
-    fn device(&self, _key: &str) -> BoxFuture<'_, Result<Option<Principal>, Unavailable>> {
-        Box::pin(async { Ok(None) })
+    fn device(&self, key: &str) -> BoxFuture<'_, Result<Option<Principal>, Unavailable>> {
+        let key = key.to_owned();
+        Box::pin(async move { devices::resolve_device(&self.db, &key).await })
     }
 }
 

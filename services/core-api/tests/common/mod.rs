@@ -1,0 +1,180 @@
+//! Shared helpers for the database-backed tests. Each test gets its own database from
+//! `#[sqlx::test]`, so tests never see each other's rows.
+#![allow(dead_code)] // Each test file uses a different subset.
+
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode},
+};
+use contracts::auth::{DeviceType, Role, SecurityEvent};
+use core_api::{
+    AppState, access,
+    bootstrap::{AuthConfig, DEV_SERVICE_TOKEN, DEV_SESSION_SECRET},
+    devices::key_hash,
+    passwords::Passwords,
+    security_events::SecurityEventSink,
+};
+use futures::future::BoxFuture;
+use http_body_util::BodyExt;
+use platform::auth::issue_session;
+use serde_json::Value;
+use sqlx::{PgConnection, PgPool};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+pub const SERVICE_TOKEN: &str = DEV_SERVICE_TOKEN;
+
+/// Records every event so tests can assert what was emitted.
+#[derive(Clone, Default)]
+pub struct Recorder(pub Arc<Mutex<Vec<SecurityEvent>>>);
+
+impl SecurityEventSink for Recorder {
+    fn record<'a>(
+        &'a self,
+        _conn: &'a mut PgConnection,
+        event: SecurityEvent,
+    ) -> BoxFuture<'a, Result<(), sqlx::Error>> {
+        self.0.lock().unwrap().push(event);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+pub fn state(pool: PgPool) -> AppState {
+    AppState::new(pool, AuthConfig::from_lookup(|_| None)).expect("development secret is valid")
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub json: Value,
+}
+
+#[derive(Clone)]
+pub struct Api {
+    pub app: Router,
+}
+
+impl Api {
+    pub fn new(state: AppState) -> Self {
+        Self {
+            app: access::router(state),
+        }
+    }
+
+    pub async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<Value>,
+    ) -> Reply {
+        let mut request = Request::builder()
+            .method(Method::from_bytes(method.as_bytes()).unwrap())
+            .uri(path);
+        for (name, value) in headers {
+            request = request.header(
+                HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        let body = match body {
+            Some(json) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&json).unwrap())
+            }
+            None => Body::empty(),
+        };
+        self.send(request.body(body).unwrap()).await
+    }
+
+    pub async fn send(&self, request: Request<Body>) -> Reply {
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let bytes = body.collect().await.unwrap().to_bytes();
+        Reply {
+            status: parts.status,
+            headers: parts.headers,
+            json: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    pub async fn get(&self, path: &str, headers: &[(&str, &str)]) -> Reply {
+        self.call("GET", path, headers, None).await
+    }
+
+    pub async fn post(&self, path: &str, headers: &[(&str, &str)], body: Value) -> Reply {
+        self.call("POST", path, headers, Some(body)).await
+    }
+}
+
+/// `Authorization` header value for a token signed with the development secret.
+pub fn bearer(id: Uuid, role: Role) -> String {
+    let token = issue_session(DEV_SESSION_SECRET.as_bytes(), id, role, now()).unwrap();
+    format!("Bearer {token}")
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// Inserts an account directly with a real Argon2id hash and returns its id.
+pub async fn insert_account(pool: &PgPool, email: &str, role: Role, password: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    let hash = Passwords::new().hash(password.to_owned()).await.unwrap();
+    let role = match role {
+        Role::Passenger => "passenger",
+        Role::Operator => "operator",
+        Role::Admin => "admin",
+    };
+    sqlx::query(
+        "INSERT INTO accounts (id, email, email_key, password_hash, role) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(email)
+    .bind(email.to_lowercase())
+    .bind(hash)
+    .bind(role)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+pub async fn insert_device(pool: &PgPool, id: &str, device_type: DeviceType) {
+    let kind = match device_type {
+        DeviceType::Bus => "bus",
+        DeviceType::Validator => "validator",
+    };
+    sqlx::query("INSERT INTO devices (id, device_type, name) VALUES ($1, $2, $1)")
+        .bind(id)
+        .bind(kind)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Stores only the SHA-256 of `key`, like the service does; returns the key id.
+pub async fn insert_key(pool: &PgPool, device_id: &str, key: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO device_keys (id, device_id, key_hash, key_hint) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(device_id)
+    .bind(key_hash(key))
+    .bind(key.chars().take(8).collect::<String>())
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+pub async fn count(pool: &PgPool, sql: &str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
