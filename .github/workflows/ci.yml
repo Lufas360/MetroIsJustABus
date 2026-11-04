@@ -18,6 +18,22 @@ jobs:
     name: Rust checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Database-backed tests (#[sqlx::test]) create one throwaway database each.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: metro
+          POSTGRES_PASSWORD: metro
+          POSTGRES_DB: core
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U metro -d core"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://metro:metro@127.0.0.1:5432/core
     steps:
       - uses: actions/checkout@v7
         with:

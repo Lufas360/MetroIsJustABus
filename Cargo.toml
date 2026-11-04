@@ -42,6 +42,10 @@ uuid = { version = "1", features = ["v4", "v5", "serde"] }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Argon2 is memory-hard; unoptimized it makes the password tests very slow.
+[profile.dev.package.argon2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = true

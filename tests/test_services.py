@@ -1,4 +1,7 @@
 """Launch actual binaries and test their HTTP contracts and failure isolation."""
+import base64
+import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -8,6 +11,74 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+
+# Every non-public core-api route in specs/002-auth-roles-devices/contracts/access-matrix.md.
+PROTECTED_ROUTES = (
+    ("GET", "/api/v1/auth/me"),
+    ("POST", "/api/v1/auth/password"),
+    ("POST", "/api/v1/orders"),
+    ("GET", "/api/v1/tickets"),
+    ("GET", "/api/v1/tickets/x/qr"),
+    ("DELETE", "/api/v1/tickets/x/renewal"),
+    ("POST", "/api/v1/validations"),
+    ("POST", "/api/v1/admin/lines"),
+    ("POST", "/api/v1/admin/schedules"),
+    ("GET", "/api/v1/admin/disruptions"),
+    ("POST", "/api/v1/admin/disruptions"),
+    ("POST", "/api/v1/admin/ticket-types"),
+    ("GET", "/api/v1/admin/validations"),
+    ("GET", "/api/v1/admin/occupancy"),
+    ("GET", "/api/v1/admin/audit"),
+    ("GET", "/api/v1/admin/staff"),
+    ("POST", "/api/v1/admin/staff"),
+    ("POST", "/api/v1/admin/staff/x/disable"),
+    ("POST", "/api/v1/admin/staff/x/password"),
+    ("GET", "/api/v1/admin/devices"),
+    ("POST", "/api/v1/admin/devices"),
+    ("POST", "/api/v1/admin/devices/x/disable"),
+    ("POST", "/api/v1/admin/devices/x/keys"),
+    ("POST", "/api/v1/admin/device-keys/x/revoke"),
+    ("POST", "/internal/v1/device-keys/verify"),
+)
+
+# The committed development default of AUTH_SESSION_SECRET (services/core-api/src/bootstrap.rs).
+DEV_SESSION_SECRET = b"dev-only-session-secret-do-not-use-in-production"
+
+
+def b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def session_token(secret, role="admin", exp_offset=3600):
+    """HS256 session token as the contract describes it, signed with `secret`."""
+    now = int(time.time())
+    header = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    claims = {
+        "iss": "metro-core",
+        "sub": "6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11",
+        "role": role,
+        "iat": now,
+        "exp": now + exp_offset,
+        "ver": 1,
+    }
+    payload = b64(json.dumps(claims).encode())
+    signature = hmac.new(secret, f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    return f"{header}.{payload}.{b64(signature)}"
+
+
+def call(method, url, headers=None, body=b""):
+    """Returns (status, headers, parsed JSON body or None)."""
+    request = urllib.request.Request(url, method=method, headers=headers or {}, data=body or None)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            status, response_headers, raw = response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        status, response_headers, raw = error.code, error.headers, error.read()
+    try:
+        return status, response_headers, json.loads(raw)
+    except ValueError:
+        return status, response_headers, None
+
 
 RUST_SERVICES = ("core-api", "notifications", "telemetry-gateway", "bus-simulator", "payment-mock")
 
@@ -24,7 +95,7 @@ class ServicesTest(unittest.TestCase):
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
             process = subprocess.Popen(
-                [str(target / "debug" / name)],
+                [str(target / "debug" / (name + (".exe" if os.name == "nt" else "")))],
                 env={
                     **os.environ,
                     "BIND_ADDRESS": f"127.0.0.1:{port}",
@@ -72,11 +143,46 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(body["checks"], {"database": "unavailable", "nats": "unavailable"})
 
     def test_scaffolded_routes_name_their_requirement(self):
-        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/orders", method="POST")
+        # A public scaffold; protected scaffolds answer 401 until a credential is shown.
+        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/stops")
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request, timeout=3)
         self.assertEqual(error.exception.code, 501)
-        self.assertEqual(json.load(error.exception)["requirement"], "FR-19")
+        self.assertEqual(json.load(error.exception)["requirement"], "FR-01")
+
+    def test_protected_routes_are_401_without_credentials_and_never_200(self):
+        # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
+        for method, path in PROTECTED_ROUTES:
+            with self.subTest(route=f"{method} {path}"):
+                status, headers, body = call(method, self.urls["core-api"] + path)
+                self.assertEqual(status, 401)
+                self.assertEqual(headers["WWW-Authenticate"], "Bearer")
+                self.assertEqual(body["error"], "unauthenticated")
+
+    def test_unverifiable_tokens_are_401_on_every_protected_route(self):
+        wrong_secret = session_token(b"some-other-secret-that-is-32-bytes-long!")
+        expired = session_token(DEV_SESSION_SECRET, exp_offset=-7200)
+        for token in (wrong_secret, expired, "not-a-jwt", "a.b.c"):
+            for method, path in PROTECTED_ROUTES:
+                if path.startswith("/internal/"):
+                    continue
+                with self.subTest(route=f"{method} {path}", token=token[:12]):
+                    status, _, body = call(
+                        method,
+                        self.urls["core-api"] + path,
+                        {"Authorization": f"Bearer {token}"},
+                    )
+                    self.assertEqual(status, 401)
+                    self.assertEqual(body["error"], "unauthenticated")
+
+    def test_public_routes_are_unchanged(self):
+        status, _, _ = call("GET", self.urls["core-api"] + "/healthz")
+        self.assertEqual(status, 200)
+        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/lines")
+        self.assertEqual(status, 503)  # network data needs the database, as before
+        self.assertEqual(body["error"], "database_unavailable")
+        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
+        self.assertEqual((status, body), (200, []))
 
     def test_z_notification_failure_does_not_stop_core(self):
         self.stop(self.processes["notifications"])
