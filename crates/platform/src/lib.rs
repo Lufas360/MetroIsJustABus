@@ -4,6 +4,7 @@
 //! liveness only, `/readyz` reports dependency reachability, and connections retry
 //! in the background.
 
+pub mod auth;
 pub mod messaging;
 
 use std::time::Duration;
