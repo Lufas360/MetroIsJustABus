@@ -29,6 +29,7 @@ pub struct AppState {
     pub limiter: Arc<ratelimit::RateLimiter>,
     pub passwords: passwords::Passwords,
     pub events: Arc<dyn security_events::SecurityEventSink>,
+    pub bootstrap: Arc<bootstrap::BootstrapStatus>,
 }
 
 impl AppState {
@@ -45,6 +46,7 @@ impl AppState {
             limiter: Arc::new(ratelimit::RateLimiter::new()),
             passwords: passwords::Passwords::new(),
             events: Arc::new(security_events::LogSink),
+            bootstrap: Arc::default(),
         })
     }
 }

@@ -1,7 +1,17 @@
-//! Auth configuration and the production guard (AUTH-016). Seeding and the first
-//! administrator are added to this module with feature 002's bootstrap tasks.
+//! Auth configuration, the production guard, development seeds and the first administrator
+//! (AUTH-016).
 
+use std::sync::Mutex;
+
+use contracts::auth::{DeviceType, Role};
 use platform::auth::session::MIN_SECRET_BYTES;
+use sqlx::PgPool;
+
+use crate::{
+    accounts::{ADMIN_LOCK_KEY, normalize_email, role_name},
+    devices::key_hash,
+    passwords::{Passwords, check_rules},
+};
 
 /// Committed development defaults (Compose, local runs). Never acceptable in production.
 pub const DEV_SESSION_SECRET: &str = "dev-only-session-secret-do-not-use-in-production";
@@ -112,6 +122,219 @@ impl AuthConfig {
             Ok(warnings)
         } else {
             Err(ConfigError(problems))
+        }
+    }
+}
+
+/// Development accounts created when `SEED_DEV_IDENTITIES=true`: email, password, role.
+/// Exactly the "Development identities" table of the identity contract.
+pub const DEV_ACCOUNTS: [(&str, &str, Role); 3] = [
+    (
+        "passenger@metro.test",
+        "dev-passenger-pass",
+        Role::Passenger,
+    ),
+    ("operator@metro.test", "dev-operator-pass", Role::Operator),
+    ("admin@metro.test", "dev-admin-pass", Role::Admin),
+];
+
+/// Development devices: id, type, key. The bus keys equal the `DEVICE_KEYS` default of the
+/// telemetry gateway in `compose.yaml`.
+pub const DEV_DEVICES: [(&str, DeviceType, &str); 4] = [
+    ("bus-01", DeviceType::Bus, "dev-key-01"),
+    ("bus-02", DeviceType::Bus, "dev-key-02"),
+    ("bus-03", DeviceType::Bus, "dev-key-03"),
+    (
+        "validator-01",
+        DeviceType::Validator,
+        "dev-validator-key-01",
+    ),
+];
+
+const NO_ADMIN: &str = "no active administrator exists: set INITIAL_ADMIN_EMAIL and \
+INITIAL_ADMIN_PASSWORD (or SEED_DEV_IDENTITIES=true in development)";
+
+/// What the readiness check reports about bootstrap. `None` until the first run finishes.
+#[derive(Default)]
+pub struct BootstrapStatus {
+    outcome: Mutex<Option<Result<(), String>>>,
+}
+
+impl BootstrapStatus {
+    fn set(&self, outcome: Result<(), String>) {
+        *self.outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
+    }
+
+    /// `Err(reason)` while bootstrap has not finished or left the system without an
+    /// administrator.
+    pub fn check(&self) -> Result<(), String> {
+        self.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| Err("bootstrap has not finished".to_owned()))
+    }
+}
+
+struct Prepared {
+    accounts: Vec<(&'static str, String, Role)>,
+    keys: Vec<(&'static str, DeviceType, &'static str)>,
+    /// Email as entered and its password hash.
+    initial_admin: Option<(String, String)>,
+}
+
+/// Seeds development identities and the first administrator after migrations (AUTH-016):
+///
+/// 1. `SEED_DEV_IDENTITIES=true`: insert the dev identities, leaving existing rows alone.
+/// 2. Otherwise, with no active administrator and the initial-admin secrets set: create it.
+/// 3. Otherwise log an error and report not ready.
+///
+/// Everything happens under the administrator advisory lock, so two instances starting
+/// together create one administrator. Seeding is runtime code, never a migration.
+/// Returns `Err` only for database errors, which the caller retries.
+pub async fn run(
+    db: &PgPool,
+    config: &AuthConfig,
+    passwords: &Passwords,
+    status: &BootstrapStatus,
+) -> Result<(), sqlx::Error> {
+    let prepared = prepare(config, passwords, status).await;
+    let Some(prepared) = prepared else {
+        return Ok(());
+    };
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(ADMIN_LOCK_KEY)
+        .execute(&mut *tx)
+        .await?;
+
+    for (email, hash, role) in &prepared.accounts {
+        insert_account(&mut tx, email, hash, *role).await?;
+    }
+    for (id, device_type, key) in &prepared.keys {
+        sqlx::query(
+            "INSERT INTO devices (id, device_type, name) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(match device_type {
+            DeviceType::Bus => "bus",
+            DeviceType::Validator => "validator",
+        })
+        .bind(format!("Development {id}"))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO device_keys (id, device_id, key_hash, key_hint) VALUES ($1, $2, $3, $4)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(uuid::Uuid::new_v4())
+        .bind(id)
+        .bind(key_hash(key))
+        .bind(key.chars().take(8).collect::<String>())
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    let has_admin = active_admins(&mut tx).await? > 0;
+    if !has_admin && let Some((email, hash)) = &prepared.initial_admin {
+        insert_account(&mut tx, email, hash, Role::Admin).await?;
+    }
+    let has_admin = active_admins(&mut tx).await? > 0;
+    tx.commit().await?;
+
+    if has_admin {
+        status.set(Ok(()));
+    } else {
+        tracing::error!("{NO_ADMIN}");
+        status.set(Err(NO_ADMIN.to_owned()));
+    }
+    Ok(())
+}
+
+/// Hashes the passwords outside the transaction. `None` when the configuration itself is
+/// unusable (the status then carries the reason).
+async fn prepare(
+    config: &AuthConfig,
+    passwords: &Passwords,
+    status: &BootstrapStatus,
+) -> Option<Prepared> {
+    let mut accounts = Vec::new();
+    let mut keys = Vec::new();
+    if config.seed_dev_identities {
+        for (email, password, role) in DEV_ACCOUNTS {
+            let hash = passwords.hash(password.to_owned()).await.ok()?;
+            accounts.push((email, hash, role));
+        }
+        keys.extend(DEV_DEVICES);
+    }
+    let mut initial_admin = None;
+    if let Some(admin) = &config.initial_admin {
+        let Some((email, _)) = normalize_email(&admin.email) else {
+            tracing::error!("INITIAL_ADMIN_EMAIL is not a valid email address");
+            status.set(Err(
+                "INITIAL_ADMIN_EMAIL is not a valid email address".to_owned()
+            ));
+            return None;
+        };
+        if let Err(rule) = check_rules(&admin.password, &email) {
+            tracing::error!(
+                rule = rule.message(),
+                "INITIAL_ADMIN_PASSWORD is not acceptable"
+            );
+            status.set(Err(format!("INITIAL_ADMIN_PASSWORD: {}", rule.message())));
+            return None;
+        }
+        let hash = passwords.hash(admin.password.clone()).await.ok()?;
+        initial_admin = Some((email, hash));
+    }
+    Some(Prepared {
+        accounts,
+        keys,
+        initial_admin,
+    })
+}
+
+async fn insert_account(
+    tx: &mut sqlx::PgConnection,
+    email: &str,
+    hash: &str,
+    role: Role,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO accounts (id, email, email_key, password_hash, role)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(email)
+    .bind(email.trim().to_lowercase())
+    .bind(hash)
+    .bind(role_name(role))
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+async fn active_admins(tx: &mut sqlx::PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM accounts WHERE role = 'admin' AND disabled_at IS NULL")
+        .fetch_one(tx)
+        .await
+}
+
+/// Runs [`run`] until it gets through, for use as a background task after migrations.
+pub async fn run_with_retry(
+    db: PgPool,
+    config: std::sync::Arc<AuthConfig>,
+    passwords: Passwords,
+    status: std::sync::Arc<BootstrapStatus>,
+) {
+    loop {
+        match run(&db, &config, &passwords, &status).await {
+            Ok(()) => return,
+            Err(error) => {
+                tracing::warn!(%error, "bootstrap failed; retrying");
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
         }
     }
 }

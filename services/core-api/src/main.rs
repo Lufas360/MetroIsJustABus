@@ -1,7 +1,7 @@
 //! Core backend binary: reads the environment and serves [`core_api::access::router`].
 
 use async_nats::jetstream;
-use core_api::{AppState, MIGRATOR, access, bootstrap::AuthConfig, outbox, telemetry};
+use core_api::{AppState, MIGRATOR, access, bootstrap, bootstrap::AuthConfig, outbox, telemetry};
 use platform::{BoxError, Readiness, env_or, messaging};
 
 #[tokio::main]
@@ -28,15 +28,26 @@ async fn main() -> Result<(), BoxError> {
     let js = jetstream::new(nats.clone());
 
     let state = AppState::new(db.clone(), config)?;
-    tokio::spawn(platform::migrate_with_retry(db.clone(), &MIGRATOR));
+    tokio::spawn({
+        let (db, config) = (db.clone(), state.config.clone());
+        let (passwords, status) = (state.passwords.clone(), state.bootstrap.clone());
+        async move {
+            platform::migrate_with_retry(db.clone(), &MIGRATOR).await;
+            bootstrap::run_with_retry(db, config, passwords, status).await;
+        }
+    });
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
     tokio::spawn(telemetry::consume_positions(js, state.vehicles.clone()));
 
+    let bootstrap_status = state.bootstrap.clone();
     platform::serve(
         "core-api",
         8080,
         access::router(state),
-        Readiness::new().db(db).nats(nats),
+        Readiness::new().db(db).nats(nats).extra(
+            "bootstrap",
+            std::sync::Arc::new(move || bootstrap_status.check()),
+        ),
     )
     .await
 }

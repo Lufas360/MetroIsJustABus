@@ -54,6 +54,27 @@ in Compose, stop the component you are changing and run it on the host, e.g.
 `127.0.0.1` for PostgreSQL and NATS), or `cd web && npm run dev` (Vite proxies `/api`
 to the local services). Use `docker compose down` to stop, `down -v` to also delete data.
 
+## Development credentials
+
+`docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these
+**development fixtures** (they are not a statement about production; the passwords and keys
+are public in this repository). Set `SEED_DEV_IDENTITIES=false` to skip them.
+
+| Kind | Identifier | Secret |
+| --- | --- | --- |
+| passenger | `passenger@metro.test` | password `dev-passenger-pass` |
+| operator | `operator@metro.test` | password `dev-operator-pass` |
+| admin | `admin@metro.test` | password `dev-admin-pass` |
+| bus device | `bus-01`, `bus-02`, `bus-03` | keys `dev-key-01`, `dev-key-02`, `dev-key-03` |
+| validator device | `validator-01` | key `dev-validator-key-01` |
+
+Sign in with `POST /api/v1/auth/login` and send the token as `Authorization: Bearer <token>`;
+devices send `X-Device-Key: <key>`. The session secret and the internal service token also
+have committed development defaults (`compose.yaml`, `services/core-api/src/bootstrap.rs`).
+With `APP_ENV=production`, `core-api` refuses to start if any of these defaults or the seed
+is in use; production creates its first administrator from `INITIAL_ADMIN_EMAIL` and
+`INITIAL_ADMIN_PASSWORD` instead. Contract: `specs/002-auth-roles-devices/contracts/`.
+
 ## CI and delivery
 
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring
