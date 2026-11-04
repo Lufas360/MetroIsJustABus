@@ -53,6 +53,8 @@ services:
     environment:
       <<: [*rust-env, *auth-session-secret]
       DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/core
+      # DEV-ONLY default; the verify endpoint is internal and not proxied by the web nginx.
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN:-dev-only-service-token}
     depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"

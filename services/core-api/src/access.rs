@@ -94,13 +94,13 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/staff/{id}/disable", ADMIN, todo_route!(post, "FR-42")),
     entry("POST", "/api/v1/admin/staff/{id}/password", ADMIN, todo_route!(post, "FR-42")),
     // Devices and keys (FR-40)
-    entry("GET", "/api/v1/admin/devices", ADMIN, todo_route!(get, "FR-40")),
-    entry("POST", "/api/v1/admin/devices", ADMIN, todo_route!(post, "FR-40")),
-    entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, todo_route!(post, "FR-40")),
-    entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, todo_route!(post, "FR-40")),
-    entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, todo_route!(post, "FR-40")),
+    entry("GET", "/api/v1/admin/devices", ADMIN, || get(devices::list_devices)),
+    entry("POST", "/api/v1/admin/devices", ADMIN, || post(devices::register_device)),
+    entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, || post(devices::disable_device)),
+    entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, || post(devices::issue_key)),
+    entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, || post(devices::revoke_key)),
     // Internal, not proxied by nginx
-    entry("POST", "/internal/v1/device-keys/verify", Access::Service, todo_route!(post, "FR-40")),
+    entry("POST", "/internal/v1/device-keys/verify", Access::Service, || post(devices::verify_key)),
 ];
 
 /// Builds the router from [`TABLE`] and nothing else. A path outside the table is `404`.
