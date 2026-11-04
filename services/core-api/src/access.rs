@@ -89,10 +89,10 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
     entry("GET", "/api/v1/admin/audit", ADMIN, todo_route!(get, "FR-41")),
     // Staff accounts (FR-42)
-    entry("GET", "/api/v1/admin/staff", ADMIN, todo_route!(get, "FR-42")),
-    entry("POST", "/api/v1/admin/staff", ADMIN, todo_route!(post, "FR-42")),
-    entry("POST", "/api/v1/admin/staff/{id}/disable", ADMIN, todo_route!(post, "FR-42")),
-    entry("POST", "/api/v1/admin/staff/{id}/password", ADMIN, todo_route!(post, "FR-42")),
+    entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
+    entry("POST", "/api/v1/admin/staff", ADMIN, || post(accounts::create_staff)),
+    entry("POST", "/api/v1/admin/staff/{id}/disable", ADMIN, || post(accounts::disable_staff)),
+    entry("POST", "/api/v1/admin/staff/{id}/password", ADMIN, || post(accounts::set_staff_password)),
     // Devices and keys (FR-40)
     entry("GET", "/api/v1/admin/devices", ADMIN, || get(devices::list_devices)),
     entry("POST", "/api/v1/admin/devices", ADMIN, || post(devices::register_device)),

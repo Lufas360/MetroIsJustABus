@@ -3,14 +3,15 @@
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
 use contracts::auth::{
-    ChangePasswordRequest, LoginRequest, LoginResponse, MeResponse, Principal, RegisterRequest,
-    Role, SESSION_LIFETIME_SECONDS, SecurityEventKind, SessionClaims, error,
+    ChangePasswordRequest, CreateStaffRequest, LoginRequest, LoginResponse, MeResponse, Principal,
+    RegisterRequest, Role, SESSION_LIFETIME_SECONDS, SecurityEventKind, SessionClaims,
+    SetStaffPasswordRequest, StaffItem, error,
 };
 use platform::auth::{Caller, PrincipalExt, Unavailable, issue_session};
 use sqlx::PgPool;
@@ -20,12 +21,16 @@ use crate::{
     AppState,
     http::{
         ApiJson, client_address, conflict, database_unavailable, invalid_credentials,
-        invalid_request, is_unique_violation, no_content, rate_limited, unauthenticated,
+        invalid_request, is_unique_violation, no_content, not_found, rate_limited, unauthenticated,
         weak_password,
     },
     passwords::check_rules,
     security_events::emit,
 };
+
+/// Advisory lock taken by every transaction that counts or changes the active administrators
+/// (disable, bootstrap), so the count cannot go stale between check and update (AUTH-021).
+pub const ADMIN_LOCK_KEY: i64 = 0x6d65_7472_6f01;
 
 /// Longest accepted email address (RFC 5321 path limit).
 const MAX_EMAIL_LENGTH: usize = 254;
@@ -117,11 +122,11 @@ pub async fn insert_account(
     password_hash: &str,
     role: Role,
     created_by: Option<Uuid>,
-) -> Result<(), sqlx::Error> {
+) -> Result<DateTime<Utc>, sqlx::Error> {
     let mut tx = state.db.begin().await?;
-    sqlx::query(
+    let created_at = sqlx::query_scalar::<_, DateTime<Utc>>(
         "INSERT INTO accounts (id, email, email_key, password_hash, role, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",
     )
     .bind(id)
     .bind(email)
@@ -129,7 +134,7 @@ pub async fn insert_account(
     .bind(password_hash)
     .bind(role_name(role))
     .bind(created_by)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     emit(
         state.events.as_ref(),
@@ -139,7 +144,8 @@ pub async fn insert_account(
         Some(id.to_string()),
     )
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    Ok(created_at)
 }
 
 /// `POST /api/v1/auth/register`: always a passenger; a `role` in the body is ignored.
@@ -158,7 +164,7 @@ pub async fn register(
     };
     let id = Uuid::new_v4();
     match insert_account(&state, id, &email, &email_key, &hash, Role::Passenger, None).await {
-        Ok(()) => (
+        Ok(_) => (
             StatusCode::CREATED,
             Json(MeResponse {
                 id,
@@ -362,6 +368,217 @@ pub async fn change_password(
             SecurityEventKind::PasswordChanged,
             Some(id.to_string()),
             Some(id.to_string()),
+        )
+        .await?;
+        tx.commit().await
+    }
+    .await;
+    match result {
+        Ok(()) => no_content(),
+        Err(cause) => database_unavailable(&cause),
+    }
+}
+
+type StaffRow = (Uuid, String, String, Option<DateTime<Utc>>, DateTime<Utc>);
+
+fn staff_item((id, email, role, disabled_at, created_at): StaffRow) -> Option<StaffItem> {
+    Some(StaffItem {
+        id,
+        email,
+        role: parse_role(&role)?,
+        disabled: disabled_at.is_some(),
+        created_at,
+    })
+}
+
+/// `GET /api/v1/admin/staff`
+pub async fn list_staff(State(state): State<AppState>) -> Response {
+    let rows = sqlx::query_as::<_, StaffRow>(
+        "SELECT id, email, role, disabled_at, created_at FROM accounts
+         WHERE role IN ('operator', 'admin') ORDER BY created_at, email_key",
+    )
+    .fetch_all(&state.db)
+    .await;
+    match rows {
+        Ok(rows) => {
+            Json(rows.into_iter().filter_map(staff_item).collect::<Vec<_>>()).into_response()
+        }
+        Err(cause) => database_unavailable(&cause),
+    }
+}
+
+/// `POST /api/v1/admin/staff`: an operator or an administrator with an initial password.
+pub async fn create_staff(
+    State(state): State<AppState>,
+    Caller(principal): Caller,
+    ApiJson(body): ApiJson<CreateStaffRequest>,
+) -> Response {
+    let Some(admin) = principal.account_id() else {
+        return unauthenticated();
+    };
+    if body.role == Role::Passenger {
+        return invalid_request("role must be operator or admin");
+    }
+    let Some((email, email_key)) = normalize_email(&body.email) else {
+        return invalid_request("a valid email address is required");
+    };
+    if let Err(rule) = check_rules(&body.initial_password, &email) {
+        return weak_password(rule.message());
+    }
+    let Ok(hash) = state.passwords.hash(body.initial_password).await else {
+        return internal_error();
+    };
+    let id = Uuid::new_v4();
+    match insert_account(
+        &state,
+        id,
+        &email,
+        &email_key,
+        &hash,
+        body.role,
+        Some(admin),
+    )
+    .await
+    {
+        Ok(created_at) => (
+            StatusCode::CREATED,
+            Json(StaffItem {
+                id,
+                email,
+                role: body.role,
+                disabled: false,
+                created_at,
+            }),
+        )
+            .into_response(),
+        Err(cause) if is_unique_violation(&cause) => conflict(
+            error::EMAIL_TAKEN,
+            "an account with this email already exists",
+        ),
+        Err(cause) => database_unavailable(&cause),
+    }
+}
+
+/// `POST /api/v1/admin/staff/{id}/disable`: refused for the last active administrator. The
+/// advisory lock makes two concurrent disables take turns, so one of them sees the other's
+/// result when it counts (AUTH-021). Repeating it is `204`.
+pub async fn disable_staff(
+    State(state): State<AppState>,
+    Caller(principal): Caller,
+    Path(target): Path<String>,
+) -> Response {
+    let Some(admin) = principal.account_id() else {
+        return unauthenticated();
+    };
+    let Ok(target) = Uuid::parse_str(&target) else {
+        return not_found("no such staff account");
+    };
+    enum Outcome {
+        Done,
+        Missing,
+        LastAdmin,
+    }
+    let result = async {
+        let mut tx = state.db.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(ADMIN_LOCK_KEY)
+            .execute(&mut *tx)
+            .await?;
+        let row = sqlx::query_as::<_, (String, Option<DateTime<Utc>>)>(
+            "SELECT role, disabled_at FROM accounts
+             WHERE id = $1 AND role IN ('operator', 'admin')",
+        )
+        .bind(target)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((role, disabled_at)) = row else {
+            return Ok(Outcome::Missing);
+        };
+        if disabled_at.is_some() {
+            return Ok(Outcome::Done);
+        }
+        if role == "admin" {
+            let active_admins = sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM accounts WHERE role = 'admin' AND disabled_at IS NULL",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if active_admins <= 1 {
+                return Ok(Outcome::LastAdmin);
+            }
+        }
+        sqlx::query("UPDATE accounts SET disabled_at = now() WHERE id = $1")
+            .bind(target)
+            .execute(&mut *tx)
+            .await?;
+        emit(
+            state.events.as_ref(),
+            &mut tx,
+            SecurityEventKind::AccountDisabled,
+            Some(admin.to_string()),
+            Some(target.to_string()),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(Outcome::Done)
+    }
+    .await;
+    match result {
+        Ok(Outcome::Done) => no_content(),
+        Ok(Outcome::Missing) => not_found("no such staff account"),
+        Ok(Outcome::LastAdmin) => conflict(
+            error::LAST_ADMIN,
+            "the last active administrator cannot be disabled",
+        ),
+        Err(cause) => database_unavailable(&cause),
+    }
+}
+
+/// `POST /api/v1/admin/staff/{id}/password`: for a holder who forgot theirs.
+pub async fn set_staff_password(
+    State(state): State<AppState>,
+    Caller(principal): Caller,
+    Path(target): Path<String>,
+    ApiJson(body): ApiJson<SetStaffPasswordRequest>,
+) -> Response {
+    let Some(admin) = principal.account_id() else {
+        return unauthenticated();
+    };
+    let Ok(target) = Uuid::parse_str(&target) else {
+        return not_found("no such staff account");
+    };
+    let email = sqlx::query_scalar::<_, String>(
+        "SELECT email FROM accounts WHERE id = $1 AND role IN ('operator', 'admin')",
+    )
+    .bind(target)
+    .fetch_optional(&state.db)
+    .await;
+    let email = match email {
+        Ok(Some(email)) => email,
+        Ok(None) => return not_found("no such staff account"),
+        Err(cause) => return database_unavailable(&cause),
+    };
+    if let Err(rule) = check_rules(&body.new_password, &email) {
+        return weak_password(rule.message());
+    }
+    let Ok(hash) = state.passwords.hash(body.new_password).await else {
+        return internal_error();
+    };
+    let result = async {
+        let mut tx = state.db.begin().await?;
+        sqlx::query(
+            "UPDATE accounts SET password_hash = $2, password_changed_at = now() WHERE id = $1",
+        )
+        .bind(target)
+        .bind(&hash)
+        .execute(&mut *tx)
+        .await?;
+        emit(
+            state.events.as_ref(),
+            &mut tx,
+            SecurityEventKind::StaffPasswordSet,
+            Some(admin.to_string()),
+            Some(target.to_string()),
         )
         .await?;
         tx.commit().await
