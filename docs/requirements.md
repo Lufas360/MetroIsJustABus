@@ -2,7 +2,8 @@
 
 Source: `Automated_Software_Development_Project_Complete.v1.0.pdf`, version 1.0
 ("Brief p.N"), plus team decisions recorded below ("D-NN").
-No domain requirements are implemented by the health scaffold.
+No domain requirements are implemented by the scaffold; its endpoints return `501`
+naming the requirement that will implement them.
 
 ## Brief-level requirements
 

@@ -26,9 +26,9 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 
 ### Housekeeping and unblockers
 
-- [ ] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
+- [x] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
 - [ ] H2 Constitution 1.1.0 approved by team (Miguel, Simão)
-- [ ] H3 GitButler workspace and reviewer rotation agreed (all)
+- [x] H3 GitButler workspace and reviewer rotation agreed (all)
 - [ ] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
 - [ ] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
 - [ ] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008

@@ -6,7 +6,8 @@ behavior. The source project brief is
 and unanswered requirements are not confirmed stakeholder decisions.
 
 - Keep core backend, notifications, and passenger web independently deployable.
-  The current HTTP code is a health-only scaffold; replace it before adding APIs.
+  Services run on Axum/Tokio through `crates/platform`; routes that return `501`
+  are scaffolds naming the requirement that will implement them.
 - Link behavior changes to requirement IDs and meaningful validation. Include
   concurrency, duplicates, timeout and recovery scenarios when the behavior needs them.
 - Record AI tasks, actual checks, failures, corrections, and human review in
