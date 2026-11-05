@@ -1,6 +1,16 @@
 <!--
 Sync Impact Report
-Version change: 1.0.0 -> 1.1.0 (2026-10-18)
+Version change: 1.1.1 -> 1.2.0 (2026-11-05)
+Modified principles:
+  III. Contract-First Communication: no text change. The 1.1.1 rewording also added two
+      rules (services MUST use `crates/platform`; unimplemented routes MUST return `501`
+      naming their requirement). That is materially expanded guidance, so MINOR, not PATCH.
+Earlier change 1.1.0 -> 1.1.1 (2026-11-04):
+Modified principles:
+  III. Contract-First Communication: removed the stale rule to replace the bootstrap
+      standard-library HTTP server (the legacy `crates/service-health` crate was removed;
+      all services already use Axum/Tokio via `crates/platform`). Wording only, PATCH.
+Earlier change 1.0.0 -> 1.1.0 (2026-10-18):
 Modified principles:
   IV. Failure-Aware Correctness: "trip capacity (FR-05)" was named as a concurrency
       invariant, implying an enforced limit. Replaced by decision D-14: occupancy is
@@ -10,7 +20,7 @@ Added sections: none
 Removed sections: none
 Previous change: (unratified template) -> 1.0.0 (2026-10-14), all five principles filled.
 Follow-up TODOs:
-  - Amendment 1.1.0 needs approval by the team members owning core-api and telemetry.
+  - Amendments 1.1.0, 1.1.1 and 1.2.0 need approval by the team members owning core-api and telemetry.
   - RATIFICATION_DATE set to the date of first adoption in this repository (2026-10-14);
     the team has not yet formally reviewed it. Confirm or correct after team review.
   - Open questions in docs/requirements.md remain unanswered stakeholder decisions and are
@@ -45,9 +55,9 @@ and unverifiable claims undermine the evidence the course assesses.
 ### III. Contract-First Communication
 Synchronous APIs and asynchronous events (NFR-02) MUST have explicit, versioned contracts
 agreed before implementation, with contract tests on both producer and consumer sides.
-Breaking a contract MUST follow a documented versioning or migration path. The bootstrap
-standard-library HTTP server MUST be replaced by the chosen framework (Axum/Tokio per the
-README) before any application API is added.
+Breaking a contract MUST follow a documented versioning or migration path. Services MUST
+use the shared Axum/Tokio platform crate (`crates/platform`); a route that is not yet
+implemented MUST return `501` naming its requirement rather than a placeholder response.
 
 Rationale: independently deployed components can only evolve safely against stable,
 tested interfaces.
@@ -119,4 +129,4 @@ This constitution supersedes other project practices where they conflict. `AGENT
   constitution; deviations MUST be justified in the PR description and, if lasting,
   recorded in an ADR.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-10-18
+**Version**: 1.2.0 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-11-05

@@ -14,6 +14,6 @@ Benefits: cross-component changes and tests stay together; service boundaries re
 real; notification failures can be isolated. Costs: shared repo/CI coordination,
 explicit contract versioning, outbox/inbox design and delivery correctness.
 
-The health-only bootstrap does not yet implement these domain boundaries or event
-communication. Revisit decomposition when concrete concurrency/scaling requirements
+The scaffold (Axum services, health probes, a thin telemetry path and `501` stubs) does
+not yet implement these domain boundaries or the outbox/inbox event communication. Revisit decomposition when concrete concurrency/scaling requirements
 justify a split, and choose the final UI and infrastructure with the team.

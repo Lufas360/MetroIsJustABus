@@ -5,8 +5,8 @@
 Hosted CI builds/tests the bootstrap services and packages the exact tested images.
 An optional deployment job consumes this bundle on a dedicated development runner.
 No hosts, runner, remote repository, or production deployment have been provisioned
-by this scaffold. The service tests currently cover bootstrap contracts, not domain
-integration or passenger workflows.
+by this scaffold. The service tests currently cover scaffold contracts (health, `501` stubs, the thin
+telemetry path), not domain integration or passenger workflows.
 
 ## Configure development
 
