@@ -52,7 +52,7 @@ no secret in logs or responses; contract changes need every affected owner (cons
 **Scale/Scope**: 100 passengers, 35 buses plus validators (NFR-12); one `core-api` instance
 (the in-memory rate limiter relies on it)
 
-## Constitution Check (constitution 1.1.1)
+## Constitution Check (constitution 1.2.0)
 
 *GATE: before research.*
 
