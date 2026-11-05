@@ -27,7 +27,7 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 ### Housekeeping and unblockers
 
 - [x] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
-- [ ] H2 Constitution 1.1.0 approved by team (Miguel, Simão)
+- [ ] H2 Constitution 1.2.0 approved by team (Miguel, Simão)
 - [x] H3 GitButler workspace and reviewer rotation agreed (all)
 - [ ] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
 - [ ] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
@@ -166,7 +166,7 @@ Rules that apply to all tasks below:
 | Task | Owner | Due |
 | --- | --- | --- |
 | Remove the legacy `crates/service-health` TcpListener scaffold if unused, and correct the stale "health-only scaffold" wording in `AGENTS.md` and constitution III (Axum is already in use; verify before editing) | Miguel | Nov 4 |
-| Confirm team approval of constitution 1.1.0 (listed as follow-up in its sync report) | Miguel + Simão | Nov 5 |
+| Confirm team approval of constitution 1.2.0 (listed as follow-up in its sync report) | Miguel + Simão | Nov 5 |
 | Decide how the team shares one GitButler workspace and reviewer rotation | all | Nov 4 |
 
 ## 2. Feature catalogue and dependencies

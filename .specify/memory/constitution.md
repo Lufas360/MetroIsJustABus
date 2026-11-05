@@ -1,6 +1,11 @@
 <!--
 Sync Impact Report
-Version change: 1.1.0 -> 1.1.1 (2026-11-04)
+Version change: 1.1.1 -> 1.2.0 (2026-11-05)
+Modified principles:
+  III. Contract-First Communication: no text change. The 1.1.1 rewording also added two
+      rules (services MUST use `crates/platform`; unimplemented routes MUST return `501`
+      naming their requirement). That is materially expanded guidance, so MINOR, not PATCH.
+Earlier change 1.1.0 -> 1.1.1 (2026-11-04):
 Modified principles:
   III. Contract-First Communication: removed the stale rule to replace the bootstrap
       standard-library HTTP server (the legacy `crates/service-health` crate was removed;
@@ -15,7 +20,7 @@ Added sections: none
 Removed sections: none
 Previous change: (unratified template) -> 1.0.0 (2026-10-14), all five principles filled.
 Follow-up TODOs:
-  - Amendments 1.1.0 and 1.1.1 need approval by the team members owning core-api and telemetry.
+  - Amendments 1.1.0, 1.1.1 and 1.2.0 need approval by the team members owning core-api and telemetry.
   - RATIFICATION_DATE set to the date of first adoption in this repository (2026-10-14);
     the team has not yet formally reviewed it. Confirm or correct after team review.
   - Open questions in docs/requirements.md remain unanswered stakeholder decisions and are
@@ -124,4 +129,4 @@ This constitution supersedes other project practices where they conflict. `AGENT
   constitution; deviations MUST be justified in the PR description and, if lasting,
   recorded in an ADR.
 
-**Version**: 1.1.1 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-11-04
+**Version**: 1.2.0 | **Ratified**: 2026-10-14 | **Last Amended**: 2026-11-05
