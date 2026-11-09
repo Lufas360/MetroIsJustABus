@@ -14,7 +14,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, devices, network, routes};
+use crate::{AppState, accounts, devices, network, purchase, routes};
 
 pub struct Entry {
     pub method: &'static str,
@@ -75,9 +75,10 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/auth/me", Access::Account, || get(accounts::me)),
     entry("POST", "/api/v1/auth/password", Access::Account, || post(accounts::change_password)),
     // Tickets (FR-03, FR-18..22)
-    entry("GET", "/api/v1/ticket-types", Access::Public, todo_route!(get, "FR-18")),
-    entry("POST", "/api/v1/orders", PASSENGER, todo_route!(post, "FR-19")),
-    entry("GET", "/api/v1/tickets", PASSENGER, todo_route!(get, "FR-03")),
+    entry("GET", "/api/v1/ticket-types", Access::Public, || get(purchase::list_ticket_types)),
+    entry("POST", "/api/v1/orders", PASSENGER, || post(purchase::create_order)),
+    entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
+    entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
     entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, todo_route!(get, "FR-23")),
     entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
     // Validators (FR-04, FR-24..28)
@@ -198,6 +199,7 @@ mod tests {
         ("GET", "/api/v1/ticket-types", "P"),
         ("GET", "/api/v1/trips/{id}/occupancy", "P"),
         ("POST", "/api/v1/orders", "Pa"),
+        ("GET", "/api/v1/orders/{id}", "Pa"),
         ("GET", "/api/v1/tickets", "Pa"),
         ("GET", "/api/v1/tickets/{id}/qr", "Pa"),
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),

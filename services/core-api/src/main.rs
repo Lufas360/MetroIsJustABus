@@ -2,7 +2,9 @@
 
 use async_nats::jetstream;
 use core_api::{
-    AppState, MIGRATOR, access, bootstrap, bootstrap::AuthConfig, network, outbox, telemetry,
+    AppState, MIGRATOR, access, bootstrap,
+    bootstrap::{AuthConfig, PurchaseConfig},
+    network, outbox, purchase, telemetry,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
 
@@ -26,6 +28,15 @@ async fn main() -> Result<(), BoxError> {
     let active = network::ActiveTimetable::from_lookup(|name| std::env::var(name).ok())
         .inspect_err(|error| tracing::error!("{error}"))?;
 
+    // The lease must outlast the provider call; refuse a combination that breaks that.
+    let purchase_config = match PurchaseConfig::from_env() {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::error!("{error}");
+            return Err(error.into());
+        }
+    };
+
     let db = platform::connect_db(&env_or(
         "DATABASE_URL",
         "postgres://metro:metro@127.0.0.1:5432/core",
@@ -33,7 +44,9 @@ async fn main() -> Result<(), BoxError> {
     let nats = messaging::connect(&env_or("NATS_URL", "nats://127.0.0.1:4222")).await?;
     let js = jetstream::new(nats.clone());
 
-    let state = AppState::new(db.clone(), config)?.with_active_timetable(active);
+    let state = AppState::new(db.clone(), config)?
+        .with_active_timetable(active)
+        .with_purchase_config(purchase_config);
     tokio::spawn({
         let (db, config) = (db.clone(), state.config.clone());
         let (passwords, status) = (state.passwords.clone(), state.bootstrap.clone());
@@ -47,6 +60,7 @@ async fn main() -> Result<(), BoxError> {
         }
     });
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
+    tokio::spawn(purchase::reconcile::run(state.clone()));
     tokio::spawn(telemetry::consume_positions(js, state.vehicles.clone()));
 
     let bootstrap_status = state.bootstrap.clone();

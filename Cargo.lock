@@ -384,6 +384,7 @@ dependencies = [
  "http-body-util",
  "platform",
  "rand 0.10.3",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -391,6 +392,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

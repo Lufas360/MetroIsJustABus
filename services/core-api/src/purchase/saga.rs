@@ -1,0 +1,409 @@
+//! The purchase saga (FR-19): order primitives and the charge and issue steps. Every
+//! transition is one guarded `UPDATE ... WHERE state = <expected>`, so a step that lost a
+//! race changes zero rows and is safe to repeat after a crash. Only one actor works on an
+//! order at a time, through a lease (research R4), and the provider is idempotent on the
+//! key as a second line of defence. The card number exists only inside [`advance`], for
+//! the provider call: it is never stored or logged.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use contracts::{
+    Envelope,
+    api::{FailureReason, OrderResponse, OrderState},
+    core_events::TicketIssued,
+    payment::ChargeRequest,
+};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::payment::ChargeOutcome;
+use crate::{AppState, http::is_unique_violation, outbox};
+
+/// Namespace of the deterministic `core.v1.ticket.issued` event ids: the event id is the
+/// UUIDv5 of the ticket id, so republishing the same ticket reuses the id and JetStream and
+/// the consumers' inboxes drop the duplicate (research R9). Never change it.
+pub const TICKET_EVENT_NAMESPACE: Uuid = Uuid::from_u128(0x6d65_7472_6f69_7361_6275_7300_0006_0001);
+
+/// The event id of the ticket-issued event for `ticket_id`.
+pub fn ticket_event_id(ticket_id: Uuid) -> Uuid {
+    Uuid::new_v5(&TICKET_EVENT_NAMESPACE, ticket_id.as_bytes())
+}
+
+/// An order with its ticket id, when one exists.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct OrderRow {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    pub ticket_type_id: String,
+    pub amount_cents: i32,
+    pub currency: String,
+    pub request_fingerprint: Vec<u8>,
+    pub state: String,
+    pub failure_reason: Option<String>,
+    pub charge_id: Option<Uuid>,
+    pub lease_until: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub ticket_id: Option<Uuid>,
+}
+
+const SELECT_WITH_TICKET: &str = "SELECT o.id, o.account_id, o.ticket_type_id, o.amount_cents,
+    o.currency, o.request_fingerprint, o.state, o.failure_reason, o.charge_id, o.lease_until,
+    o.created_at, o.updated_at, t.id AS ticket_id
+    FROM orders o LEFT JOIN tickets t ON t.order_id = o.id";
+
+pub fn state_name(state: OrderState) -> &'static str {
+    match state {
+        OrderState::Pending => "pending",
+        OrderState::Paid => "paid",
+        OrderState::Issued => "issued",
+        OrderState::Failed => "failed",
+    }
+}
+
+pub fn parse_state(text: &str) -> Option<OrderState> {
+    match text {
+        "pending" => Some(OrderState::Pending),
+        "paid" => Some(OrderState::Paid),
+        "issued" => Some(OrderState::Issued),
+        "failed" => Some(OrderState::Failed),
+        _ => None,
+    }
+}
+
+fn reason_name(reason: FailureReason) -> &'static str {
+    match reason {
+        FailureReason::CardDeclined => "card_declined",
+        FailureReason::PaymentNotRecorded => "payment_not_recorded",
+    }
+}
+
+fn parse_reason(text: &str) -> Option<FailureReason> {
+    match text {
+        "card_declined" => Some(FailureReason::CardDeclined),
+        "payment_not_recorded" => Some(FailureReason::PaymentNotRecorded),
+        _ => None,
+    }
+}
+
+impl OrderRow {
+    pub fn order_state(&self) -> Option<OrderState> {
+        parse_state(&self.state)
+    }
+
+    /// True for `issued` and `failed`, which never change again for the key.
+    pub fn is_final(&self) -> bool {
+        matches!(self.state.as_str(), "issued" | "failed")
+    }
+
+    /// The wire form; `None` only if the stored state or reason is unknown.
+    pub fn to_response(&self) -> Option<OrderResponse> {
+        Some(OrderResponse {
+            order_id: self.id,
+            state: self.order_state()?,
+            ticket_type_id: self.ticket_type_id.clone(),
+            amount_cents: i64::from(self.amount_cents),
+            currency: self.currency.clone(),
+            ticket_id: self.ticket_id,
+            failure_reason: match &self.failure_reason {
+                Some(text) => Some(parse_reason(text)?),
+                None => None,
+            },
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
+}
+
+/// SHA-256 over `account_id | ticket_type_id | card_last4` (research R2). The full card
+/// number is never part of it, so it cannot be recovered from the stored digest.
+pub fn fingerprint(account_id: Uuid, ticket_type_id: &str, card_number: &str) -> Vec<u8> {
+    let digits: Vec<char> = card_number.chars().collect();
+    let last4: String = digits[digits.len().saturating_sub(4)..].iter().collect();
+    let mut input = Vec::new();
+    input.extend_from_slice(account_id.as_bytes());
+    input.push(b'|');
+    input.extend_from_slice(ticket_type_id.as_bytes());
+    input.push(b'|');
+    input.extend_from_slice(last4.as_bytes());
+    Sha256::digest(&input).to_vec()
+}
+
+/// Result of [`create_or_load`].
+#[derive(Debug)]
+pub enum Created {
+    /// This call created the order.
+    New(OrderRow),
+    /// The key already had an order from the same account and the same content.
+    Existing(OrderRow),
+    /// The key belongs to another account, or was used with different content.
+    Conflict,
+    /// The ticket type does not exist or is not active, and the key is new.
+    UnknownType,
+}
+
+pub async fn load(db: &PgPool, id: Uuid) -> Result<Option<OrderRow>, sqlx::Error> {
+    sqlx::query_as::<_, OrderRow>(&format!("{SELECT_WITH_TICKET} WHERE o.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
+fn classify(row: OrderRow, account_id: Uuid, fingerprint: &[u8]) -> Created {
+    if row.account_id != account_id || row.request_fingerprint != fingerprint {
+        Created::Conflict
+    } else {
+        Created::Existing(row)
+    }
+}
+
+/// Creates the order for `key`, or loads the existing one. The amount and currency are
+/// read from `ticket_types` in the same statement, never from the request. Two concurrent
+/// calls with one key create one row: the loser's insert does nothing and it loads the
+/// winner's.
+pub async fn create_or_load(
+    db: &PgPool,
+    account_id: Uuid,
+    key: Uuid,
+    ticket_type_id: &str,
+    fingerprint: &[u8],
+) -> Result<Created, sqlx::Error> {
+    if let Some(row) = load(db, key).await? {
+        return Ok(classify(row, account_id, fingerprint));
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO orders (id, account_id, ticket_type_id, amount_cents, currency,
+                             request_fingerprint, state)
+         SELECT $1, $2, id, price_cents, currency, $4, 'pending'
+         FROM ticket_types WHERE id = $3 AND active
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(key)
+    .bind(account_id)
+    .bind(ticket_type_id)
+    .bind(fingerprint)
+    .execute(db)
+    .await?
+    .rows_affected();
+    match load(db, key).await? {
+        Some(row) if inserted == 1 => Ok(Created::New(row)),
+        Some(row) => Ok(classify(row, account_id, fingerprint)),
+        None => Ok(Created::UnknownType),
+    }
+}
+
+/// Takes the single-flight lease on a `pending` or `paid` order. `None` means the order is
+/// final, missing, or another actor holds an unexpired lease.
+pub async fn claim(
+    db: &PgPool,
+    id: Uuid,
+    lease: Duration,
+) -> Result<Option<OrderRow>, sqlx::Error> {
+    let millis = i64::try_from(lease.as_millis()).unwrap_or(i64::MAX);
+    sqlx::query_as::<_, OrderRow>(
+        "UPDATE orders SET lease_until = now() + $2::bigint * interval '1 millisecond'
+         WHERE id = $1 AND state IN ('pending', 'paid')
+           AND (lease_until IS NULL OR lease_until < now())
+         RETURNING id, account_id, ticket_type_id, amount_cents, currency, request_fingerprint,
+                   state, failure_reason, charge_id, lease_until, created_at, updated_at,
+                   NULL::uuid AS ticket_id",
+    )
+    .bind(id)
+    .bind(millis)
+    .fetch_optional(db)
+    .await
+}
+
+pub async fn release(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE orders SET lease_until = NULL WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// One guarded transition. `false` means the order was no longer in `from`: another actor
+/// moved it, so the caller re-reads instead of assuming.
+pub async fn transition(
+    db: &PgPool,
+    id: Uuid,
+    from: OrderState,
+    to: OrderState,
+    charge_id: Option<Uuid>,
+    reason: Option<FailureReason>,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE orders SET state = $3, charge_id = COALESCE($4, charge_id),
+                           failure_reason = $5, updated_at = now()
+         WHERE id = $1 AND state = $2",
+    )
+    .bind(id)
+    .bind(state_name(from))
+    .bind(state_name(to))
+    .bind(charge_id)
+    .bind(reason.map(reason_name))
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(changed == 1)
+}
+
+/// Result of [`issue`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueOutcome {
+    Issued,
+    /// Another actor issued first (or the order is not `paid`); nothing was changed.
+    NotIssued,
+}
+
+/// Issues the ticket of a `paid` order: inserts the ticket (one per order) and moves the
+/// order to `issued` in one transaction (TP-011). A ticket is never created without a
+/// recorded `charge_id`: the table constraint refuses `issued` without one.
+pub async fn issue(db: &PgPool, order: &OrderRow) -> Result<IssueOutcome, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    let ticket_id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(ticket_id)
+    .bind(order.id)
+    .bind(order.account_id)
+    .bind(&order.ticket_type_id)
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        Ok(_) => {}
+        Err(error) if is_unique_violation(&error) => {
+            tx.rollback().await?;
+            return Ok(IssueOutcome::NotIssued);
+        }
+        Err(error) => return Err(error),
+    }
+    let moved = sqlx::query(
+        "UPDATE orders SET state = 'issued', updated_at = now() WHERE id = $1 AND state = 'paid'",
+    )
+    .bind(order.id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if moved == 0 {
+        tx.rollback().await?;
+        return Ok(IssueOutcome::NotIssued);
+    }
+    // Same transaction as the ticket (NFR-09): a rolled-back issue publishes nothing.
+    let event = Envelope::with_id(
+        ticket_event_id(ticket_id),
+        TicketIssued {
+            ticket_id,
+            account_id: order.account_id,
+            ticket_type: order.ticket_type_id.clone(),
+        },
+    );
+    outbox::enqueue(&mut tx, &event).await.map_err(|error| {
+        match error.downcast::<sqlx::Error>() {
+            Ok(error) => *error,
+            Err(other) => sqlx::Error::Protocol(format!("outbox: {other}")),
+        }
+    })?;
+    tx.commit().await?;
+    tracing::info!(order_id = %order.id, account_id = %order.account_id, "ticket issued");
+    Ok(IssueOutcome::Issued)
+}
+
+/// What the request that ran the saga learned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Advance {
+    /// The order is final (or reached `paid`/`issued` as far as this request could take it).
+    Done,
+    /// Another actor holds the order; the current state is returned.
+    Busy,
+    /// The provider says the key was used with a different request.
+    Conflict,
+    /// The provider refused the request itself (a fault of this service).
+    Rejected,
+    /// The provider did not answer in time; the outcome is not known.
+    Unknown,
+}
+
+/// Runs the steps an order still needs, as the single actor holding its lease, and returns
+/// what happened with the latest stored order. The lease is released on every exit.
+pub async fn advance(
+    state: &AppState,
+    order: OrderRow,
+    card_number: &str,
+) -> Result<(Advance, OrderRow), sqlx::Error> {
+    if order.is_final() {
+        return Ok((Advance::Done, order));
+    }
+    let Some(claimed) = claim(&state.db, order.id, state.purchase.order_lease).await? else {
+        let latest = load(&state.db, order.id).await?.unwrap_or(order);
+        let outcome = if latest.is_final() {
+            Advance::Done
+        } else {
+            Advance::Busy
+        };
+        return Ok((outcome, latest));
+    };
+    let result = run_steps(state, &claimed, card_number).await;
+    let released = release(&state.db, claimed.id).await;
+    let outcome = result?;
+    released?;
+    let latest = load(&state.db, claimed.id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    Ok((outcome, latest))
+}
+
+async fn run_steps(
+    state: &AppState,
+    order: &OrderRow,
+    card_number: &str,
+) -> Result<Advance, sqlx::Error> {
+    if order.state == "pending" {
+        let request = ChargeRequest {
+            idempotency_key: order.id,
+            amount_cents: i64::from(order.amount_cents),
+            currency: order.currency.clone(),
+            card_number: card_number.to_owned(),
+            description: format!("ticket {}", order.ticket_type_id),
+        };
+        match state.payment.charge(&request).await {
+            ChargeOutcome::Approved { charge_id } => {
+                // `false` means another actor already moved the order; the re-read below
+                // continues from whatever state it is in now.
+                transition(
+                    &state.db,
+                    order.id,
+                    OrderState::Pending,
+                    OrderState::Paid,
+                    Some(charge_id),
+                    None,
+                )
+                .await?;
+            }
+            ChargeOutcome::Declined => {
+                transition(
+                    &state.db,
+                    order.id,
+                    OrderState::Pending,
+                    OrderState::Failed,
+                    None,
+                    Some(FailureReason::CardDeclined),
+                )
+                .await?;
+                return Ok(Advance::Done);
+            }
+            ChargeOutcome::Conflict => return Ok(Advance::Conflict),
+            ChargeOutcome::Rejected => return Ok(Advance::Rejected),
+            ChargeOutcome::Unknown => return Ok(Advance::Unknown),
+        }
+    }
+    if let Some(latest) = load(&state.db, order.id).await?
+        && latest.state == "paid"
+    {
+        issue(&state.db, &latest).await?;
+    }
+    Ok(Advance::Done)
+}
