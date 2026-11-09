@@ -58,10 +58,10 @@ const VALIDATOR: Access = Access::Device(&[DeviceType::Validator]);
 #[rustfmt::skip]
 pub static TABLE: &[Entry] = &[
     // Network and schedules (FR-01, FR-02)
-    entry("GET", "/api/v1/lines", Access::Public, || get(routes::list_lines)),
+    entry("GET", "/api/v1/lines", Access::Public, || get(network::handlers::list_lines)),
     entry("GET", "/api/v1/lines/{id}", Access::Public, || get(network::handlers::get_line)),
     entry("GET", "/api/v1/stops", Access::Public, || get(network::handlers::list_stops)),
-    entry("GET", "/api/v1/stops/{id}", Access::Public, todo_route!(get, "FR-01")),
+    entry("GET", "/api/v1/stops/{id}", Access::Public, || get(network::handlers::get_stop)),
     entry("GET", "/api/v1/trips", Access::Public, todo_route!(get, "FR-01")),
     entry("GET", "/api/v1/trips/{id}", Access::Public, todo_route!(get, "FR-01")),
     entry("GET", "/api/v1/network/sources", Access::Public, todo_route!(get, "FR-01")),

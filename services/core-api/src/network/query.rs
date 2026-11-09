@@ -1,6 +1,9 @@
 //! Reads of the network. Each function runs inside one read transaction (R9).
 
-use contracts::network::{Direction, LineDetail, StopSummary, Variant, VariantStop};
+use contracts::{
+    api::LineSummary,
+    network::{Direction, LineDetail, StopSummary, Variant, VariantStop},
+};
 use sqlx::{Postgres, Transaction};
 
 use super::answers::Answer;
@@ -12,6 +15,24 @@ pub fn direction(text: &str) -> Direction {
         "inbound" => Direction::Inbound,
         _ => Direction::Outbound,
     }
+}
+
+/// The five lines (FR-01).
+pub async fn lines(tx: &mut Tx) -> Answer<Vec<LineSummary>> {
+    let rows = sqlx::query_as::<_, (String, String, String, String)>(
+        "SELECT id, code, name, color FROM lines ORDER BY code",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, code, name, color)| LineSummary {
+            id,
+            code,
+            name,
+            color,
+        })
+        .collect())
 }
 
 /// A line with its in-service variants, or `None` if it does not exist.
@@ -96,4 +117,13 @@ pub async fn stops(tx: &mut Tx) -> Answer<Vec<StopSummary>> {
         .fetch_all(&mut **tx)
         .await?;
     Ok(rows.into_iter().map(summary).collect())
+}
+
+/// One in-service stop, or `None`.
+pub async fn stop(tx: &mut Tx, id: &str) -> Answer<Option<StopSummary>> {
+    let row = sqlx::query_as(&format!("{STOPS} AND s.id = $1 GROUP BY s.id"))
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(row.map(summary))
 }

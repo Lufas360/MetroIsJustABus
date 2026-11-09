@@ -176,6 +176,38 @@ pub fn mini_snapshot() -> Snapshot {
     snapshot
 }
 
+/// `mini_without_timetables` plus a stop and a variant the next snapshot can drop.
+pub fn with_extra_variant() -> Snapshot {
+    let mut snapshot = mini_without_timetables();
+    snapshot.stops.push(Stop {
+        id: "extra".into(),
+        name: "Extra".into(),
+        lat: Some(40.12),
+        lon: Some(-8.42),
+    });
+    snapshot.variants.push(RouteVariant {
+        id: "S1-extra".into(),
+        line_id: "S1".into(),
+        direction: "outbound".into(),
+        shape: vec![[-8.42, 40.10], [-8.42, 40.12]],
+        stops: vec![
+            VariantStop {
+                stop_id: "s1-a".into(),
+                lat: Some(40.10),
+                lon: Some(-8.42),
+                relation: Some(1),
+            },
+            VariantStop {
+                stop_id: "extra".into(),
+                lat: Some(40.12),
+                lon: Some(-8.42),
+                relation: Some(1),
+            },
+        ],
+    });
+    snapshot
+}
+
 pub fn bytes(snapshot: &Snapshot) -> Vec<u8> {
     serde_json::to_vec(snapshot).expect("a snapshot serializes")
 }

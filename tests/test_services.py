@@ -205,9 +205,11 @@ class ServicesTest(unittest.TestCase):
     def test_public_routes_are_unchanged(self):
         status, _, _ = call("GET", self.urls["core-api"] + "/healthz")
         self.assertEqual(status, 200)
-        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/lines")
-        self.assertEqual(status, 503)  # network data needs the database, as before
-        self.assertEqual(body["error"], "database_unavailable")
+        for path in ("/api/v1/lines", "/api/v1/lines/S1", "/api/v1/stops", "/api/v1/stops/x"):
+            with self.subTest(path=path):
+                status, _, body = call("GET", self.urls["core-api"] + path)
+                self.assertEqual(status, 503)  # network data needs the database, as before
+                self.assertEqual(body["error"], "database_unavailable")
         status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
         self.assertEqual((status, body), (200, []))
 

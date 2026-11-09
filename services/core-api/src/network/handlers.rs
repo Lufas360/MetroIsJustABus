@@ -19,6 +19,17 @@ fn reply<T: serde::Serialize>(answer: Answer<T>) -> Response {
     }
 }
 
+pub async fn list_lines(State(state): State<AppState>) -> Response {
+    reply(
+        async {
+            let mut tx = begin_read(&state.db).await?;
+            require_loaded(&mut tx).await?;
+            query::lines(&mut tx).await
+        }
+        .await,
+    )
+}
+
 pub async fn get_line(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     reply(
         async {
@@ -39,6 +50,20 @@ pub async fn list_stops(State(state): State<AppState>) -> Response {
             let mut tx = begin_read(&state.db).await?;
             require_loaded(&mut tx).await?;
             query::stops(&mut tx).await
+        }
+        .await,
+    )
+}
+
+pub async fn get_stop(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    reply(
+        async {
+            let mut tx = begin_read(&state.db).await?;
+            require_loaded(&mut tx).await?;
+            match query::stop(&mut tx, &id).await? {
+                Some(stop) => Ok(stop),
+                None => Err(http::not_found("no such stop").into()),
+            }
         }
         .await,
     )
