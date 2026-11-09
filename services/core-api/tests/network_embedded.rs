@@ -1,0 +1,64 @@
+//! The CI gate for an invalid snapshot (R2, R8): the file built into core-api is validated here,
+//! and a failure prints what failed, why and how to fix it.
+
+use std::collections::HashSet;
+
+use core_api::network::{EMBEDDED, snapshot, validate::validate};
+
+fn embedded() -> snapshot::Snapshot {
+    let snapshot = snapshot::parse(EMBEDDED).expect("the embedded snapshot follows the format");
+    let problems = validate(&snapshot);
+    assert!(
+        problems.is_empty(),
+        "the embedded snapshot is invalid:\n{}",
+        problems
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    snapshot
+}
+
+#[test]
+fn the_embedded_snapshot_is_valid_and_has_the_real_network() {
+    let snapshot = embedded();
+    assert_eq!(snapshot.lines.len(), 5);
+    assert_eq!(snapshot.variants.len(), 18);
+    assert_eq!(snapshot.stops.len(), 36);
+    let count = |line: &str| {
+        snapshot
+            .variants
+            .iter()
+            .filter(|v| v.line_id == line)
+            .count()
+    };
+    assert_eq!(["S1", "S2", "U1", "U2", "U3"].map(count), [6, 6, 2, 2, 2]);
+}
+
+#[test]
+fn alto_de_sao_joao_is_not_a_stop_and_each_stop_has_one_coordinate() {
+    let snapshot = embedded();
+    let ids: HashSet<&str> = snapshot.stops.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids.len(), snapshot.stops.len());
+    assert!(!ids.contains("alto-de-sao-joao"));
+    assert!(
+        snapshot
+            .stops
+            .iter()
+            .all(|s| s.lat.is_some() && s.lon.is_some())
+    );
+}
+
+#[test]
+fn solum_on_u1_inbound_borrows_its_position_from_another_relation() {
+    let snapshot = embedded();
+    let variant = snapshot
+        .variants
+        .iter()
+        .find(|v| v.id == "U1-vale-das-flores-coimbra-b")
+        .unwrap();
+    let solum = variant.stops.iter().find(|s| s.stop_id == "solum").unwrap();
+    assert_ne!(solum.relation, Some(19653947));
+    assert!(solum.relation.is_some());
+}

@@ -1,0 +1,227 @@
+//! NET-004: every invalid snapshot is refused, and each problem says what failed, why and how
+//! to fix it, without needing knowledge of the code (SC-002).
+
+mod common;
+
+use common::network::{mini_snapshot, mini_without_timetables};
+use core_api::network::{
+    snapshot::{self, Line, Snapshot},
+    validate::{Problem, validate},
+};
+
+fn assert_readable(problem: &Problem) {
+    for text in [&problem.failed, &problem.why, &problem.how_to_fix] {
+        assert!(!text.trim().is_empty(), "{problem:?}");
+        for code in [".rs", "::", "fn ", "unwrap"] {
+            assert!(!text.contains(code), "{text}");
+        }
+    }
+}
+
+/// Mutates a valid snapshot and asserts that it is refused, naming `item`.
+fn refused(mutate: impl FnOnce(&mut Snapshot), item: &str) -> Vec<Problem> {
+    let mut snapshot = mini_snapshot();
+    mutate(&mut snapshot);
+    let problems = validate(&snapshot);
+    assert!(
+        problems.iter().any(|p| p.failed.contains(item)),
+        "no problem names {item}: {problems:?}"
+    );
+    problems.iter().for_each(assert_readable);
+    problems
+}
+
+fn hub_position(snapshot: &mut Snapshot) -> &mut core_api::network::snapshot::VariantStop {
+    snapshot.variants[0]
+        .stops
+        .iter_mut()
+        .find(|s| s.stop_id == "hub")
+        .unwrap()
+}
+
+#[test]
+fn a_valid_snapshot_has_no_problems() {
+    assert_eq!(validate(&mini_snapshot()), vec![]);
+}
+
+#[test]
+fn an_empty_timetable_list_is_valid() {
+    assert_eq!(validate(&mini_without_timetables()), vec![]);
+}
+
+#[test]
+fn an_unsupported_schema_version_is_refused() {
+    refused(|s| s.schema_version = 2, "schema version");
+}
+
+#[test]
+fn a_missing_line_is_refused() {
+    refused(|s| s.lines.retain(|l| l.id != "U3"), "U3");
+}
+
+#[test]
+fn an_extra_line_is_refused() {
+    refused(
+        |s| {
+            s.lines.push(Line {
+                id: "X9".into(),
+                code: "X9".into(),
+                name: "Extra".into(),
+                color: "#000000".into(),
+            })
+        },
+        "X9",
+    );
+}
+
+#[test]
+fn a_variant_with_one_stop_is_refused() {
+    refused(|s| s.variants[0].stops.truncate(1), "S1-out");
+}
+
+#[test]
+fn positions_cannot_have_gaps_because_they_are_implicit() {
+    let mut value = serde_json::to_value(mini_snapshot()).unwrap();
+    value["variants"][0]["stops"][0]["position"] = 7.into();
+    assert!(snapshot::parse(value.to_string().as_bytes()).is_err());
+}
+
+#[test]
+fn a_coordinate_out_of_range_is_refused() {
+    refused(|s| s.stops[0].lat = Some(91.0), "hub");
+}
+
+#[test]
+fn a_coordinate_outside_the_area_is_refused() {
+    refused(|s| s.stops[0].lat = Some(41.0), "hub");
+}
+
+#[test]
+fn a_stop_beyond_tolerance_of_its_shape_is_refused() {
+    let problems = refused(|s| hub_position(s).lon = Some(-8.34), "hub");
+    assert!(problems.iter().any(|p| p.failed.contains("S1-out")));
+}
+
+#[test]
+fn stops_out_of_order_along_the_shape_are_refused() {
+    refused(|s| s.variants[0].stops.swap(0, 1), "S1-out");
+}
+
+#[test]
+fn a_variant_stop_with_no_position_is_refused() {
+    refused(
+        |s| {
+            let stop = hub_position(s);
+            stop.lat = None;
+            stop.lon = None;
+            stop.relation = None;
+        },
+        "hub",
+    );
+}
+
+#[test]
+fn a_stop_with_no_coordinate_is_refused() {
+    refused(
+        |s| {
+            s.stops[0].lat = None;
+            s.stops[0].lon = None;
+        },
+        "hub",
+    );
+}
+
+#[test]
+fn a_variant_with_an_empty_shape_is_refused_once() {
+    let problems = refused(|s| s.variants[0].shape.clear(), "S1-out");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+}
+
+#[test]
+fn a_shape_of_one_point_is_refused() {
+    refused(|s| s.variants[0].shape.truncate(1), "S1-out");
+}
+
+#[test]
+fn a_trip_on_an_unknown_variant_is_refused() {
+    refused(
+        |s| s.timetables[0].trips[0].variant_id = "nowhere".into(),
+        "nowhere",
+    );
+}
+
+#[test]
+fn a_trip_with_the_wrong_number_of_times_is_refused() {
+    let id = mini_snapshot().timetables[0].trips[0].id.clone();
+    refused(
+        |s| s.timetables[0].trips[0].times.pop().map(|_| ()).unwrap(),
+        &id,
+    );
+}
+
+#[test]
+fn decreasing_times_are_refused() {
+    let id = mini_snapshot().timetables[0].trips[0].id.clone();
+    refused(|s| s.timetables[0].trips[0].times[1] = 1, &id);
+}
+
+#[test]
+fn a_time_out_of_range_is_refused() {
+    let id = mini_snapshot().timetables[0].trips[0].id.clone();
+    refused(|s| s.timetables[0].trips[0].times[2] = 129_601, &id);
+}
+
+#[test]
+fn a_timetable_with_an_unknown_source_is_refused() {
+    refused(
+        |s| s.timetables[0].source_id = "unknown-source".into(),
+        "unknown-source",
+    );
+}
+
+#[test]
+fn a_timetable_with_no_valid_from_is_refused() {
+    refused(|s| s.timetables[0].valid_from = None, "S1.wd.official");
+}
+
+#[test]
+fn a_source_missing_any_required_field_is_refused() {
+    refused(|s| s.sources[0].source.clear(), "osm-network");
+    refused(|s| s.sources[0].retrieved_on = None, "osm-network");
+    refused(|s| s.sources[0].licence.clear(), "osm-network");
+    refused(|s| s.sources[0].prepared_by.clear(), "osm-network");
+}
+
+#[test]
+fn a_derived_source_with_no_method_is_refused() {
+    refused(
+        |s| {
+            s.timetables[0].kind = "derived".into();
+            s.sources[1].method = None;
+        },
+        "netex-metro-mondego",
+    );
+}
+
+#[test]
+fn a_duplicate_identifier_is_refused() {
+    refused(
+        |s| {
+            let copy = s.stops[0].clone();
+            s.stops.push(copy);
+        },
+        "hub",
+    );
+}
+
+#[test]
+fn several_problems_are_reported_together() {
+    let problems = refused(
+        |s| {
+            s.schema_version = 2;
+            s.stops[0].lat = Some(91.0);
+        },
+        "hub",
+    );
+    assert!(problems.iter().any(|p| p.failed.contains("schema version")));
+}

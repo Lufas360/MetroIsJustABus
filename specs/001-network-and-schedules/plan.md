@@ -106,6 +106,7 @@ tests/test_network_derived.py                           # NEW: derived timetable
 scripts/network_e2e.py                                  # NEW: end-to-end and recovery checks
 .github/workflows/ci.yml                                # CHANGE: runs network_e2e.py
 crates/contracts/src/lib.rs                             # CHANGE: declares the network module
+crates/platform/src/lib.rs                              # CHANGE: /readyz keeps several named checks
 Cargo.toml, Cargo.lock, services/core-api/Cargo.toml    # CHANGE: chrono-tz
 specs/002-auth-roles-devices/contracts/access-matrix.md # CHANGE: three new public routes
 compose.yaml, README.md                                 # CHANGE: ACTIVE_TIMETABLE

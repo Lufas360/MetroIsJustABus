@@ -1,0 +1,30 @@
+{
+  "netex_sha1": "auto",
+  "snapshot_date": "2026-11-09",
+  "official_valid_from": "2026-09-10",
+  "area": { "min_lat": 40.0, "max_lat": 40.3, "min_lon": -8.5, "max_lon": -8.3 },
+  "shape_tolerance_m": 10,
+  "line_names": { "S1": "Suburbano 1", "U1": "Urbano 1" },
+  "relations": {
+    "S1": { "outbound": 1001, "inbound": 1002 },
+    "U1": { "outbound": 1004, "inbound": 1003 }
+  },
+  "relation_versions": { "1001": 1, "1002": 1, "1003": 1, "1004": 1 },
+  "service_day_type": { "11": "working_day", "10": "saturday", "1": "sunday_holiday" },
+  "day_codes": { "working_day": "wd", "saturday": "sa", "sunday_holiday": "sh" },
+  "stop_aliases": {},
+  "gaps": [],
+  "sources": [
+    {
+      "id": "osm-network", "title": "Relations", "source": "OpenStreetMap API",
+      "url": "https://www.openstreetmap.org", "retrieved_on": "2026-11-09",
+      "licence": "ODbL 1.0", "attribution": "OpenStreetMap and contributors",
+      "prepared_by": "Test", "method": "Mean of positions"
+    },
+    {
+      "id": "netex-metro-mondego", "title": "NETEX", "source": "dados.gov.pt", "url": null,
+      "retrieved_on": "2026-11-09", "licence": "CC BY 4.0", "attribution": "AGIT",
+      "prepared_by": "Test", "method": null
+    }
+  ]
+}
