@@ -17,6 +17,7 @@ PROTECTED_ROUTES = (
     ("GET", "/api/v1/auth/me"),
     ("POST", "/api/v1/auth/password"),
     ("POST", "/api/v1/orders"),
+    ("GET", "/api/v1/orders/x"),
     ("GET", "/api/v1/tickets"),
     ("GET", "/api/v1/tickets/x/qr"),
     ("DELETE", "/api/v1/tickets/x/renewal"),
