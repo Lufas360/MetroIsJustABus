@@ -4,6 +4,7 @@
 //! liveness only, `/readyz` reports dependency reachability, and connections retry
 //! in the background.
 
+pub mod auth;
 pub mod messaging;
 
 use std::time::Duration;
@@ -64,11 +65,15 @@ pub async fn migrate_with_retry(pool: PgPool, migrator: &'static sqlx::migrate::
     }
 }
 
+/// A service-specific readiness check: `Err(reason)` means not ready.
+pub type ExtraCheck = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
 /// Dependencies checked by `/readyz`.
 #[derive(Clone, Default)]
 pub struct Readiness {
     db: Option<PgPool>,
     nats: Option<async_nats::Client>,
+    extra: Option<(&'static str, ExtraCheck)>,
 }
 
 impl Readiness {
@@ -83,6 +88,13 @@ impl Readiness {
 
     pub fn nats(mut self, client: async_nats::Client) -> Self {
         self.nats = Some(client);
+        self
+    }
+
+    /// Adds a named check that is reported only once the database is reachable, so
+    /// `/readyz` without a database still shows exactly `database` and `nats`.
+    pub fn extra(mut self, name: &'static str, check: ExtraCheck) -> Self {
+        self.extra = Some((name, check));
         self
     }
 }
@@ -119,7 +131,9 @@ fn health_router(service: &'static str, readiness: Readiness) -> Router {
 
 async fn ready(State(readiness): State<Readiness>) -> Response {
     let mut checks = serde_json::Map::new();
+    let mut reasons = serde_json::Map::new();
     let mut ok = true;
+    let mut database_up = None;
     if let Some(pool) = &readiness.db {
         let up = tokio::time::timeout(
             Duration::from_secs(2),
@@ -128,6 +142,7 @@ async fn ready(State(readiness): State<Readiness>) -> Response {
         .await
         .is_ok_and(|result| result.is_ok());
         ok &= up;
+        database_up = Some(up);
         checks.insert("database".into(), status_word(up).into());
     }
     if let Some(client) = &readiness.nats {
@@ -135,13 +150,46 @@ async fn ready(State(readiness): State<Readiness>) -> Response {
         ok &= up;
         checks.insert("nats".into(), status_word(up).into());
     }
+    ok &= apply_extra(
+        readiness.extra.as_ref(),
+        database_up,
+        &mut checks,
+        &mut reasons,
+    );
     let code = if ok {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    let body = json!({ "status": if ok { "ready" } else { "not_ready" }, "checks": checks });
+    let mut body = json!({ "status": if ok { "ready" } else { "not_ready" }, "checks": checks });
+    if !reasons.is_empty() {
+        body["reasons"] = reasons.into();
+    }
     (code, Json(body)).into_response()
+}
+
+/// Runs the extra check only when the database is known to be reachable; returns whether
+/// readiness still holds.
+fn apply_extra(
+    extra: Option<&(&'static str, ExtraCheck)>,
+    database_up: Option<bool>,
+    checks: &mut serde_json::Map<String, serde_json::Value>,
+    reasons: &mut serde_json::Map<String, serde_json::Value>,
+) -> bool {
+    let (Some((name, check)), Some(true)) = (extra, database_up) else {
+        return true;
+    };
+    match check() {
+        Ok(()) => {
+            checks.insert((*name).into(), status_word(true).into());
+            true
+        }
+        Err(reason) => {
+            checks.insert((*name).into(), status_word(false).into());
+            reasons.insert((*name).into(), reason.into());
+            false
+        }
+    }
 }
 
 fn status_word(up: bool) -> &'static str {
@@ -204,6 +252,53 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), 1024).await.unwrap();
         assert_eq!(&body[..], br#"{"service":"core-api","status":"ok"}"#);
+    }
+
+    fn run_extra(
+        check: Result<(), String>,
+        database_up: Option<bool>,
+    ) -> (bool, serde_json::Value, serde_json::Value) {
+        let extra: (&'static str, ExtraCheck) =
+            ("bootstrap", std::sync::Arc::new(move || check.clone()));
+        let (mut checks, mut reasons) = (serde_json::Map::new(), serde_json::Map::new());
+        let ok = apply_extra(Some(&extra), database_up, &mut checks, &mut reasons);
+        (ok, checks.into(), reasons.into())
+    }
+
+    #[test]
+    fn the_extra_check_is_reported_only_once_the_database_is_reachable() {
+        for database_up in [None, Some(false)] {
+            let (ok, checks, reasons) = run_extra(Err("not ready".into()), database_up);
+            assert!(
+                ok,
+                "an unreachable database is already reported by its own check"
+            );
+            assert_eq!(checks, json!({}));
+            assert_eq!(reasons, json!({}));
+        }
+    }
+
+    #[test]
+    fn a_failing_extra_check_makes_the_service_not_ready_with_a_reason() {
+        let (ok, checks, reasons) = run_extra(Err("no administrator exists".into()), Some(true));
+        assert!(!ok);
+        assert_eq!(checks, json!({"bootstrap": "unavailable"}));
+        assert_eq!(reasons, json!({"bootstrap": "no administrator exists"}));
+    }
+
+    #[test]
+    fn a_passing_extra_check_is_reported_ok() {
+        let (ok, checks, reasons) = run_extra(Ok(()), Some(true));
+        assert!(ok);
+        assert_eq!(checks, json!({"bootstrap": "ok"}));
+        assert_eq!(reasons, json!({}));
+    }
+
+    #[test]
+    fn without_an_extra_check_nothing_changes() {
+        let (mut checks, mut reasons) = (serde_json::Map::new(), serde_json::Map::new());
+        assert!(apply_extra(None, Some(true), &mut checks, &mut reasons));
+        assert!(checks.is_empty() && reasons.is_empty());
     }
 
     #[tokio::test]

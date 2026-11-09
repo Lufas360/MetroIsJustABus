@@ -2,6 +2,7 @@
 //! add fields as optional, and bump `Event::VERSION` for breaking changes.
 
 pub mod api;
+pub mod auth;
 pub mod core_events;
 pub mod payment;
 pub mod telemetry;
