@@ -36,7 +36,7 @@ No domain requirements are fully implemented yet; routes not yet implemented ret
 | FR-01.2 | MetroIsJustABus shall store each line's route shape (polyline) and the coordinates of each stop. | D-10 | Map renders shapes; data validation test |
 | FR-01.3 | MetroIsJustABus shall show passengers an interactive map of the real network with lines, stations and live buses. | D-10 | E2E/UI test |
 | FR-01.4 | MetroIsJustABus shall support schedules that vary by day type (weekday/weekend); timetables may be simplified to regular headways. | Brief p.7, D-10 | Schedule query tests |
-| FR-01.5 | MetroIsJustABus shall take stop coordinates and route shapes from OpenStreetMap and timetables from the official operator PDFs transcribed manually, derive a denser demo timetable labelled as derived, and record the source, snapshot date and licence of the data. | D-15 | Seed data review; source record present |
+| FR-01.5 | MetroIsJustABus shall take stop coordinates and route shapes from OpenStreetMap, and stop order and timetables from the Metro Mondego NeTEx dataset verified against the official operator PDFs, derive a denser demo timetable labelled as derived, and record the source, snapshot date and licence of the data. | D-15 | Seed data review; source record present |
 
 ### Bus telemetry (refines FR-02, FR-05)
 
@@ -122,6 +122,8 @@ No domain requirements are fully implemented yet; routes not yet implemented ret
 
 Team decisions: D-01..D-13 on 2026-10-16, D-14 on 2026-10-18. D-15..D-18 come from
 Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-27.
+The NeTEx source now stated in D-15 and FR-01.5 was approved by all team members on 2026-11-09
+(source: team chat; owner: Simão Cavaleiro, as proposer; spec 001, ASM-25).
 
 | ID | Decision | Affects |
 | --- | --- | --- |
@@ -139,7 +141,7 @@ Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-2
 | D-12 | Admin and validator served by the web app; five backend services | NFR-08 |
 | D-13 | History: schedules overwritten with audit log; operational events kept permanently, raw pings short-lived; audit covers staff and security events; admin audit page, passengers see own history | FR-41, FR-44..46 |
 | D-14 | Ticketing and occupancy are separate: occupancy comes only from door sensors, validations never affect it; FR-31 stays as a read-only report | FR-11, FR-30, FR-31, constitution IV |
-| D-15 | Network data: OpenStreetMap for stops and shapes, official PDF timetables transcribed manually, and a denser demo timetable derived from them and labelled as such; source, snapshot date and licence recorded | FR-01.1, FR-01.2, FR-01.5, FR-16, A-01, A-02 |
+| D-15 | Network data: OpenStreetMap for stop coordinates and shapes; the Metro Mondego NeTEx dataset for stop order, trips and times, prevailing over OpenStreetMap for stop order; the official PDF timetables verify the NeTEx and prevail where they differ, except that the urban PDF interval ranges are not compared and differences of up to 30 seconds count as agreement; a denser demo timetable derived from the official timetables and labelled as such; source, snapshot date and licence recorded | FR-01.1, FR-01.2, FR-01.5, FR-16, A-01, A-02 |
 | D-16 | Bus capacity 136 passengers (54 seated), configurable; manufacturer figure, not a verified legal limit. Illustrative levels: low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+). Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly | FR-11, FR-29, FR-30, FR-47 |
 | D-17 | Invented prices, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00; stored in cents, one flat price per type, no discounts | FR-18..22, A-03 |
 | D-18 | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s, reads within 500 ms and purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s | NFR-12, NFR-13 |
