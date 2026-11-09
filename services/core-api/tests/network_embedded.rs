@@ -90,3 +90,46 @@ fn no_trip_has_a_time_for_alto_de_sao_joao() {
             .all(|v| v.stops.iter().all(|s| s.stop_id != "alto-de-sao-joao"))
     );
 }
+
+#[test]
+fn every_source_record_is_complete_and_attributed() {
+    let snapshot = embedded();
+    let attributions: Vec<String> = snapshot
+        .sources
+        .iter()
+        .filter_map(|s| s.attribution.clone())
+        .collect();
+    assert!(attributions.iter().any(|a| a.contains("OpenStreetMap")));
+    assert!(attributions.iter().any(|a| a.contains("AGIT")));
+    let osm = snapshot
+        .sources
+        .iter()
+        .find(|s| s.id == "osm-network")
+        .unwrap();
+    assert!(osm.method.as_deref().unwrap().contains("line mapping"));
+    assert!(snapshot.sources.iter().all(|s| s.retrieved_on.is_some()));
+}
+
+#[test]
+fn the_source_record_keeps_its_gaps_and_limits() {
+    let snapshot = embedded();
+    assert!(
+        snapshot
+            .gaps
+            .iter()
+            .any(|g| g.subject == "stop:alto-de-sao-joao")
+    );
+    let urban = snapshot
+        .sources
+        .iter()
+        .find(|s| s.id == "pdf-urban")
+        .unwrap();
+    assert!(
+        urban
+            .method
+            .as_deref()
+            .unwrap()
+            .contains("Only the first and last trips")
+    );
+    assert_eq!(urban.licence, "not stated");
+}

@@ -128,3 +128,14 @@ pub async fn get_trip(
         .await,
     )
 }
+
+pub async fn get_sources(State(state): State<AppState>) -> Response {
+    reply(
+        async {
+            let mut tx = begin_read(&state.db).await?;
+            require_loaded(&mut tx).await?;
+            query::sources(&mut tx, state.active_timetable).await
+        }
+        .await,
+    )
+}

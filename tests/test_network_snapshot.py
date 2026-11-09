@@ -205,6 +205,37 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(again, second.out.read_bytes())
 
 
+class SourceRecordTest(unittest.TestCase):
+    def test_the_readable_record_lists_datasets_gaps_area_and_tolerance(self):
+        config = builders.default_config()
+        config["gaps"] = [
+            {
+                "id": "calendar:end-date",
+                "subject": "calendar:end-date",
+                "description": "The NeTEx calendar ends.",
+                "handling": "No end date.",
+                "source_id": "netex-metro-mondego",
+            }
+        ]
+        build = Build(self, config=config)
+        record = build.out.with_name("SOURCES.md").read_text(encoding="utf8")
+        for source in build.snapshot["sources"]:
+            self.assertIn(source["title"], record)
+            self.assertIn(source["licence"], record)
+            self.assertIn(source["prepared_by"], record)
+        for gap in build.snapshot["gaps"]:
+            self.assertIn(gap["subject"], record)
+            self.assertIn(gap["handling"], record)
+        self.assertIn("The NeTEx calendar ends.", record)
+        self.assertIn("40.0", record)
+        self.assertIn("10 m", record)
+
+    def test_the_readable_record_is_byte_identical_between_builds(self):
+        first = Build(self).out.with_name("SOURCES.md").read_bytes()
+        second = Build(self).out.with_name("SOURCES.md").read_bytes()
+        self.assertEqual(first, second)
+
+
 class UnreadableInputTest(unittest.TestCase):
     def assert_stops(self, status, errors, out, item):
         self.assertNotEqual(status, 0)

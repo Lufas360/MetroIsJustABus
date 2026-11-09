@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import sys
 
-from emit import render, write_file
+from emit import render, render_sources, write_file
 from identifiers import assign_trip_ids, plain, slug, stop_id, variant_id
 import netex
 import osm
@@ -217,6 +217,7 @@ def build(args):
         "timetables": timetables,
     }
     write_file(args.out, render(snapshot))
+    write_file(Path(args.out).with_name("SOURCES.md"), render_sources(snapshot))
     return 0
 
 

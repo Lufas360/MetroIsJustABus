@@ -4,8 +4,8 @@ use chrono::NaiveDate;
 use contracts::{
     api::LineSummary,
     network::{
-        Availability, Direction, LineDetail, StopSummary, StopTime, TimetableRef, Trip, TripAnswer,
-        TripsAnswer, Variant, VariantStop,
+        Availability, Direction, Gap, LineDetail, Source, SourcesAnswer, StopSummary, StopTime,
+        TimetableRef, Trip, TripAnswer, TripsAnswer, Validation, Variant, VariantStop,
     },
 };
 use sqlx::{Postgres, Transaction};
@@ -379,4 +379,80 @@ pub async fn trip(
             .await?;
     let trip = assemble(rows, date, active).pop().map(|(_, trip)| trip);
     Ok(answer(Availability::Service, Some(reference), trip))
+}
+
+type SourceRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    NaiveDate,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+);
+
+/// The source record of the loaded snapshot (NET-007).
+pub async fn sources(tx: &mut Tx, active: ActiveTimetable) -> Answer<SourcesAnswer> {
+    let (snapshot_date, area, shape_tolerance_m): (NaiveDate, serde_json::Value, i32) =
+        sqlx::query_as("SELECT snapshot_date, area, shape_tolerance_m FROM network_snapshot")
+            .fetch_one(&mut **tx)
+            .await?;
+    let rows: Vec<SourceRow> = sqlx::query_as(
+        "SELECT id, title, source, url, retrieved_on, licence, attribution, prepared_by, method
+         FROM source_records ORDER BY id",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let gaps: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, subject, description, handling, source_record_id
+         FROM data_gaps ORDER BY id",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let sources: Vec<Source> = rows
+        .into_iter()
+        .map(
+            |(id, title, source, url, retrieved_on, licence, attribution, prepared_by, method)| {
+                Source {
+                    id,
+                    title,
+                    source,
+                    url,
+                    retrieved_on,
+                    licence,
+                    attribution,
+                    prepared_by,
+                    method,
+                }
+            },
+        )
+        .collect();
+    let mut attributions: Vec<String> = sources
+        .iter()
+        .filter_map(|source| source.attribution.clone())
+        .collect();
+    attributions.sort();
+    attributions.dedup();
+    Ok(SourcesAnswer {
+        snapshot_date,
+        active_timetable: active.kind(),
+        attributions,
+        validation: Validation {
+            area: serde_json::from_value(area).expect("the load stores a valid area"),
+            shape_tolerance_m: shape_tolerance_m as u32,
+        },
+        sources,
+        gaps: gaps
+            .into_iter()
+            .map(|(id, subject, description, handling, source_id)| Gap {
+                id,
+                subject,
+                description,
+                handling,
+                source_id,
+            })
+            .collect(),
+    })
 }

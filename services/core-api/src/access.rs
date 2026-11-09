@@ -64,7 +64,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/stops/{id}", Access::Public, || get(network::handlers::get_stop)),
     entry("GET", "/api/v1/trips", Access::Public, || get(network::handlers::list_trips)),
     entry("GET", "/api/v1/trips/{id}", Access::Public, || get(network::handlers::get_trip)),
-    entry("GET", "/api/v1/network/sources", Access::Public, todo_route!(get, "FR-01")),
+    entry("GET", "/api/v1/network/sources", Access::Public, || get(network::handlers::get_sources)),
     entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
     // Live data (FR-13, FR-15, FR-29)
     entry("GET", "/api/v1/vehicles", Access::Public, || get(routes::list_vehicles)),
