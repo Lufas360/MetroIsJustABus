@@ -2,6 +2,8 @@
 //! `#[sqlx::test]`, so tests never see each other's rows.
 #![allow(dead_code)] // Each test file uses a different subset.
 
+pub mod network;
+
 use std::sync::{Arc, Mutex};
 
 use axum::{
