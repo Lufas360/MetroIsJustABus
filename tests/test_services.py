@@ -213,6 +213,24 @@ class ServicesTest(unittest.TestCase):
         status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
         self.assertEqual((status, body), (200, []))
 
+    def test_an_invalid_active_timetable_stops_the_process(self):
+        root = Path(__file__).resolve().parents[1]
+        target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+        process = subprocess.run(
+            [str(target / "debug" / "core-api")],
+            env={
+                **os.environ,
+                "ACTIVE_TIMETABLE": "weekly",
+                "BIND_ADDRESS": "127.0.0.1:0",
+                "DATABASE_URL": "postgres://metro:metro@127.0.0.1:1/core",
+                "NATS_URL": "nats://127.0.0.1:1",
+            },
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        self.assertNotEqual(process.returncode, 0)
+
     def test_internal_routes_are_not_proxied_by_nginx(self):
         # The device-key verify endpoint is internal (research R5): the web proxy forwards
         # /api/ and nothing else, and it overwrites X-Forwarded-For (research R7).

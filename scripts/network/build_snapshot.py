@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import sys
 
+import derive
 from emit import render, render_sources, write_file
 from identifiers import assign_trip_ids, plain, slug, stop_id, variant_id
 import netex
@@ -204,12 +205,14 @@ def build(args):
         trips = precedence.official_trips(config, data, pdf, reporter)
         assign_trip_ids(trips, config["day_codes"], args.out)
         timetables = build_timetables(config, trips)
+        timetables += derive.derived_timetables(config, timetables, trips, reporter)
     snapshot = {
         "schema_version": 1,
         "snapshot_date": config["snapshot_date"],
         "area": config["area"],
         "shape_tolerance_m": config["shape_tolerance_m"],
-        "sources": source_records(config, data, relations),
+        "sources": source_records(config, data, relations)
+        + ([derive.source_record(config)] if not args.no_timetables else []),
         "gaps": reporter.sorted_gaps(),
         "lines": lines,
         "stops": stops,

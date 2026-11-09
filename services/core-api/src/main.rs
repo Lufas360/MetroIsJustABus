@@ -22,6 +22,10 @@ async fn main() -> Result<(), BoxError> {
         }
     }
 
+    // Refuse an unknown timetable before touching any dependency (NET-013).
+    let active = network::ActiveTimetable::from_lookup(|name| std::env::var(name).ok())
+        .inspect_err(|error| tracing::error!("{error}"))?;
+
     let db = platform::connect_db(&env_or(
         "DATABASE_URL",
         "postgres://metro:metro@127.0.0.1:5432/core",
@@ -29,7 +33,7 @@ async fn main() -> Result<(), BoxError> {
     let nats = messaging::connect(&env_or("NATS_URL", "nats://127.0.0.1:4222")).await?;
     let js = jetstream::new(nats.clone());
 
-    let state = AppState::new(db.clone(), config)?;
+    let state = AppState::new(db.clone(), config)?.with_active_timetable(active);
     tokio::spawn({
         let (db, config) = (db.clone(), state.config.clone());
         let (passwords, status) = (state.passwords.clone(), state.bootstrap.clone());

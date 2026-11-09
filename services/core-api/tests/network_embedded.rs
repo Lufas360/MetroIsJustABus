@@ -133,3 +133,43 @@ fn the_source_record_keeps_its_gaps_and_limits() {
     );
     assert_eq!(urban.licence, "not stated");
 }
+
+/// Whether a 10-minute window, sliding by 60 s over the service period, has no trip under way.
+fn has_empty_window(trips: &[&snapshot::PlannedTrip]) -> bool {
+    let spans: Vec<(i32, i32)> = trips
+        .iter()
+        .map(|t| (t.times[0], t.times[t.times.len() - 1]))
+        .collect();
+    let start = spans.iter().map(|s| s.0).min().unwrap();
+    let end = spans.iter().map(|s| s.1).max().unwrap();
+    (start..=end - 600)
+        .step_by(60)
+        .any(|window| !spans.iter().any(|(a, b)| *a < window + 600 && *b > window))
+}
+
+#[test]
+fn the_derived_timetable_is_dense_and_larger_than_the_official_one() {
+    let snapshot = embedded();
+    let derived: Vec<_> = snapshot
+        .timetables
+        .iter()
+        .filter(|t| t.kind == "derived")
+        .collect();
+    assert_eq!(derived.len(), 15);
+    for table in derived {
+        let trips: Vec<_> = table.trips.iter().collect();
+        assert!(
+            !has_empty_window(&trips),
+            "{} has an empty window",
+            table.id
+        );
+        let official = snapshot
+            .timetables
+            .iter()
+            .find(|t| {
+                t.kind == "official" && t.line_id == table.line_id && t.day_type == table.day_type
+            })
+            .unwrap();
+        assert!(table.trips.len() > official.trips.len(), "{}", table.id);
+    }
+}
