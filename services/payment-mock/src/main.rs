@@ -2,7 +2,7 @@
 //! `idempotency_key` and kept in memory: a restart forgets them, which is acceptable for
 //! a mock but means core must reconcile by key, not by charge id (FR-21).
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, future, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -12,14 +12,27 @@ use axum::{
     routing::{get, post},
 };
 use contracts::payment::{
-    CARD_DECLINED, CARD_SLOW, CARD_TIMEOUT, ChargeRequest, ChargeResponse, ChargeStatus,
+    CARD_APPROVED, CARD_DECLINED, CARD_RESPONSE_LOST, CARD_SLOW, CARD_TIMEOUT, ChargeRequest,
+    ChargeResponse, ChargeStatus,
 };
 use platform::{BoxError, Readiness, error};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 #[derive(Clone, Default)]
-struct Ledger(Arc<Mutex<HashMap<Uuid, (ChargeRequest, ChargeResponse)>>>);
+struct Ledger(Arc<Mutex<LedgerState>>);
+
+#[derive(Default)]
+struct LedgerState {
+    requests: HashMap<Uuid, ChargeRequest>,
+    charges: HashMap<Uuid, ChargeResponse>,
+}
+
+enum Lookup {
+    Missing,
+    TimedOut,
+    Recorded(ChargeResponse),
+}
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
@@ -32,7 +45,7 @@ async fn main() -> Result<(), BoxError> {
 }
 
 fn decide(request: &ChargeRequest) -> ChargeResponse {
-    let declined = request.card_number == CARD_DECLINED || request.amount_cents <= 0;
+    let declined = request.card_number == CARD_DECLINED;
     ChargeResponse {
         charge_id: Uuid::new_v4(),
         status: if declined {
@@ -45,38 +58,126 @@ fn decide(request: &ChargeRequest) -> ChargeResponse {
 }
 
 impl Ledger {
-    /// Returns the stored result for a repeated key, or `None` when the body differs.
-    async fn record(&self, request: ChargeRequest) -> Option<ChargeResponse> {
-        let mut charges = self.0.lock().await;
-        if let Some((original, response)) = charges.get(&request.idempotency_key) {
-            return (*original == request).then(|| response.clone());
+    async fn lookup(&self, request: &ChargeRequest) -> Result<Lookup, ()> {
+        let state = self.0.lock().await;
+        let Some(original) = state.requests.get(&request.idempotency_key) else {
+            return Ok(Lookup::Missing);
+        };
+        if original != request {
+            return Err(());
         }
+
+        Ok(match state.charges.get(&request.idempotency_key) {
+            Some(response) => Lookup::Recorded(response.clone()),
+            None => Lookup::TimedOut,
+        })
+    }
+
+    async fn reserve_timeout(&self, request: ChargeRequest) -> Result<(), ()> {
+        let mut state = self.0.lock().await;
+        if let Some(original) = state.requests.get(&request.idempotency_key) {
+            return (*original == request).then_some(()).ok_or(());
+        }
+        state.requests.insert(request.idempotency_key, request);
+        Ok(())
+    }
+
+    async fn record(&self, request: ChargeRequest) -> Result<(ChargeResponse, bool), ()> {
+        let mut state = self.0.lock().await;
+        if let Some(original) = state.requests.get(&request.idempotency_key) {
+            if *original != request {
+                return Err(());
+            }
+            return state
+                .charges
+                .get(&request.idempotency_key)
+                .cloned()
+                .map(|response| (response, false))
+                .ok_or(());
+        }
+
         let response = decide(&request);
-        charges.insert(request.idempotency_key, (request, response.clone()));
-        Some(response)
+        state
+            .requests
+            .insert(request.idempotency_key, request.clone());
+        state
+            .charges
+            .insert(request.idempotency_key, response.clone());
+        Ok((response, true))
     }
 }
 
 async fn charge(State(ledger): State<Ledger>, Json(request): Json<ChargeRequest>) -> Response {
-    match request.card_number.as_str() {
-        // Longer than any sane client timeout; the charge is never recorded.
-        CARD_TIMEOUT => tokio::time::sleep(Duration::from_secs(60)).await,
-        CARD_SLOW => tokio::time::sleep(Duration::from_secs(5)).await,
-        _ => {}
+    match ledger.lookup(&request).await {
+        Ok(Lookup::Recorded(response)) => return Json(response).into_response(),
+        Ok(Lookup::TimedOut) => return future::pending().await,
+        Ok(Lookup::Missing) => {}
+        Err(()) => {
+            return error(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "Idempotency key reused with a different request",
+            );
+        }
     }
-    match ledger.record(request).await {
-        Some(response) => Json(response).into_response(),
-        None => error(
-            StatusCode::CONFLICT,
-            "idempotency_conflict",
-            "Idempotency key reused with a different request",
-        ),
+
+    if let Err(message) = validate_request(&request) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request", message);
     }
+
+    if request.card_number == CARD_TIMEOUT {
+        if ledger.reserve_timeout(request).await.is_err() {
+            return error(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "Idempotency key reused with a different request",
+            );
+        }
+        return future::pending().await;
+    }
+
+    let (response, created) = match ledger.record(request.clone()).await {
+        Ok(result) => result,
+        Err(()) => {
+            return error(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "Idempotency key reused with a different request",
+            );
+        }
+    };
+
+    if created {
+        match request.card_number.as_str() {
+            CARD_SLOW => tokio::time::sleep(Duration::from_secs(5)).await,
+            CARD_RESPONSE_LOST => return future::pending().await,
+            _ => {}
+        }
+    }
+
+    Json(response).into_response()
+}
+
+fn validate_request(request: &ChargeRequest) -> Result<(), &'static str> {
+    let supported_card = matches!(
+        request.card_number.as_str(),
+        CARD_APPROVED | CARD_DECLINED | CARD_TIMEOUT | CARD_SLOW | CARD_RESPONSE_LOST
+    );
+    if !supported_card {
+        return Err("Unsupported test card");
+    }
+    if request.amount_cents <= 0 {
+        return Err("amount_cents must be greater than zero");
+    }
+    if request.currency != "EUR" {
+        return Err("Only EUR charges are supported");
+    }
+    Ok(())
 }
 
 async fn find(State(ledger): State<Ledger>, Path(key): Path<Uuid>) -> Response {
-    match ledger.0.lock().await.get(&key) {
-        Some((_, response)) => Json(response.clone()).into_response(),
+    match ledger.0.lock().await.charges.get(&key) {
+        Some(response) => Json(response.clone()).into_response(),
         None => error(StatusCode::NOT_FOUND, "not_found", "No charge for this key"),
     }
 }
@@ -84,7 +185,6 @@ async fn find(State(ledger): State<Ledger>, Path(key): Path<Uuid>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use contracts::payment::CARD_APPROVED;
 
     fn request(card: &str) -> ChargeRequest {
         ChargeRequest {
@@ -99,12 +199,16 @@ mod tests {
     #[tokio::test]
     async fn repeated_key_returns_the_same_charge() {
         let ledger = Ledger::default();
-        let first = ledger.record(request(CARD_APPROVED)).await.unwrap();
+        let original = request(CARD_APPROVED);
+        let key = original.idempotency_key;
+        let (first, created) = ledger.record(original).await.unwrap();
+        assert!(created);
+
         let mut repeat = request(CARD_APPROVED);
-        repeat.idempotency_key = ledger.0.lock().await.keys().next().copied().unwrap();
-        assert_eq!(ledger.record(repeat.clone()).await.unwrap(), first);
+        repeat.idempotency_key = key;
+        assert_eq!(ledger.record(repeat.clone()).await.unwrap().0, first);
         repeat.amount_cents = 999;
-        assert!(ledger.record(repeat).await.is_none());
+        assert!(ledger.record(repeat).await.is_err());
     }
 
     #[test]
@@ -117,5 +221,59 @@ mod tests {
             decide(&request(CARD_DECLINED)).status,
             ChargeStatus::Declined
         );
+    }
+
+    #[tokio::test]
+    async fn timeout_card_does_not_record_even_after_same_key_retry() {
+        let ledger = Ledger::default();
+        let request = request(CARD_TIMEOUT);
+        let key = request.idempotency_key;
+
+        for _ in 0..2 {
+            assert!(
+                tokio::time::timeout(
+                    Duration::from_millis(10),
+                    charge(State(ledger.clone()), Json(request.clone()))
+                )
+                .await
+                .is_err()
+            );
+        }
+
+        let state = ledger.0.lock().await;
+        assert!(state.charges.is_empty());
+        assert!(state.requests.contains_key(&key));
+    }
+
+    #[tokio::test]
+    async fn lost_response_can_be_reconciled_and_retried_by_key() {
+        let ledger = Ledger::default();
+        let request = request(CARD_RESPONSE_LOST);
+        let key = request.idempotency_key;
+
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(10),
+                charge(State(ledger.clone()), Json(request.clone()))
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            find(State(ledger.clone()), Path(key)).await.status(),
+            StatusCode::OK
+        );
+
+        let retry = charge(State(ledger.clone()), Json(request)).await;
+        assert_eq!(retry.status(), StatusCode::OK);
+        assert_eq!(ledger.0.lock().await.charges.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn unsupported_card_is_a_client_error() {
+        let ledger = Ledger::default();
+        let response = charge(State(ledger.clone()), Json(request("5555555555554444"))).await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(ledger.0.lock().await.charges.is_empty());
     }
 }
