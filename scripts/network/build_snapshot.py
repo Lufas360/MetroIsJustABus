@@ -11,9 +11,10 @@ from pathlib import Path
 import sys
 
 from emit import render, write_file
-from identifiers import plain, slug, stop_id, variant_id
+from identifiers import assign_trip_ids, plain, slug, stop_id, variant_id
 import netex
 import osm
+import precedence
 from report import Reporter, stop_unreadable
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -161,12 +162,48 @@ def build_geometry(config, data, relations, reporter):
     )
 
 
+def build_timetables(config, trips):
+    """One official timetable per line and day type, in stable order."""
+    tables = {}
+    for trip in trips:
+        tables.setdefault((trip["line"], trip["day_type"]), []).append(trip)
+    result = []
+    for (line, day_type), group in sorted(tables.items()):
+        code = config["day_codes"][day_type]
+        result.append(
+            {
+                "id": f"{line}.{code}.official",
+                "line_id": line,
+                "day_type": day_type,
+                "kind": "official",
+                "valid_from": config["official_valid_from"],
+                "source_id": netex.SOURCE_ID,
+                "trips": [
+                    {
+                        "id": t["id"],
+                        "variant_id": t["variant"],
+                        "source_ref": t["source_ref"],
+                        "times": t["times"],
+                    }
+                    for t in sorted(group, key=lambda t: (t["times"][0], t["id"]))
+                ],
+            }
+        )
+    return result
+
+
 def build(args):
     config = read_config(args.config)
     reporter = Reporter(config["gaps"])
     data = netex.read(args.netex, config, reporter)
     relations = read_relations(config, args.osm_dir, reporter)
     lines, stops, variants = build_geometry(config, data, relations, reporter)
+    timetables = []
+    if not args.no_timetables:
+        pdf = precedence.read_values(args.pdf_reference)
+        trips = precedence.official_trips(config, data, pdf, reporter)
+        assign_trip_ids(trips, config["day_codes"], args.out)
+        timetables = build_timetables(config, trips)
     snapshot = {
         "schema_version": 1,
         "snapshot_date": config["snapshot_date"],
@@ -177,7 +214,7 @@ def build(args):
         "lines": lines,
         "stops": stops,
         "variants": variants,
-        "timetables": [],
+        "timetables": timetables,
     }
     write_file(args.out, render(snapshot))
     return 0
@@ -189,6 +226,7 @@ def main(argv=None):
     parser.add_argument("--osm-dir", required=True, help="folder with one {relation_id}.json per relation")
     parser.add_argument("--config", default=str(ROOT / "data/network/build-config.json"))
     parser.add_argument("--out", default=str(ROOT / "services/core-api/data/network/snapshot.json"))
+    parser.add_argument("--pdf-reference", default=str(ROOT / "data/network/pdf-reference"))
     parser.add_argument("--no-timetables", action="store_true", help="geometry only (NET-023)")
     return build(parser.parse_args(argv))
 

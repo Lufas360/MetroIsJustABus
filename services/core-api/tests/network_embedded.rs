@@ -62,3 +62,31 @@ fn solum_on_u1_inbound_borrows_its_position_from_another_relation() {
     assert_ne!(solum.relation, Some(19653947));
     assert!(solum.relation.is_some());
 }
+
+#[test]
+fn the_official_timetable_is_complete() {
+    let snapshot = embedded();
+    let official: Vec<_> = snapshot
+        .timetables
+        .iter()
+        .filter(|t| t.kind == "official")
+        .collect();
+    assert_eq!(official.len(), 15);
+    assert_eq!(official.iter().map(|t| t.trips.len()).sum::<usize>(), 979);
+    assert!(
+        official
+            .iter()
+            .all(|t| t.valid_from == Some("2026-09-10".parse().unwrap()))
+    );
+}
+
+#[test]
+fn no_trip_has_a_time_for_alto_de_sao_joao() {
+    let snapshot = embedded();
+    assert!(
+        snapshot
+            .variants
+            .iter()
+            .all(|v| v.stops.iter().all(|s| s.stop_id != "alto-de-sao-joao"))
+    );
+}

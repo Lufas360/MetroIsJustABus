@@ -1,0 +1,19 @@
+day_type,origin,destination,first_departure,last_departure
+working_day,Coimbra B,Vale das Flores,05:05,24:08
+saturday,Coimbra B,Vale das Flores,06:05,24:30
+sunday_holiday,Coimbra B,Vale das Flores,06:05,24:30
+working_day,República,Vale das Flores,06:35,24:22
+saturday,República,Vale das Flores,06:40,24:40
+sunday_holiday,República,Vale das Flores,07:35,24:40
+working_day,Vale das Flores,Coimbra B,04:43,23:32
+saturday,Vale das Flores,Coimbra B,06:37,24:04
+sunday_holiday,Vale das Flores,Coimbra B,07:32,24:02
+working_day,Vale das Flores,República,05:47,24:02
+saturday,Vale das Flores,República,06:00,23:49
+sunday_holiday,Vale das Flores,República,06:00,23:02
+working_day,República,Coimbra B,05:45,24:13
+saturday,República,Coimbra B,06:56,24:00
+sunday_holiday,República,Coimbra B,06:40,24:05
+working_day,Coimbra B,República,05:25,23:44
+saturday,Coimbra B,República,06:23,24:15
+sunday_holiday,Coimbra B,República,06:23,24:18

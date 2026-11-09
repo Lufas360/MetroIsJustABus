@@ -1,5 +1,6 @@
 """Small inputs for the network tool: a NeTEx zip, OSM relation files and a configuration."""
 import copy
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -154,6 +155,24 @@ def default_relations():
 
 def default_config():
     return json.loads(CONFIG.read_text(encoding="utf8"))
+
+
+def suburban_rows(day, origin, destination, position, stops):
+    """Rows of the suburban CSV for one PDF trip: `stops` are (name, "HH:MM")."""
+    return [[day, origin, destination, position, stop, time] for stop, time in stops]
+
+
+def write_pdf(folder, suburban, urban):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "suburban-trips.csv").open("w", encoding="utf8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["day_type", "origin", "destination", "table_position", "stop", "time"])
+        writer.writerows(suburban)
+    with (folder / "urban-first-last.csv").open("w", encoding="utf8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["day_type", "origin", "destination", "first_departure", "last_departure"])
+        writer.writerows(urban)
 
 
 def write_inputs(folder, netex=None, relations=None, config=None):

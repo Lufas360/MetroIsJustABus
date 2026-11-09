@@ -2,10 +2,12 @@
 //! migrations and served read-only. See `specs/001-network-and-schedules/`.
 
 pub mod answers;
+pub mod calendar;
 pub mod handlers;
 pub mod load;
 pub mod query;
 pub mod snapshot;
+pub mod time;
 pub mod validate;
 
 use std::sync::Mutex;

@@ -2,12 +2,14 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     response::{IntoResponse, Response},
 };
+use chrono::NaiveDate;
+use serde::Deserialize;
 
 use super::{
-    answers::{Answer, begin_read, require_loaded},
+    answers::{Answer, begin_read, invalid_date, invalid_query, require_loaded},
     query,
 };
 use crate::{AppState, http};
@@ -64,6 +66,64 @@ pub async fn get_stop(State(state): State<AppState>, Path(id): Path<String>) -> 
                 Some(stop) => Ok(stop),
                 None => Err(http::not_found("no such stop").into()),
             }
+        }
+        .await,
+    )
+}
+
+#[derive(Deserialize)]
+pub struct TripsQuery {
+    date: Option<String>,
+    line: Option<String>,
+    stop: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct TripQuery {
+    date: Option<String>,
+}
+
+/// A real date written as `YYYY-MM-DD` (NET-017).
+fn service_date(text: Option<&str>) -> Answer<NaiveDate> {
+    text.filter(|t| t.len() == 10)
+        .and_then(|t| NaiveDate::parse_from_str(t, "%Y-%m-%d").ok())
+        .ok_or_else(|| invalid_date().into())
+}
+
+pub async fn list_trips(
+    State(state): State<AppState>,
+    Query(query): Query<TripsQuery>,
+) -> Response {
+    reply(
+        async {
+            let date = service_date(query.date.as_deref())?;
+            if query.line.is_some() == query.stop.is_some() {
+                return Err(invalid_query().into());
+            }
+            let mut tx = begin_read(&state.db).await?;
+            require_loaded(&mut tx).await?;
+            let active = state.active_timetable;
+            match (&query.line, &query.stop) {
+                (Some(line), _) => query::trips_of_line(&mut tx, line, date, active).await,
+                (_, Some(stop)) => query::trips_at_stop(&mut tx, stop, date, active).await,
+                _ => Err(invalid_query().into()),
+            }
+        }
+        .await,
+    )
+}
+
+pub async fn get_trip(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<TripQuery>,
+) -> Response {
+    reply(
+        async {
+            let date = service_date(query.date.as_deref())?;
+            let mut tx = begin_read(&state.db).await?;
+            require_loaded(&mut tx).await?;
+            query::trip(&mut tx, &id, date, state.active_timetable).await
         }
         .await,
     )

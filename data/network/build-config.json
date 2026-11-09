@@ -95,6 +95,41 @@
       "description": "The NeTEx lists Câmara, Mercado and República once per direction.",
       "handling": "One stop each (NET-003).",
       "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "calendar:municipal-holidays",
+      "subject": "calendar:municipal-holidays",
+      "description": "The PDFs do not say which holidays count, and the operator may run a different service on a municipal holiday.",
+      "handling": "Only national holidays use the Sundays and holidays timetable. A municipal holiday keeps the normal day type of that date (ASM-22).",
+      "source_id": "holidays-national"
+    },
+    {
+      "id": "calendar:good-friday-local-substitution",
+      "subject": "calendar:good-friday-local-substitution",
+      "description": "Article 234 lets Good Friday be observed on another day of the Easter period in a locality.",
+      "handling": "The system always uses Good Friday (R11).",
+      "source_id": "holidays-national"
+    },
+    {
+      "id": "pdf:headline-intervals:working_day",
+      "subject": "pdf:headline-intervals:working_day",
+      "description": "The suburban PDF announces 10 or 15 minutes at peak and 30 minutes off peak on working days, and does not define the peak periods. At Portagem its tables have intervals from 6 to 35 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
+    },
+    {
+      "id": "pdf:headline-intervals:saturday",
+      "subject": "pdf:headline-intervals:saturday",
+      "description": "The suburban PDF announces 10 or 15 minutes at peak and 30 minutes off peak on Saturdays, and does not define the peak periods. At Portagem its tables have intervals from 29 to 78 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
+    },
+    {
+      "id": "pdf:headline-intervals:sunday_holiday",
+      "subject": "pdf:headline-intervals:sunday_holiday",
+      "description": "The suburban PDF announces intervals from 10 minutes on Sundays and holidays, and does not define the peak periods. At Portagem its tables have intervals from 29 to 60 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
     }
   ],
   "sources": [
@@ -119,6 +154,36 @@
       "attribution": "Metro Mondego NeTEx dataset, created by Metro Mondego and published by AGIT, CC BY 4.0",
       "prepared_by": "Simão Cavaleiro, with AI assistance",
       "method": "Source of stop order, trips and times at stops, verified against the official PDFs (NET-005, NET-006)."
+    },
+    {
+      "id": "pdf-suburban",
+      "title": "Linha Suburbana",
+      "source": "Metro Mondego official timetable PDF",
+      "url": "https://metromondego.pt/en/travel",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "Horario_Suburbano_S1S2_10set.pdf, valid from 2026-09-10 with no end date. The values in data/network/pdf-reference/suburban-trips.csv were extracted from its text layer; the PDF is not in the repository (ASM-21)."
+    },
+    {
+      "id": "pdf-urban",
+      "title": "Linha Urbana",
+      "source": "Metro Mondego official timetable PDF",
+      "url": "https://metromondego.pt/en/travel",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "Horario_Urbano_S1S22.pdf, valid from 2026-09-10 with no end date. Only the first and last trips could be verified against this PDF (NET-011). Its interval ranges are not compared (NET-006)."
+    },
+    {
+      "id": "holidays-national",
+      "title": "Mandatory public holidays, article 234 of the Código do Trabalho",
+      "source": "Diário da República",
+      "url": "https://diariodarepublica.pt/dr/legislacao-consolidada/lei/2009-34546475-73982045",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "National holidays only. The list was confirmed against Lei n.º 8/2016 as published in Diário da República, https://files.diariodarepublica.pt/1s/2016/04/06400/0111201112.pdf. Dates are computed for any year, with Easter by the Gregorian computus (R11)."
     }
   ]
 }
