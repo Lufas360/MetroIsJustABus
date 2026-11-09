@@ -248,7 +248,7 @@ Each line is a Spec Kit unit of work. "Spec/plan" means steps 1 to 5 of section 
 | --- | --- | --- | --- |
 | Nov 3 - 5 | **001 spec/plan:** data source record (OSM, official PDFs, snapshot date, licence), schema for shapes, stops, trips, day types | FR-01.1, 01.2, 01.5 | Source record present |
 | Nov 5 - 6 | **Unblocker:** shapes and stop coordinates for all five lines to Luís and André | FR-01.2 | Data validation test |
-| Nov 6 - 13 | **001 build:** transcribe timetables, derive the labelled denser demo timetable, lines/stops/trips/schedules API | FR-01, 01.1, 01.4 | Schedule query tests; weekday/weekend |
+| Nov 6 - 13 | **001 build:** take stop order and timetables from the Metro Mondego NeTEx, verified against the official PDFs (D-15), derive the labelled denser demo timetable, lines/stops/trips/schedules API | FR-01, 01.1, 01.4 | Schedule query tests; weekday/weekend |
 | Nov 6 - 9 | **004 spec/plan:** telemetry events, delay calculation, position state, real-time stream to web | FR-10, 13, 15 | Consumer contract tests with Luís |
 | Nov 9 - 14 | **004 build + 005 spec/plan/build (minimal):** stop events and delay against scheduled time, "position unknown" after 30 s, SSE stream, auto-disruption above 5 min, operator override precedence, disruption events through the outbox | FR-02, 10, 13, 14, 15, 44 | Duplicate and out-of-order telemetry; override precedence; stale timeout |
 | Nov 18 - 26 | **005 complete:** operator disruption create/edit/close for lines, stops, trips, periods; network CRUD API for admin | FR-36, 37 | Admin permission tests |
