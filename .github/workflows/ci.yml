@@ -105,11 +105,16 @@ jobs:
           python3 scripts/smoke.py
           # Accounts, roles and device keys through the published contract (feature 002).
           python3 scripts/auth_e2e.py
-          # Core must keep serving while supporting components are down (NFR-10).
-          docker compose stop notifications bus-simulator telemetry-gateway nats
+          # Network and schedules through the published contract (feature 001).
+          python3 scripts/network_e2e.py
+          # Core must keep serving while supporting components are down (NFR-10, NET-024).
+          docker compose stop notifications bus-simulator telemetry-gateway nats payment-mock
           python3 scripts/smoke.py --core-only
+          python3 scripts/network_e2e.py --consult-only
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
+          # Consultation answers 503 without PostgreSQL and recovers with no restart (NET-026).
+          python3 scripts/network_e2e.py --recovery
       # Only main is deployed, so only main needs the bundle (artifact storage is limited).
       - name: Package the tested images and deployment configuration
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

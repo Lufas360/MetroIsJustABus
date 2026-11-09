@@ -205,7 +205,15 @@ class ServicesTest(unittest.TestCase):
     def test_public_routes_are_unchanged(self):
         status, _, _ = call("GET", self.urls["core-api"] + "/healthz")
         self.assertEqual(status, 200)
-        for path in ("/api/v1/lines", "/api/v1/lines/S1", "/api/v1/stops", "/api/v1/stops/x"):
+        for path in (
+            "/api/v1/lines",
+            "/api/v1/lines/S1",
+            "/api/v1/stops",
+            "/api/v1/stops/x",
+            "/api/v1/trips?line=S1&date=2026-11-10",
+            "/api/v1/trips/x?date=2026-11-10",
+            "/api/v1/network/sources",
+        ):
             with self.subTest(path=path):
                 status, _, body = call("GET", self.urls["core-api"] + path)
                 self.assertEqual(status, 503)  # network data needs the database, as before

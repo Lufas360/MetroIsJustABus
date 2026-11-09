@@ -45,6 +45,28 @@ docker compose up --build -d --wait
 python3 scripts/smoke.py
 ```
 
+## Network data
+
+The real Metrobus network is a validated snapshot built into `core-api`
+(`services/core-api/data/network/snapshot.json`), with its source record in `SOURCES.md` next
+to it. `ACTIVE_TIMETABLE` selects the timetable an environment serves: `official` (default) or
+`derived`, a denser demo timetable that is always labelled. Any other value stops `core-api`.
+
+To rebuild the snapshot, keep the raw inputs outside the repository and run:
+
+```sh
+python3 scripts/network/build_snapshot.py --netex <metro-mondego-netex.zip> --osm-dir <folder with one {relation_id}.json per relation>
+```
+
+The tool stops only for an input it cannot read. A disagreement between sources prints a
+warning, follows the precedence rule (`specs/001-network-and-schedules/research.md`, R3) and is
+recorded in the source record. It does not check the data: the embedded-snapshot test in CI
+(`cargo test -p core-api --test network_embedded`) is what refuses an invalid result, and says
+what failed, why and how to fix it.
+
+Components that display network data must show the attributions from
+`GET /api/v1/network/sources` (OpenStreetMap and AGIT).
+
 Open <http://localhost:8082> to see the live map. `/healthz` is liveness and
 `/readyz` reports database/NATS reachability on every Rust service.
 
