@@ -122,7 +122,7 @@ directory `services/core-api/src/network/`, the tool in `scripts/network/`, and 
 
 - [X] T032 [US2] Move `list_lines` from `services/core-api/src/routes.rs` to `services/core-api/src/network/handlers.rs`, keeping the body and `ORDER BY code`, inside `begin_read` and `require_loaded`. Keep `list_vehicles` in `routes.rs`. Implement `get_stop` (`GET /api/v1/stops/{id}`) the same way. Update both entries in `services/core-api/src/access.rs`. Run T031.
 - [X] T033 [US2] In `tests/test_services.py`, confirm that `test_public_routes_are_unchanged` still gets `503 database_unavailable` from `GET /api/v1/lines` with no database, and add `GET /api/v1/stops`, `/api/v1/stops/x` and `/api/v1/lines/S1` to the same assertion (NET-026).
-- [ ] T034 [US2] Before opening the geometry PR (Foundational, US1 and US2), add its own row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections and human review, citing FR-01, FR-01.1 and FR-01.2 and the CI run URL.
+- [X] T034 [US2] Before opening the geometry PR (Foundational, US1 and US2), add its own row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections and human review, citing FR-01, FR-01.1 and FR-01.2 and the CI run URL.
 
 **Checkpoint**: US1 and US2 together are the geometry delivery of plan.md step 2.
 
@@ -210,7 +210,7 @@ directory `services/core-api/src/network/`, the tool in `scripts/network/`, and 
 - [X] T064 [P] Extend the assertion from T033 in `tests/test_services.py` with `/api/v1/trips?line=S1&date=2026-11-10`, `/api/v1/trips/x?date=2026-11-10` and `/api/v1/network/sources`: each answers `503 database_unavailable` with no database, and never an empty list (NET-026, quickstart 12).
 - [X] T065 [P] Add a README.md section: `ACTIVE_TIMETABLE` and its values; how to rebuild the snapshot (`scripts/network/build_snapshot.py`, its inputs outside the repository, what its warnings mean, that it stops only for an input it cannot read, and that the embedded-snapshot test in CI is what refuses an invalid result); and the attributions that display components must show (NET-007).
 - [X] T066 Run every scenario in `specs/001-network-and-schedules/quickstart.md`: scenarios 3, 7, 8 and 9 through their `#[sqlx::test]` tests, because the stack can load only the embedded snapshot, and the others on the Compose stack. Record real results. SC-009 (NET-027) is reported as not measured until feature 015.
-- [ ] T067 Run the full check list in "Working rules" and, before opening the final PR, record its own row in `docs/evidence/ai-log.csv` with the real checks, failures, corrections and human review, citing FR-01, FR-01.1, FR-01.2, FR-01.4 and FR-01.5 and the CI run URL.
+- [X] T067 Run the full check list in "Working rules" and, before opening the final PR, record its own row in `docs/evidence/ai-log.csv` with the real checks, failures, corrections and human review, citing FR-01, FR-01.1, FR-01.2, FR-01.4 and FR-01.5 and the CI run URL.
 - [ ] T068 Update the 001 boxes in `docs/team-plan.md`, each only when its condition holds: tick Spec and Plan when T002 is complete; tick Built only when the implementation is merged to `main` with green CI and an evidence row (T067); tick Dev only after the feature has been verified on the development deployment. Notify Luís and André that U1 is available when the geometry reaches `main` (the PR with T034).
 
 ---
