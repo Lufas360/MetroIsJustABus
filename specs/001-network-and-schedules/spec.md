@@ -471,10 +471,14 @@ over 10-minute windows, and confirm that every exposure of it carries the derive
   errors.
 - **SC-002**: Every kind of invalid data named in NET-004 is refused in the failure tests, and the
   report names the offending item and says what failed, why and how to fix it in 100% of cases.
-- **SC-003**: A person, not the AI, who may be the feature owner, compares the first and the last trip of each
-  suburban line, variant and day type, and the published first and last trip of each urban service,
-  with the official PDFs, and the final comparison records 0 differences above 30 seconds, other than
-  those NET-006 keeps and the source record lists.
+- **SC-003**: The full comparison with the official PDFs is the automated one. It covers every
+  suburban time and every first and last trip the urban PDF publishes, and records 0 differences
+  above 30 seconds, other than those NET-006 keeps and the source record lists. In addition, a
+  person, not the AI, who may be the feature owner, does a small spot check against the official
+  PDFs: for each of the 5 lines and 3 day types, the first departure; and for S1 and S2, on each day
+  type, the arrival of one trip from the middle of the table that ends before Serpins, or the
+  nearest available trip if there is none. The spot check finds 0 differences above 30 seconds,
+  other than those same ones.
 - **SC-004**: 100% of datasets have a complete source record, and 100% of consultation answers that
   use a derived timetable carry the derived label.
 - **SC-005**: In the schedule query tests, 100% of working-day, Saturday, Sunday and holiday dates

@@ -42,8 +42,9 @@ real output, not expectations. The stack can load only the embedded snapshot, so
    times.
 10. **Provenance** (Story 4, SC-003, SC-004). `GET .../network/sources`: every dataset has source, date,
     licence and author, attributions name OpenStreetMap and AGIT, and the area and tolerance are
-    present. A person, not the AI, who may be the feature owner, compares first and last trips with the
-    official PDFs.
+    present. A person, not the AI, who may be the feature owner, does the SC-003 spot check against the
+    official PDFs: the first departure of each line and day type, and one arrival per day type on S1
+    and S2. The full comparison with the PDFs is the automated one.
 11. **Derived timetable** (Story 5, SC-008). Restart with `ACTIVE_TIMETABLE=derived`. Every trip answer
     has `timetable_kind: "derived"`, and an official trip id answers `404`. The density test passes for
     all 15 combinations of line and day type. Any other value of the setting stops the process at
