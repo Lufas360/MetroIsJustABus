@@ -51,6 +51,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 #### Telemetry and disruptions
 - **003 telemetry-ingest** [Luís] | Start after: 001 shapes (U1) for build; 002 Plan (U2) for device keys
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - Spec must enforce the 002 access matrix (FR-43): telemetry ingest is `Dv(bus)`, verified through `POST /internal/v1/device-keys/verify` with the 120 s stale-if-error rule, and the device id must equal the telemetry `vehicle_id` (`specs/002-auth-roles-devices/contracts/`).
 - **004 live-tracking-delays** [Simão] | Start after: 001 Built, 003 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **005 disruptions** [Simão] | Start after: 004 Built
@@ -73,6 +74,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 #### Notifications
 - **008 notifications-inbox** [Ivo] | Start after: U3 (event contracts); FR-34 disruption matching needs 005 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built (MVP)  - [ ] Renewal events wired (after 011 Built)  - [ ] Dev
+  - Spec must enforce the 002 access matrix (FR-43): subscription and inbox routes are `Pa` (a passenger reaches only their own), verified by session signature with `platform::auth` and `AUTH_SESSION_SECRET`; health routes stay public.
 
 #### Web
 - **009 passenger-web** [André] | Start after: 001 Plan; each slice below has its own gate
