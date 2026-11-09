@@ -144,11 +144,11 @@ class ServicesTest(unittest.TestCase):
 
     def test_scaffolded_routes_name_their_requirement(self):
         # A public scaffold; protected scaffolds answer 401 until a credential is shown.
-        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/stops")
+        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/trips/x/occupancy")
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(request, timeout=3)
         self.assertEqual(error.exception.code, 501)
-        self.assertEqual(json.load(error.exception)["requirement"], "FR-01")
+        self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
 
     def test_protected_routes_are_401_without_credentials_and_never_200(self):
         # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
