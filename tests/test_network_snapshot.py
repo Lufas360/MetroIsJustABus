@@ -230,6 +230,12 @@ class SourceRecordTest(unittest.TestCase):
         self.assertIn("40.0", record)
         self.assertIn("10 m", record)
 
+    def test_the_readable_record_states_the_configured_tolerance(self):
+        config = builders.default_config()
+        config["shape_tolerance_m"] = 25
+        record = Build(self, config=config).out.with_name("SOURCES.md").read_text(encoding="utf8")
+        self.assertIn("25 m", record)
+
     def test_the_readable_record_is_byte_identical_between_builds(self):
         first = Build(self).out.with_name("SOURCES.md").read_bytes()
         second = Build(self).out.with_name("SOURCES.md").read_bytes()

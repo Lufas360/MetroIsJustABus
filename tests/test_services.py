@@ -239,6 +239,39 @@ class ServicesTest(unittest.TestCase):
         )
         self.assertNotEqual(process.returncode, 0)
 
+    @unittest.skipUnless(os.environ.get("DATABASE_URL"), "needs a PostgreSQL DATABASE_URL")
+    def test_the_process_serves_the_configured_timetable(self):
+        root = Path(__file__).resolve().parents[1]
+        target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        process = subprocess.Popen(
+            [str(target / "debug" / "core-api")],
+            env={
+                **os.environ,
+                "ACTIVE_TIMETABLE": "derived",
+                "BIND_ADDRESS": f"127.0.0.1:{port}",
+                "NATS_URL": "nats://127.0.0.1:1",
+            },
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(self.stop, process)
+        url = f"http://127.0.0.1:{port}/api/v1/network/sources"
+        deadline = time.monotonic() + 90
+        status, body = None, None
+        while time.monotonic() < deadline and status != 200:
+            self.assertIsNone(process.poll(), "core-api exited")
+            try:
+                status, _, body = call("GET", url)
+            except OSError:
+                status = None
+            if status != 200:
+                time.sleep(0.2)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["active_timetable"], "derived")
+
     def test_internal_routes_are_not_proxied_by_nginx(self):
         # The device-key verify endpoint is internal (research R5): the web proxy forwards
         # /api/ and nothing else, and it overwrites X-Forwarded-For (research R7).

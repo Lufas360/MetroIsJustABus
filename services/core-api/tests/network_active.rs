@@ -86,6 +86,55 @@ async fn with_derived_active_every_answer_is_labelled_derived(pool: PgPool) {
     assert_eq!(official.json["error"], "not_found");
 }
 
+/// The ids tell the two timetables apart: the label alone comes from the setting.
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn each_route_serves_and_labels_only_the_active_timetable(pool: PgPool) {
+    load(&pool, &bytes(&with_derived())).await.unwrap();
+    for (active, kind, label, derived_ids, one_id) in [
+        (
+            ActiveTimetable::Derived,
+            TimetableKind::Derived,
+            "derived",
+            true,
+            "S1-out.wd.1.d0",
+        ),
+        (
+            ActiveTimetable::Official,
+            TimetableKind::Official,
+            "official",
+            false,
+            "S1-out.wd.1",
+        ),
+    ] {
+        let api = api(&pool, active);
+        let line = trips(&api).await;
+        assert_eq!(line.trips.len(), 3, "{label}");
+        let stop: TripsAnswer = serde_json::from_value(
+            api.get("/api/v1/trips?stop=hub&date=2026-11-10", &[])
+                .await
+                .json,
+        )
+        .unwrap();
+        assert_eq!(stop.trips.len(), 15, "{label}");
+        assert_eq!(stop.timetable.unwrap().kind, kind);
+        for trip in line.trips.iter().chain(&stop.trips) {
+            assert_eq!(trip.timetable_kind, kind);
+            assert_eq!(
+                trip.planned_trip_id.ends_with(".d0"),
+                derived_ids,
+                "{}",
+                trip.planned_trip_id
+            );
+        }
+        let one = api
+            .get(&format!("/api/v1/trips/{one_id}?date=2026-11-10"), &[])
+            .await;
+        assert_eq!(one.status, StatusCode::OK);
+        assert_eq!(one.json["timetable"]["kind"], label);
+        assert_eq!(one.json["trip"]["timetable_kind"], label);
+    }
+}
+
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn with_official_active_the_derived_timetable_is_not_offered(pool: PgPool) {
     load(&pool, &bytes(&with_derived())).await.unwrap();

@@ -39,6 +39,28 @@ async fn the_source_record_is_served_in_full(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_shared_attribution_is_listed_once(pool: PgPool) {
+    let mut snapshot = mini_snapshot();
+    snapshot.sources[1].attribution = snapshot.sources[0].attribution.clone();
+    load(&pool, &bytes(&snapshot)).await.unwrap();
+    let answer: SourcesAnswer =
+        serde_json::from_value(Api::new(state(pool.clone())).get(PATH, &[]).await.json).unwrap();
+    assert_eq!(answer.attributions, ["Attribution of osm-network"]);
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn the_validation_limits_are_those_of_the_loaded_snapshot(pool: PgPool) {
+    let mut snapshot = mini_snapshot();
+    snapshot.shape_tolerance_m = 25;
+    snapshot.area.min_lat = 39.9;
+    load(&pool, &bytes(&snapshot)).await.unwrap();
+    let answer: SourcesAnswer =
+        serde_json::from_value(Api::new(state(pool.clone())).get(PATH, &[]).await.json).unwrap();
+    assert_eq!(answer.validation.shape_tolerance_m, 25);
+    assert_eq!(answer.validation.area.min_lat, 39.9);
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn before_any_load_the_sources_are_not_loaded(pool: PgPool) {
     let reply = Api::new(state(pool)).get(PATH, &[]).await;
     assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);

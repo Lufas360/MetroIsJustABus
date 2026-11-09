@@ -216,6 +216,128 @@ async fn one_trip_is_answered_for_its_day_type(pool: PgPool) {
     assert_eq!(early.availability, Availability::NoTimetable);
 }
 
+async fn one(api: &Api, id: &str, date: &str) -> TripAnswer {
+    let reply = api
+        .get(&format!("/api/v1/trips/{id}?date={date}"), &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json);
+    serde_json::from_value(reply.json).unwrap()
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_holiday_selects_the_sunday_table_on_the_stop_and_one_trip_routes(pool: PgPool) {
+    let api = api_with(&pool, &mini_snapshot()).await;
+    // 2026-12-08 is a Tuesday and a national holiday.
+    let answer = trips(&api, "stop=hub&date=2026-12-08").await;
+    assert_eq!(answer.day_type, DayType::SundayHoliday);
+    assert_eq!(answer.trips.len(), 15);
+    assert!(
+        answer
+            .trips
+            .iter()
+            .all(|t| t.planned_trip_id.contains(".sh."))
+    );
+    let sunday = one(&api, "S1-out.sh.1", "2026-12-08").await;
+    assert_eq!(sunday.availability, Availability::Service);
+    assert!(sunday.trip.is_some());
+    let working = one(&api, "S1-out.wd.1", "2026-12-08").await;
+    assert_eq!(working.day_type, DayType::SundayHoliday);
+    assert_eq!(working.availability, Availability::NoService);
+    assert!(working.trip.is_none());
+}
+
+/// NET-014, NET-017: a trip of Friday's table that departs after midnight stays on Friday.
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_trip_after_midnight_belongs_to_the_previous_service_date_on_every_route(pool: PgPool) {
+    let mut snapshot = mini_snapshot();
+    snapshot.timetables[0].trips[0].times = vec![87_000, 87_300, 87_600];
+    let api = api_with(&pool, &snapshot).await;
+    let friday = "2026-11-13";
+    let dated = "S1-out.wd.1@2026-11-13";
+
+    let line = trips(&api, &format!("line=S1&date={friday}")).await;
+    assert_eq!(line.day_type, DayType::WorkingDay);
+    let late = line
+        .trips
+        .iter()
+        .find(|t| t.planned_trip_id == "S1-out.wd.1")
+        .unwrap();
+    assert_eq!(late.dated_trip_id, dated);
+    assert_eq!(
+        late.stop_times[0].expected_local.to_rfc3339(),
+        "2026-11-14T00:10:00+00:00"
+    );
+
+    let stop = trips(&api, &format!("stop=hub&date={friday}")).await;
+    let late = stop.trips.last().unwrap();
+    assert_eq!(late.planned_trip_id, "S1-out.wd.1");
+    assert_eq!(late.dated_trip_id, dated);
+
+    let single = one(&api, "S1-out.wd.1", friday).await;
+    assert_eq!(single.service_date.to_string(), friday);
+    assert_eq!(single.day_type, DayType::WorkingDay);
+    assert_eq!(single.availability, Availability::Service);
+    assert_eq!(single.trip.unwrap().dated_trip_id, dated);
+
+    // On the calendar date it really departs, it is not a trip of that service date.
+    let saturday = one(&api, "S1-out.wd.1", "2026-11-14").await;
+    assert_eq!(saturday.availability, Availability::NoService);
+    assert!(saturday.trip.is_none());
+    let line = trips(&api, "line=S1&date=2026-11-14").await;
+    assert!(
+        line.trips
+            .iter()
+            .all(|t| t.planned_trip_id != "S1-out.wd.1")
+    );
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn the_valid_from_date_itself_is_served_on_every_route(pool: PgPool) {
+    let api = api_with(&pool, &mini_snapshot()).await;
+    // 2026-09-10 is a Thursday.
+    for query in ["line=S1&date=2026-09-10", "stop=hub&date=2026-09-10"] {
+        let answer = trips(&api, query).await;
+        assert_eq!(answer.availability, Availability::Service, "{query}");
+        assert!(!answer.trips.is_empty(), "{query}");
+    }
+    let single = one(&api, "S1-out.wd.1", "2026-09-10").await;
+    assert_eq!(single.availability, Availability::Service);
+    assert!(single.trip.is_some());
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn before_valid_from_every_route_answers_no_timetable(pool: PgPool) {
+    let api = api_with(&pool, &mini_snapshot()).await;
+    for query in ["line=S1&date=2026-09-09", "stop=hub&date=2026-09-09"] {
+        let answer = trips(&api, query).await;
+        assert_eq!(answer.availability, Availability::NoTimetable, "{query}");
+        assert!(
+            answer.timetable.is_none() && answer.trips.is_empty(),
+            "{query}"
+        );
+    }
+    // 2026-09-05 is a Saturday: valid_from is checked before the trip's day type (NET-028).
+    let single = one(&api, "S1-out.wd.1", "2026-09-05").await;
+    assert_eq!(single.availability, Availability::NoTimetable);
+    assert!(single.timetable.is_none() && single.trip.is_none());
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn before_any_load_the_trips_are_not_loaded(pool: PgPool) {
+    let api = Api::new(state(pool));
+    for path in [
+        "/api/v1/trips?line=S1&date=2026-11-10",
+        "/api/v1/trips?stop=hub&date=2026-11-10",
+        "/api/v1/trips/S1-out.wd.1?date=2026-11-10",
+    ] {
+        assert_error(
+            api.get(path, &[]).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "network_not_loaded",
+        );
+    }
+}
+
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn an_answer_during_a_load_is_entirely_old_or_entirely_new(pool: PgPool) {
     let mut other = mini_snapshot();

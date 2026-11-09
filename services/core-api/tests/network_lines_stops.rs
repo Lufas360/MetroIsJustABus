@@ -8,7 +8,10 @@ use common::{
     network::{assert_contract, bytes, mini_snapshot, mini_without_timetables, with_extra_variant},
     state,
 };
-use contracts::{api::LineSummary, network::StopSummary};
+use contracts::{
+    api::LineSummary,
+    network::{LineDetail, StopSummary},
+};
 use core_api::network::load::load;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -76,6 +79,61 @@ async fn before_any_load_the_lines_are_not_loaded(pool: PgPool) {
     let reply = api(&pool).get("/api/v1/lines", &[]).await;
     assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(reply.json["error"], "network_not_loaded");
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn before_any_load_one_stop_is_not_loaded(pool: PgPool) {
+    let reply = api(&pool).get("/api/v1/stops/hub", &[]).await;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.json["error"], "network_not_loaded");
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_retired_variant_is_not_listed_and_no_longer_gives_a_stop_its_line(pool: PgPool) {
+    let mut first = mini_without_timetables();
+    let mut retired = first.variants[0].clone();
+    retired.id = "U1-via-s1".into();
+    retired.line_id = "U1".into();
+    first.variants.push(retired);
+    load(&pool, &bytes(&first)).await.unwrap();
+    let api = api(&pool);
+    let stop: StopSummary =
+        serde_json::from_value(api.get("/api/v1/stops/s1-a", &[]).await.json).unwrap();
+    assert_eq!(stop.lines, ["S1", "U1"]);
+
+    load(&pool, &bytes(&mini_without_timetables()))
+        .await
+        .unwrap();
+    let stop: StopSummary =
+        serde_json::from_value(api.get("/api/v1/stops/s1-a", &[]).await.json).unwrap();
+    assert_eq!(stop.lines, ["S1"]);
+    let line: LineDetail =
+        serde_json::from_value(api.get("/api/v1/lines/U1", &[]).await.json).unwrap();
+    assert_eq!(
+        line.variants
+            .iter()
+            .map(|v| v.id.as_str())
+            .collect::<Vec<_>>(),
+        ["U1-in", "U1-out"]
+    );
+}
+
+/// NET-003: a variant gives the real position in its direction, a stop its representative one.
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_variant_gives_the_real_position_of_a_stop_in_its_direction(pool: PgPool) {
+    let mut snapshot = mini_without_timetables();
+    snapshot.variants[0].stops[1].lat = Some(40.1501);
+    snapshot.variants[0].shape[1][1] = 40.1501;
+    load(&pool, &bytes(&snapshot)).await.unwrap();
+    let api = api(&pool);
+    let line: LineDetail =
+        serde_json::from_value(api.get("/api/v1/lines/S1", &[]).await.json).unwrap();
+    let outbound = line.variants.iter().find(|v| v.id == "S1-out").unwrap();
+    assert_eq!(outbound.stops[1].stop_id, "hub");
+    assert_eq!(outbound.stops[1].lat, 40.1501);
+    let hub: StopSummary =
+        serde_json::from_value(api.get("/api/v1/stops/hub", &[]).await.json).unwrap();
+    assert_eq!(hub.lat, 40.15);
 }
 
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
