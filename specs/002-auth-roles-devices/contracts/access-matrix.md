@@ -1,0 +1,65 @@
+# Access matrix v1 (AUTH-008, FR-43)
+
+Initial rules for every route that exists in the scaffold today (`services/core-api/src/routes.rs`,
+the notifications service and the gateway), plus the routes this feature adds. This is the
+mechanism's first table. Each later feature confirms or tightens the rules for the routes it
+implements in its own plan; widening a rule needs review from the contract owners.
+
+`P` public, `A` any signed-in account, `Pa` passenger, `Op` operator or admin, `Ad` admin
+only, `Dv(bus)` / `Dv(validator)` device of that type, `Svc` internal service token.
+Staff = operator or admin; admin includes everything operator may do.
+
+## core-api, added by this feature
+
+| Method and path | Access | Notes |
+| --- | --- | --- |
+| `POST /api/v1/auth/register` | P | creates a passenger only; a `role` field in the body is ignored |
+| `POST /api/v1/auth/login` | P | rate-limited, uniform failure |
+| `GET /api/v1/auth/me` | A | id, email, role |
+| `POST /api/v1/auth/password` | A | change own password; needs the current one |
+| `GET /api/v1/admin/staff` | Ad | list staff accounts |
+| `POST /api/v1/admin/staff` | Ad | create operator or admin with initial password |
+| `POST /api/v1/admin/staff/{id}/disable` | Ad | refused for the last active admin |
+| `POST /api/v1/admin/staff/{id}/password` | Ad | set a new password for a staff account |
+| `GET /api/v1/admin/devices` | Ad | devices with their keys' hints and states |
+| `POST /api/v1/admin/devices` | Ad | register a bus or validator |
+| `POST /api/v1/admin/devices/{id}/disable` | Ad | |
+| `POST /api/v1/admin/devices/{id}/keys` | Ad | issues a key, returned once |
+| `POST /api/v1/admin/device-keys/{key_id}/revoke` | Ad | |
+| `POST /internal/v1/device-keys/verify` | Svc | not proxied by nginx |
+| `GET /healthz`, `GET /readyz` | P | liveness and readiness only |
+
+## core-api, existing scaffold routes (still `501` until their feature)
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/lines`, `/lines/{id}`, `/stops`, `/trips`, `/disruptions`, `/vehicles`, `/ticket-types` | P | 001, 004, 005, 006 |
+| `GET /api/v1/trips/{id}/occupancy` | P | 012 (coarse label only) |
+| `POST /api/v1/orders`, `GET /api/v1/tickets`, `GET /api/v1/tickets/{id}/qr`, `DELETE /api/v1/tickets/{id}/renewal` | Pa | 006, 011; own tickets only (AUTH-009) |
+| `POST /api/v1/validations` | Dv(validator) | 007 |
+| `POST /api/v1/admin/lines`, `POST /api/v1/admin/schedules` | Op | 001 / 010 (FR-36) |
+| `GET`, `POST /api/v1/admin/disruptions` | Op | 005 (FR-37) |
+| `POST /api/v1/admin/ticket-types` | Op | 006 / 010 (FR-38) |
+| `GET /api/v1/admin/validations` | Op | 007 (FR-39) |
+| `GET /api/v1/admin/occupancy` | Op | 012 (FR-29 exact view) |
+| `GET /api/v1/admin/audit` | Ad | 013 (FR-46) |
+
+## Other services
+
+| Service and route | Access | Verified how |
+| --- | --- | --- |
+| notifications: subscriptions and inbox routes (`/api/v1/subscriptions*`, `/api/v1/notifications*`) | Pa; a passenger reaches only their own | session signature and expiry |
+| notifications: `GET /healthz`, `GET /readyz` | P | none |
+| telemetry-gateway: telemetry ingest | Dv(bus) | `POST /internal/v1/device-keys/verify`, 120 s cache, `device_id` equals `vehicle_id` |
+| payment-mock: charge endpoint | not an end-user route | out of scope for 002; reachable only from `core-api` on the internal network (decision for 006b/Ivo) |
+| bus-simulator: control API | not an end-user route | out of scope for 002; decision for 003/Luís |
+
+## Rules the table encodes
+
+1. Missing or invalid credential: `401 unauthenticated`. Valid credential, wrong role or
+   device type: `403 forbidden`.
+2. A route not in the table is not served.
+3. A device key used on a non-device route, or a bearer token used on a device-only route:
+   `403 forbidden` (the credential is valid, the caller kind is not).
+4. "Own data only" (AUTH-009) is enforced by each feature using the verified account id,
+   never an id from the request body or path alone.

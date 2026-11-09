@@ -6,17 +6,26 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+argon2.workspace = true
 async-nats.workspace = true
 axum.workspace = true
+base64.workspace = true
 chrono.workspace = true
 contracts.workspace = true
+futures.workspace = true
 platform.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true
