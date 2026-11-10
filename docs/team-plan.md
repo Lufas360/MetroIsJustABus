@@ -29,7 +29,7 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 - [x] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
 - [ ] H2 Constitution 1.2.0 approved by team (Miguel, Simão)
 - [x] H3 GitButler workspace and reviewer rotation agreed (all)
-- [ ] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
+- [x] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
 - [ ] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
 - [ ] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
 - [ ] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006
@@ -42,7 +42,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 
 #### Foundation
 - **001 network-and-schedules** [Simão] | Start after: none
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [ ] Spec  - [ ] Plan  - [x] Built  - [ ] Dev
 - **002 auth-roles-devices** [Miguel] | Start after: none
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **014 deployment-pipeline** [Luís] | Start after: none (`ci.yml` exists)
