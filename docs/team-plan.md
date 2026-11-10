@@ -52,6 +52,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **003 telemetry-ingest** [Luís] | Start after: 001 shapes (U1) for build; 002 Plan (U2) for device keys
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
   - Spec must enforce the 002 access matrix (FR-43): telemetry ingest is `Dv(bus)`, verified through `POST /internal/v1/device-keys/verify` with the 120 s stale-if-error rule, and the device id must equal the telemetry `vehicle_id` (`specs/002-auth-roles-devices/contracts/`).
+  - Spec must use the 001 dated trip id as the telemetry `trip_id`: `{planned_trip_id}@{service_date}`, where a trip after midnight uses the service date of its table (`specs/001-network-and-schedules/contracts/identifiers.md`).
 - **004 live-tracking-delays** [Simão] | Start after: 001 Built, 003 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **005 disruptions** [Simão] | Start after: 004 Built
