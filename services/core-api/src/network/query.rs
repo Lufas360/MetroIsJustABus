@@ -104,7 +104,7 @@ pub async fn line(tx: &mut Tx, id: &str) -> Answer<Option<LineDetail>> {
 }
 
 const STOPS: &str = "SELECT s.id, s.name, s.lat, s.lon,
-        COALESCE(array_agg(DISTINCT v.line_id) FILTER (WHERE v.line_id IS NOT NULL), '{}')
+        COALESCE(array_agg(DISTINCT v.line_id ORDER BY v.line_id) FILTER (WHERE v.line_id IS NOT NULL), '{}')
      FROM stops s
      LEFT JOIN variant_stops vs ON vs.stop_id = s.id
      LEFT JOIN route_variants v ON v.id = vs.variant_id AND v.in_service
