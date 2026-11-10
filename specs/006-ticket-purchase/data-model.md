@@ -1,6 +1,6 @@
 # Data Model: Ticket Purchase
 
-Migration `services/core-api/migrations/0004_ticket_purchase.sql`. Applied migrations are never
+Migration `services/core-api/migrations/0005_ticket_purchase.sql`. Applied migrations are never
 edited. Draft schema for review; names and types are the contract of this plan.
 
 ## ticket_types

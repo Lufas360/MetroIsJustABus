@@ -29,7 +29,7 @@ on them, failing "no charge recorded" only after 2 minutes, never by charging ag
 `tracing`, `sha2`, `contracts`, `platform`. New for `core-api`: `reqwest` (already a workspace
 dependency, used by `platform` and `bus-simulator`) for the payment client; no other new crate.
 
-**Storage**: PostgreSQL `core` database, migration `0004_ticket_purchase.sql`
+**Storage**: PostgreSQL `core` database, migration `0005_ticket_purchase.sql`
 ([data-model.md](data-model.md)); no new store. The outbox table already exists.
 
 **Testing**: database-backed `#[sqlx::test]` tests for state machine, idempotency, races,
@@ -96,7 +96,7 @@ specs/006-ticket-purchase/
 ```text
 crates/contracts/src/api.rs                   # CHANGE: OrderState, FailureReason, OrderRequest,
                                               #   OrderResponse, TicketResponse, TicketTypeResponse
-services/core-api/migrations/0004_ticket_purchase.sql   # NEW
+services/core-api/migrations/0005_ticket_purchase.sql   # NEW
 services/core-api/src/purchase/mod.rs         # NEW: handlers: create order, get order,
                                               #   list tickets, list ticket types
 services/core-api/src/purchase/saga.rs        # NEW: claim, charge, mark paid, issue (the steps)
@@ -129,7 +129,7 @@ Compose scenario.
 
 1. **Contract first** (reviewable alone, unblocks 009b): `contracts/` documents, DTOs in
    `crates/contracts/src/api.rs` with serde round-trip tests, and the access-matrix row.
-2. Migration `0004`, ticket types listing (`GET /ticket-types`), ticket listing.
+2. Migration `0005`, ticket types listing (`GET /ticket-types`), ticket listing.
 3. Payment client and the saga steps with the state machine, `POST /orders`, `GET /orders/{id}`.
 4. Reconciler and its tests; Compose wiring; Compose scenario; evidence row; tick U-boxes
    and the Built box only with green CI.
