@@ -205,11 +205,72 @@ class ServicesTest(unittest.TestCase):
     def test_public_routes_are_unchanged(self):
         status, _, _ = call("GET", self.urls["core-api"] + "/healthz")
         self.assertEqual(status, 200)
-        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/lines")
-        self.assertEqual(status, 503)  # network data needs the database, as before
-        self.assertEqual(body["error"], "database_unavailable")
+        for path in (
+            "/api/v1/lines",
+            "/api/v1/lines/S1",
+            "/api/v1/stops",
+            "/api/v1/stops/x",
+            "/api/v1/trips?line=S1&date=2026-11-10",
+            "/api/v1/trips/x?date=2026-11-10",
+            "/api/v1/network/sources",
+        ):
+            with self.subTest(path=path):
+                status, _, body = call("GET", self.urls["core-api"] + path)
+                self.assertEqual(status, 503)  # network data needs the database, as before
+                self.assertEqual(body["error"], "database_unavailable")
         status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
         self.assertEqual((status, body), (200, []))
+
+    def test_an_invalid_active_timetable_stops_the_process(self):
+        root = Path(__file__).resolve().parents[1]
+        target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+        process = subprocess.run(
+            [str(target / "debug" / "core-api")],
+            env={
+                **os.environ,
+                "ACTIVE_TIMETABLE": "weekly",
+                "BIND_ADDRESS": "127.0.0.1:0",
+                "DATABASE_URL": "postgres://metro:metro@127.0.0.1:1/core",
+                "NATS_URL": "nats://127.0.0.1:1",
+            },
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+        )
+        self.assertNotEqual(process.returncode, 0)
+
+    @unittest.skipUnless(os.environ.get("DATABASE_URL"), "needs a PostgreSQL DATABASE_URL")
+    def test_the_process_serves_the_configured_timetable(self):
+        root = Path(__file__).resolve().parents[1]
+        target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        process = subprocess.Popen(
+            [str(target / "debug" / "core-api")],
+            env={
+                **os.environ,
+                "ACTIVE_TIMETABLE": "derived",
+                "BIND_ADDRESS": f"127.0.0.1:{port}",
+                "NATS_URL": "nats://127.0.0.1:1",
+            },
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(self.stop, process)
+        url = f"http://127.0.0.1:{port}/api/v1/network/sources"
+        deadline = time.monotonic() + 90
+        status, body = None, None
+        while time.monotonic() < deadline and status != 200:
+            self.assertIsNone(process.poll(), "core-api exited")
+            try:
+                status, _, body = call("GET", url)
+            except OSError:
+                status = None
+            if status != 200:
+                time.sleep(0.2)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["active_timetable"], "derived")
 
     def test_internal_routes_are_not_proxied_by_nginx(self):
         # The device-key verify endpoint is internal (research R5): the web proxy forwards

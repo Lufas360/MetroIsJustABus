@@ -11,6 +11,7 @@ async-nats.workspace = true
 axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 contracts.workspace = true
 futures.workspace = true
 platform.workspace = true

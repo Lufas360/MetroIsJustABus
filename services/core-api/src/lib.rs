@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod bootstrap;
 pub mod devices;
 pub mod http;
+pub mod network;
 pub mod outbox;
 pub mod passwords;
 pub mod ratelimit;
@@ -30,6 +31,8 @@ pub struct AppState {
     pub passwords: passwords::Passwords,
     pub events: Arc<dyn security_events::SecurityEventSink>,
     pub bootstrap: Arc<bootstrap::BootstrapStatus>,
+    pub active_timetable: network::ActiveTimetable,
+    pub network: Arc<network::NetworkStatus>,
 }
 
 impl AppState {
@@ -47,6 +50,14 @@ impl AppState {
             passwords: passwords::Passwords::new(),
             events: Arc::new(security_events::LogSink),
             bootstrap: Arc::default(),
+            active_timetable: network::ActiveTimetable::default(),
+            network: Arc::default(),
         })
+    }
+
+    /// Selects the timetable this environment serves (NET-013).
+    pub fn with_active_timetable(mut self, active: network::ActiveTimetable) -> Self {
+        self.active_timetable = active;
+        self
     }
 }

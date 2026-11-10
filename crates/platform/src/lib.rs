@@ -73,7 +73,7 @@ pub type ExtraCheck = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Syn
 pub struct Readiness {
     db: Option<PgPool>,
     nats: Option<async_nats::Client>,
-    extra: Option<(&'static str, ExtraCheck)>,
+    extra: Vec<(&'static str, ExtraCheck)>,
 }
 
 impl Readiness {
@@ -94,7 +94,7 @@ impl Readiness {
     /// Adds a named check that is reported only once the database is reachable, so
     /// `/readyz` without a database still shows exactly `database` and `nats`.
     pub fn extra(mut self, name: &'static str, check: ExtraCheck) -> Self {
-        self.extra = Some((name, check));
+        self.extra.push((name, check));
         self
     }
 }
@@ -150,12 +150,9 @@ async fn ready(State(readiness): State<Readiness>) -> Response {
         ok &= up;
         checks.insert("nats".into(), status_word(up).into());
     }
-    ok &= apply_extra(
-        readiness.extra.as_ref(),
-        database_up,
-        &mut checks,
-        &mut reasons,
-    );
+    for extra in &readiness.extra {
+        ok &= apply_extra(Some(extra), database_up, &mut checks, &mut reasons);
+    }
     let code = if ok {
         StatusCode::OK
     } else {
@@ -292,6 +289,16 @@ mod tests {
         assert!(ok);
         assert_eq!(checks, json!({"bootstrap": "ok"}));
         assert_eq!(reasons, json!({}));
+    }
+
+    #[test]
+    fn each_extra_check_is_kept() {
+        let check: ExtraCheck = std::sync::Arc::new(|| Ok(()));
+        let readiness = Readiness::new()
+            .extra("bootstrap", check.clone())
+            .extra("network", check);
+        let names: Vec<_> = readiness.extra.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["bootstrap", "network"]);
     }
 
     #[test]

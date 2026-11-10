@@ -1,0 +1,189 @@
+{
+  "netex_sha1": "2fbe5b570c139580821dd0046ec9d65b8fccd577",
+  "snapshot_date": "2026-11-09",
+  "official_valid_from": "2026-09-10",
+  "area": {
+    "min_lat": 40.079569,
+    "max_lat": 40.234741,
+    "min_lon": -8.449876,
+    "max_lon": -8.200009
+  },
+  "shape_tolerance_m": 10,
+  "line_names": {
+    "S1": "Suburbano 1",
+    "S2": "Suburbano 2",
+    "U1": "Urbano 1",
+    "U2": "Urbano 2",
+    "U3": "Urbano 3"
+  },
+  "relations": {
+    "S1": { "outbound": 21240141, "inbound": 21240142 },
+    "S2": { "outbound": 21418636, "inbound": 21418635 },
+    "U1": { "outbound": 21409151, "inbound": 19653947 },
+    "U2": { "outbound": 21409407, "inbound": 21409406 },
+    "U3": { "outbound": 21417393, "inbound": 21417392 }
+  },
+  "relation_versions": {
+    "19653947": 16,
+    "21240141": 9,
+    "21240142": 9,
+    "21409151": 6,
+    "21409406": 6,
+    "21409407": 7,
+    "21417392": 2,
+    "21417393": 3,
+    "21418635": 3,
+    "21418636": 4
+  },
+  "service_day_type": {
+    "11": "working_day",
+    "10": "saturday",
+    "1": "sunday_holiday"
+  },
+  "day_codes": {
+    "working_day": "wd",
+    "saturday": "sa",
+    "sunday_holiday": "sh"
+  },
+  "stop_aliases": {},
+  "gaps": [
+    {
+      "id": "calendar:holidays-on-working-days",
+      "subject": "calendar:holidays-on-working-days",
+      "description": "The NeTEx runs working-day service on 5 October, 1 December, 8 December and 25 December.",
+      "handling": "PDFs prevail: Sundays and holidays timetable.",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "stop:alto-de-sao-joao",
+      "subject": "stop:alto-de-sao-joao",
+      "description": "The NeTEx gives Alto de São João times on all 214 suburban trips. The suburban PDF prints it greyed out with no times, gives no reason, and the S1 and S2 OSM relations do not include it.",
+      "handling": "PDF prevails: recorded as a gap, part of no variant, with no times or coordinate made up (ASM-20).",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "calendar:saturday-start",
+      "subject": "calendar:saturday-start",
+      "description": "The NeTEx Saturday calendar starts on 2026-06-13, before the PDFs' 2026-09-10.",
+      "handling": "PDFs prevail: valid from 2026-09-10.",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "calendar:end-date",
+      "subject": "calendar:end-date",
+      "description": "The NeTEx calendar ends on 2026-12-31, and the PDFs publish no end date.",
+      "handling": "PDFs prevail: no end date.",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "times:seconds",
+      "subject": "times:seconds",
+      "description": "The NeTEx times have seconds, and all 6414 suburban times are within 30 seconds of the PDF.",
+      "handling": "Agreement: the NeTEx time is kept.",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "stop:solum",
+      "subject": "stop:solum",
+      "description": "The NeTEx includes Solum on U1 Vale das Flores to Coimbra B, and OSM relation 19653947 does not.",
+      "handling": "NeTEx order prevails, with the position from the same-direction S1, S2 and U2 relations.",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "stop:per-direction-listings",
+      "subject": "stop:per-direction-listings",
+      "description": "The NeTEx lists Câmara, Mercado and República once per direction.",
+      "handling": "One stop each (NET-003).",
+      "source_id": "netex-metro-mondego"
+    },
+    {
+      "id": "calendar:municipal-holidays",
+      "subject": "calendar:municipal-holidays",
+      "description": "The PDFs do not say which holidays count, and the operator may run a different service on a municipal holiday.",
+      "handling": "Only national holidays use the Sundays and holidays timetable. A municipal holiday keeps the normal day type of that date (ASM-22).",
+      "source_id": "holidays-national"
+    },
+    {
+      "id": "calendar:good-friday-local-substitution",
+      "subject": "calendar:good-friday-local-substitution",
+      "description": "Article 234 lets Good Friday be observed on another day of the Easter period in a locality.",
+      "handling": "The system always uses Good Friday (R11).",
+      "source_id": "holidays-national"
+    },
+    {
+      "id": "pdf:headline-intervals:working_day",
+      "subject": "pdf:headline-intervals:working_day",
+      "description": "The suburban PDF announces 10 or 15 minutes at peak and 30 minutes off peak on working days, and does not define the peak periods. At Portagem its tables have intervals from 6 to 35 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
+    },
+    {
+      "id": "pdf:headline-intervals:saturday",
+      "subject": "pdf:headline-intervals:saturday",
+      "description": "The suburban PDF announces 10 or 15 minutes at peak and 30 minutes off peak on Saturdays, and does not define the peak periods. At Portagem its tables have intervals from 29 to 78 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
+    },
+    {
+      "id": "pdf:headline-intervals:sunday_holiday",
+      "subject": "pdf:headline-intervals:sunday_holiday",
+      "description": "The suburban PDF announces intervals from 10 minutes on Sundays and holidays, and does not define the peak periods. At Portagem its tables have intervals from 29 to 60 minutes.",
+      "handling": "The tables prevail (NET-006).",
+      "source_id": "pdf-suburban"
+    }
+  ],
+  "sources": [
+    {
+      "id": "osm-network",
+      "title": "OpenStreetMap route relations of the Metrobus lines",
+      "source": "OpenStreetMap API",
+      "url": "https://www.openstreetmap.org",
+      "retrieved_on": "2026-11-09",
+      "licence": "ODbL 1.0",
+      "attribution": "OpenStreetMap and contributors",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "OSM is the source of the line mapping, by ref tags and termini of the route relations (NET-001), of the stop coordinates and of the route shapes. The representative coordinate of a stop is the arithmetic mean of its distinct OSM stop positions (R5)."
+    },
+    {
+      "id": "netex-metro-mondego",
+      "title": "METRO MONDEGO NETEX",
+      "source": "dados.gov.pt",
+      "url": "https://dados.gov.pt/datasets/metro-mondego-netex",
+      "retrieved_on": "2026-11-09",
+      "licence": "CC BY 4.0",
+      "attribution": "Metro Mondego NeTEx dataset, created by Metro Mondego and published by AGIT, CC BY 4.0",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "Source of stop order, trips and times at stops, verified against the official PDFs (NET-005, NET-006)."
+    },
+    {
+      "id": "pdf-suburban",
+      "title": "Linha Suburbana",
+      "source": "Metro Mondego official timetable PDF",
+      "url": "https://metromondego.pt/en/travel",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "Horario_Suburbano_S1S2_10set.pdf, valid from 2026-09-10 with no end date. The values in data/network/pdf-reference/suburban-trips.csv were extracted from its text layer; the PDF is not in the repository (ASM-21)."
+    },
+    {
+      "id": "pdf-urban",
+      "title": "Linha Urbana",
+      "source": "Metro Mondego official timetable PDF",
+      "url": "https://metromondego.pt/en/travel",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "Horario_Urbano_S1S22.pdf, valid from 2026-09-10 with no end date. Only the first and last trips could be verified against this PDF (NET-011). Its interval ranges are not compared (NET-006)."
+    },
+    {
+      "id": "holidays-national",
+      "title": "Mandatory public holidays, article 234 of the Código do Trabalho",
+      "source": "Diário da República",
+      "url": "https://diariodarepublica.pt/dr/legislacao-consolidada/lei/2009-34546475-73982045",
+      "retrieved_on": "2026-11-09",
+      "licence": "not stated",
+      "prepared_by": "Simão Cavaleiro, with AI assistance",
+      "method": "National holidays only. The list was confirmed against Lei n.º 8/2016 as published in Diário da República, https://files.diariodarepublica.pt/1s/2016/04/06400/0111201112.pdf. Dates are computed for any year, with Easter by the Gregorian computus (R11)."
+    }
+  ]
+}
