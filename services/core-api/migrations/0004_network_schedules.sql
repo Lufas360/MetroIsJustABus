@@ -2,6 +2,12 @@
 -- See specs/001-network-and-schedules/data-model.md. Rows are changed only by a snapshot load.
 
 -- One sequence and one shape per line are outgrown by route variants (R16). Both are empty.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM line_stops) OR EXISTS (SELECT 1 FROM line_shapes) THEN
+    RAISE EXCEPTION 'Migration 0004 stopped to protect data: line_stops or line_shapes has rows. These tables are no longer used. Back up or remove those rows, then restart core-api.';
+  END IF;
+END $$;
+
 DROP TABLE line_stops, line_shapes;
 
 ALTER TABLE stops ADD COLUMN in_service BOOLEAN NOT NULL DEFAULT true;
