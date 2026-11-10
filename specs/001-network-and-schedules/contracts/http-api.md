@@ -64,6 +64,9 @@ Gap           { id, subject, description, handling, source_id }
 - `expected_local` is RFC 3339 with the Europe/Lisbon offset and the real calendar date.
   `expected_at` is the same instant in UTC (NET-014).
 - Times keep seconds, because the NeTEx publishes them. Rounding for display belongs to the consumer.
+- In `StopSummary`, `lines` is sorted by line id, ascending, without duplicates.
+- `GET /lines` is ordered by `code`. `GET /stops`, `variants`, `sources` and `gaps` are ordered by `id`.
+  `attributions` is ordered alphabetically.
 - With `line`, trips are ordered by first departure, and `stop_times` has every stop in travel order.
 - With `stop`, trips are ordered by elapsed time at that stop (NET-018), and `stop_times` has one item.
   Trips after midnight come last. `timetable.valid_from` is the earliest among the stop's lines, and

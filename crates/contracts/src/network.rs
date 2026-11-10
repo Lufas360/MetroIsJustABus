@@ -81,6 +81,7 @@ pub struct VariantStop {
 }
 
 /// `GET /api/v1/stops` item and `GET /api/v1/stops/{id}`; the representative coordinate.
+/// `lines` is sorted by line id, ascending, without duplicates.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StopSummary {
     pub id: String,
