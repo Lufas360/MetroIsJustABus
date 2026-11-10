@@ -8,6 +8,8 @@ import zipfile
 
 NS = "http://www.netex.org.uk/netex"
 CONFIG = Path(__file__).with_name("config.json")
+# A zip records when each entry was written, so the same content needs a fixed time to get the same SHA-1.
+ZIP_ENTRY_TIME = (2026, 1, 1, 0, 0, 0)
 
 
 def key_list(pairs):
@@ -187,8 +189,8 @@ def write_inputs(folder, netex=None, relations=None, config=None):
         (osm_dir / f"{relation_id}.json").write_text(json.dumps(body), encoding="utf8")
     zip_path = folder / "netex.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
-        archive.writestr("metadata.jsonld", "{}")
-        archive.writestr("netex.xml", netex_xml(netex))
+        archive.writestr(zipfile.ZipInfo("metadata.jsonld", ZIP_ENTRY_TIME), "{}")
+        archive.writestr(zipfile.ZipInfo("netex.xml", ZIP_ENTRY_TIME), netex_xml(netex))
     if config.get("netex_sha1") == "auto":
         config["netex_sha1"] = hashlib.sha1(zip_path.read_bytes()).hexdigest()
     config_path = folder / "config.json"
