@@ -230,6 +230,9 @@ async fn malformed_or_invalid_telemetry_never_publishes() {
     for (field, value) in [
         ("sequence", json!(0)),
         ("sequence", json!(u64::MAX)),
+        ("trip_id", json!("missing-service-date")),
+        ("trip_id", json!("trip@2026-02-30")),
+        ("trip_id", json!("bad/trip@2026-01-01")),
         ("lat", json!(91)),
         ("lon", json!(-181)),
         ("recorded_at", json!("9999-01-01T00:00:00Z")),
@@ -239,6 +242,10 @@ async fn malformed_or_invalid_telemetry_never_publishes() {
         let (status, response) = h.bus(body).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(response["error"], "invalid_telemetry");
+    }
+    for kind in ["stop", "passenger_count"] {
+        let report = json!({"kind":kind,"vehicle_id":"bus-01","sequence":9,"recorded_at":"2026-01-01T00:00:00Z","trip_id":"trip@2026-01-01","stop_id":"bad/stop","event":"arrival","boarded":1,"alighted":0});
+        assert_eq!(h.bus(report).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     }
     assert_eq!(
         h.send(&[("x-device-key", "bus-key")], "{private malformed".into())

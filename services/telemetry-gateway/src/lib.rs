@@ -96,6 +96,33 @@ fn validate(message: &TelemetryMessage, now: DateTime<Utc>) -> Result<(), &'stat
     {
         return Err("coordinates out of range");
     }
+    let (trip, stop) = match message {
+        TelemetryMessage::Position(v) => (v.trip_id.as_deref(), None),
+        TelemetryMessage::Stop(v) => (Some(v.trip_id.as_str()), Some(v.stop_id.as_str())),
+        TelemetryMessage::PassengerCount(v) => (Some(v.trip_id.as_str()), Some(v.stop_id.as_str())),
+        TelemetryMessage::Status(_) => (None, None),
+    };
+    let network_id = |id: &str| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    };
+    if let Some(trip) = trip {
+        let valid = trip.rsplit_once('@').is_some_and(|(planned, date)| {
+            network_id(planned)
+                && date.len() == 10
+                && date
+                    .parse::<chrono::NaiveDate>()
+                    .is_ok_and(|d| d.to_string() == date)
+        });
+        if !valid {
+            return Err("invalid dated trip identifier");
+        }
+    }
+    if stop.is_some_and(|id| !network_id(id)) {
+        return Err("invalid stop identifier");
+    }
     Ok(())
 }
 
