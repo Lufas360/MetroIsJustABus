@@ -60,4 +60,7 @@ when dependent; preserve separate reviewable slices.
 - [ ] T020 Record independent code review, real check/run URLs and measured recovery;
   tick Built only after implementation merge and green CI. Dev requires real deployment.
 
-T004-T020 implementation awaits gates T001-T003. No test pass is claimed by this list.
+Luís authorized beginning gateway auth against the existing 002 contract on 2026-11-11.
+T004-T006 are being implemented on `003-gateway-auth`; this does not tick the complete
+feature gates. New simulator/retention contract work still awaits affected-owner review.
+Actual test outcomes belong in the evidence log, not this prospective task list.
