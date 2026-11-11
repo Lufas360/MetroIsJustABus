@@ -130,6 +130,7 @@ class ServicesTest(unittest.TestCase):
                     "DATABASE_URL": "postgres://metro:metro@127.0.0.1:1/core",
                     "NATS_URL": "nats://127.0.0.1:1",
                     "GATEWAY_URL": "http://127.0.0.1:1",
+                    "CORE_API_URL": "http://127.0.0.1:1",
                 },
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -162,6 +163,22 @@ class ServicesTest(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(url + "/missing", timeout=3)
                 self.assertEqual(error.exception.code, 404)
+
+    def test_gateway_fails_closed_without_core_and_a_warm_device_cache(self):
+        """FR-17: a configured development key does not bypass core verification."""
+        body = json.dumps({
+            "kind": "position", "vehicle_id": "bus-01", "trip_id": None,
+            "lat": 40.2, "lon": -8.4, "sequence": 1,
+            "recorded_at": "2026-01-01T00:00:00Z",
+        }).encode()
+        for headers in ({}, {"X-Device-Key": "dev-key-01"}):
+            status, response_headers, response = call(
+                "POST", self.urls["telemetry-gateway"] + "/api/v1/telemetry",
+                {"Content-Type": "application/json", **headers}, body,
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(response["error"], "unauthenticated")
+            self.assertEqual(response_headers["WWW-Authenticate"], "Bearer")
 
     def test_core_starts_without_dependencies_and_reports_not_ready(self):
         with self.assertRaises(urllib.error.HTTPError) as error:

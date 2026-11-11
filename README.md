@@ -273,6 +273,14 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
 
 ## CI and delivery
 
+The telemetry gateway verifies bus keys through `CORE_API_URL` using
+`AUTH_SERVICE_TOKEN` and the shared 002 auth layer. Gateway `DEVICE_KEYS` no longer
+grants access; that setting belongs to simulator credentials. A revoked or disabled
+key is refused on the next reachable verification. Only a previously verified key
+may be used for up to 120 seconds during a core outage. Run
+`python3 scripts/telemetry_auth_e2e.py` against the seeded Compose stack to check
+gateway roles, vehicle identity, retries, key rotation, revocation and device disable.
+
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring
 `lufas360.github.io` project into actual checks:
 
