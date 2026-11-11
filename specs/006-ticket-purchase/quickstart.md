@@ -22,7 +22,7 @@ output; anything not run is recorded as unverified. Contracts:
 | 1 | Buy with the approved card | `201`, state `issued`, amount 150 EUR; `GET /tickets` lists one ticket | FR-03, 18, 19 |
 | 2 | Same request and key again | `200`, same order and ticket id; provider shows one charge; one ticket | FR-19 |
 | 3 | Declined card, then same key again | `402` `card_declined` both times; no ticket; new key with the approved card then succeeds | FR-19, Q1 |
-| 4 | Same key, different card last 4 (a different ticket type only in the database tests, which insert a second type; v1 seeds just `single-ride`) | `409 idempotency_conflict`; order unchanged | FR-19 |
+| 4 | Same key, different card, including one that shares the last 4 digits (a different ticket type only in the database tests, which insert a second type; v1 seeds just `single-ride`) | `409 idempotency_conflict`; order unchanged | FR-19 |
 | 5 | Another passenger sends the first passenger's key; reads `GET /orders/{id}` | `409`; `404`; first passenger's data unchanged | FR-43, AUTH-009 |
 | 6 | 20 identical requests in parallel (approved card) | exactly one order, one charge, one ticket; losers get `200`/`202` | FR-19 |
 | 7 | Timeout card | `202` after about 4 s, state `pending`; replay is `202` again; after the stuck age the reconciler sets `failed(payment_not_recorded)`; zero charges | FR-19, 21 |

@@ -83,7 +83,12 @@ pub async fn create_order(
     if !valid_card_number(&body.card_number) {
         return invalid_request("card_number must be 12 to 19 digits");
     }
-    let fingerprint = saga::fingerprint(account_id, &body.ticket_type_id, &body.card_number);
+    let fingerprint = saga::fingerprint(
+        state.purchase.fingerprint_secret.as_bytes(),
+        account_id,
+        &body.ticket_type_id,
+        &body.card_number,
+    );
     let created = saga::create_or_load(
         &state.db,
         account_id,

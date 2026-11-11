@@ -47,7 +47,7 @@ async fn seed(
     )
     .bind(id)
     .bind(owner)
-    .bind(saga::fingerprint(owner, "single-ride", CARD))
+    .bind(common::fingerprint(owner, "single-ride", CARD))
     .bind(state)
     .bind(charge)
     .bind(age_secs)

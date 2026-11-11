@@ -25,7 +25,7 @@ rows arrive with feature 011.)
 | `ticket_type_id` | text NOT NULL | FK `ticket_types(id)` |
 | `amount_cents` | integer NOT NULL | copied from the type at creation, `> 0` |
 | `currency` | text NOT NULL | `EUR` |
-| `request_fingerprint` | bytea NOT NULL | SHA-256 of `account_id \| ticket_type_id \| card_last4` (R2) |
+| `request_fingerprint` | bytea NOT NULL | HMAC-SHA-256 of `account_id`, `ticket_type_id` and the whole card number, keyed with `PURCHASE_FINGERPRINT_SECRET` (R2) |
 | `state` | text NOT NULL | `CHECK (state IN ('pending','paid','issued','failed'))` |
 | `failure_reason` | text NULL | `card_declined` or `payment_not_recorded`; set only when `failed` |
 | `charge_id` | uuid NULL | provider charge id once known |

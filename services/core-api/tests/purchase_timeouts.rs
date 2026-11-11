@@ -11,7 +11,6 @@ use common::{Api, buy, count, fake_payment::FakePayment, passenger, purchase_sta
 use contracts::payment::{
     CARD_APPROVED, CARD_DECLINED, CARD_RESPONSE_LOST, CARD_SLOW, CARD_TIMEOUT,
 };
-use core_api::purchase::saga;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -149,7 +148,7 @@ async fn a_lease_left_by_a_dead_holder_expires_and_another_request_proceeds(pool
     )
     .bind(key)
     .bind(account)
-    .bind(saga::fingerprint(account, "single-ride", CARD_APPROVED))
+    .bind(common::fingerprint(account, "single-ride", CARD_APPROVED))
     .execute(&pool)
     .await
     .unwrap();

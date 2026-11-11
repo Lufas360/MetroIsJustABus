@@ -14,7 +14,8 @@ use contracts::{
     core_events::TicketIssued,
     payment::ChargeRequest,
 };
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -117,18 +118,24 @@ impl OrderRow {
     }
 }
 
-/// SHA-256 over `account_id | ticket_type_id | card_last4` (research R2). The full card
-/// number is never part of it, so it cannot be recovered from the stored digest.
-pub fn fingerprint(account_id: Uuid, ticket_type_id: &str, card_number: &str) -> Vec<u8> {
-    let digits: Vec<char> = card_number.chars().collect();
-    let last4: String = digits[digits.len().saturating_sub(4)..].iter().collect();
-    let mut input = Vec::new();
-    input.extend_from_slice(account_id.as_bytes());
-    input.push(b'|');
-    input.extend_from_slice(ticket_type_id.as_bytes());
-    input.push(b'|');
-    input.extend_from_slice(last4.as_bytes());
-    Sha256::digest(&input).to_vec()
+/// HMAC-SHA-256 over the account, the ticket type and the whole card number (research R2),
+/// keyed with `PURCHASE_FINGERPRINT_SECRET`. The key stops anyone holding only the database
+/// from guessing a card number by hashing candidates, and the card number never leaves this
+/// digest. Variable-length fields are length-prefixed so two requests cannot collide by
+/// shifting bytes between fields.
+pub fn fingerprint(
+    secret: &[u8],
+    account_id: Uuid,
+    ticket_type_id: &str,
+    card_number: &str,
+) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("HMAC accepts any key length");
+    mac.update(account_id.as_bytes());
+    for field in [ticket_type_id, card_number] {
+        mac.update(&(field.len() as u64).to_be_bytes());
+        mac.update(field.as_bytes());
+    }
+    mac.finalize().into_bytes().to_vec()
 }
 
 /// Result of [`create_or_load`].

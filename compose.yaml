@@ -67,6 +67,8 @@ services:
       ORDER_LEASE_SECS: ${ORDER_LEASE_SECS:-15}
       PENDING_STUCK_SECS: ${PENDING_STUCK_SECS:-120}
       RECONCILE_INTERVAL_SECS: ${RECONCILE_INTERVAL_SECS:-15}
+      # Development default; core-api refuses it when APP_ENV=production (research R2).
+      PURCHASE_FINGERPRINT_SECRET: ${PURCHASE_FINGERPRINT_SECRET:-dev-only-purchase-fingerprint-secret-32b}
     depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"

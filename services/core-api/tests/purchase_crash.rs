@@ -8,7 +8,7 @@ mod common;
 use axum::http::StatusCode;
 use common::{Api, bearer, buy, count, fake_payment::FakePayment, insert_account, purchase_state};
 use contracts::{auth::Role, payment::CARD_APPROVED};
-use core_api::purchase::{reconcile::reconcile_once, saga};
+use core_api::purchase::reconcile::reconcile_once;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -27,7 +27,7 @@ async fn insert_order(
     )
     .bind(id)
     .bind(owner)
-    .bind(saga::fingerprint(owner, "single-ride", CARD_APPROVED))
+    .bind(common::fingerprint(owner, "single-ride", CARD_APPROVED))
     .bind(state)
     .bind(charge)
     .bind(age_secs)

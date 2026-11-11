@@ -7,7 +7,6 @@ mod common;
 use axum::http::StatusCode;
 use common::{Api, buy, count, fake_payment::FakePayment, passenger, purchase_state};
 use contracts::payment::{CARD_APPROVED, CARD_DECLINED};
-use core_api::purchase::saga;
 use futures::future::join_all;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -99,6 +98,25 @@ async fn the_same_key_with_different_content_is_a_conflict_and_changes_nothing(p
 }
 
 #[sqlx::test]
+async fn a_different_card_with_the_same_last_four_digits_is_a_conflict_after_issue(pool: PgPool) {
+    let (api, fake) = setup(&pool).await;
+    let (_, token) = passenger(&pool, "a@example.com").await;
+    let key = Uuid::new_v4();
+    let first = buy(&api, &token, key, "single-ride", CARD_APPROVED).await;
+    assert_eq!(first.status, StatusCode::CREATED);
+    // CARD_APPROVED is 4242424242424242; this card shares its last four digits.
+    let same_last_four = "5111111111114242";
+
+    let replay = buy(&api, &token, key, "single-ride", same_last_four).await;
+
+    assert_eq!(replay.status, StatusCode::CONFLICT, "{}", replay.json);
+    assert_eq!(replay.json["error"], "idempotency_conflict");
+    assert_eq!(count(&pool, "SELECT count(*) FROM orders").await, 1);
+    assert_eq!(count(&pool, "SELECT count(*) FROM tickets").await, 1);
+    assert_eq!(fake.posts(), 1);
+}
+
+#[sqlx::test]
 async fn another_passengers_key_is_a_conflict_that_reveals_and_changes_nothing(pool: PgPool) {
     let (api, fake) = setup(&pool).await;
     let (_, token_a) = passenger(&pool, "a@example.com").await;
@@ -181,7 +199,7 @@ async fn a_request_that_does_not_get_the_lease_reports_the_current_state(pool: P
     )
     .bind(key)
     .bind(account)
-    .bind(saga::fingerprint(account, "single-ride", CARD_APPROVED))
+    .bind(common::fingerprint(account, "single-ride", CARD_APPROVED))
     .execute(&pool)
     .await
     .unwrap();

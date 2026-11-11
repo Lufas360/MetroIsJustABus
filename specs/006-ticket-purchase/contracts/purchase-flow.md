@@ -81,6 +81,7 @@ consumers keep working; adding `order_id` later must be an optional field.
 | `ORDER_LEASE_SECS` | `15` | single-flight lease; must exceed the provider timeout |
 | `PENDING_STUCK_SECS` | `120` | age after which "no charge recorded" fails an order |
 | `RECONCILE_INTERVAL_SECS` | `15` | reconciler period |
+| `PURCHASE_FINGERPRINT_SECRET` | development default (Compose) | HMAC key of the request fingerprint (R2); at least 32 bytes; the development default is refused when `APP_ENV=production` |
 
 `core-api` refuses to start if `ORDER_LEASE_SECS * 1000 <= PAYMENT_TIMEOUT_MS`. It starts and
 serves other routes when the provider is down; purchases then answer `202`.

@@ -18,7 +18,9 @@ use axum::{
 use contracts::auth::{DeviceType, Role, SecurityEvent};
 use core_api::{
     AppState, access,
-    bootstrap::{AuthConfig, DEV_SERVICE_TOKEN, DEV_SESSION_SECRET, PurchaseConfig},
+    bootstrap::{
+        AuthConfig, DEV_FINGERPRINT_SECRET, DEV_SERVICE_TOKEN, DEV_SESSION_SECRET, PurchaseConfig,
+    },
     devices::key_hash,
     passwords::Passwords,
     security_events::SecurityEventSink,
@@ -32,6 +34,16 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const SERVICE_TOKEN: &str = DEV_SERVICE_TOKEN;
+
+/// The request fingerprint under the development secret, as `purchase_state` configures it.
+pub fn fingerprint(account: Uuid, ticket_type_id: &str, card_number: &str) -> Vec<u8> {
+    core_api::purchase::saga::fingerprint(
+        DEV_FINGERPRINT_SECRET.as_bytes(),
+        account,
+        ticket_type_id,
+        card_number,
+    )
+}
 
 /// Records every event so tests can assert what was emitted.
 #[derive(Clone, Default)]
@@ -198,6 +210,7 @@ pub fn purchase_state(
         order_lease: Duration::from_secs(3),
         pending_stuck: Duration::from_secs(120),
         reconcile_interval: Duration::from_secs(1),
+        fingerprint_secret: DEV_FINGERPRINT_SECRET.into(),
     };
     tweak(&mut config);
     state(pool).with_purchase_config(config)

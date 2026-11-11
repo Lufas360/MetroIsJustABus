@@ -119,6 +119,7 @@ ticket. Contracts: `specs/006-ticket-purchase/contracts/`. Settings of `core-api
 | `ORDER_LEASE_SECS` | `15` | single-flight lease on an order; must exceed the timeout or `core-api` refuses to start |
 | `PENDING_STUCK_SECS` | `120` | age after which "no charge recorded" fails a pending order |
 | `RECONCILE_INTERVAL_SECS` | `15` | reconciler period |
+| `PURCHASE_FINGERPRINT_SECRET` | committed development default | HMAC key of the order request fingerprint; at least 32 bytes, and the default is refused when `APP_ENV=production` |
 
 `payment-mock` keeps its charges in memory: after it restarts, an approval it had recorded can
 no longer be found, and the order then fails as `payment_not_recorded`. Reconciliation across a

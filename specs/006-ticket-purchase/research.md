@@ -21,17 +21,22 @@ spec, `docs/requirements.md`, the 006b and 002 contracts, and the code at `692ce
 
 ## R2. Conflict detection without storing the card
 
-- **Decision**: the order stores a `request_fingerprint` = SHA-256 over
-  `account_id | ticket_type_id | card_last4`. A replay with a different fingerprint is
-  `409 idempotency_conflict`. The full card number is used only in the provider call and is
-  never stored or logged.
-- **Rationale**: the provider already compares the whole body, so a full-PAN change under the
-  same key is also caught by its `409` when core calls it. Hashing the whole number would
-  make a brute-forceable digest of a card number; last four digits are not secret and are
-  shown on receipts.
-- **Alternatives**: store nothing and rely on the provider. Rejected: terminal orders are
-  replayed without calling the provider. Keyed HMAC of the full number. Rejected for now: needs
-  a new secret to manage; revisit if real cards were ever in scope (they are not).
+- **Decision** (corrected 2026-11-11 after the PR #45 review): the order stores a
+  `request_fingerprint` = HMAC-SHA-256, keyed with `PURCHASE_FINGERPRINT_SECRET`, over
+  `account_id`, `ticket_type_id` and the whole card number (the two variable fields are
+  length-prefixed). A replay with a different fingerprint is `409 idempotency_conflict`. The
+  full card number is used in the provider call and in this digest only; it is never stored
+  or logged.
+- **Rationale**: terminal orders are replayed without calling the provider, so core must
+  detect a changed request itself. Comparing only the last four digits treated two different
+  cards that share them as the same request and answered `200` with the original order. A
+  plain hash of the whole number would be brute-forceable by anyone holding the database; the
+  secret key removes that.
+- **Alternatives**: the first version used SHA-256 over `card_last4`. Rejected: it missed a
+  changed card with the same last four digits (a regression test covers it now). Store nothing
+  and rely on the provider. Rejected: terminal orders are replayed without calling it.
+- **Consequence**: changing `PURCHASE_FINGERPRINT_SECRET` makes replays of existing orders
+  answer `409`; rotate it only with no purchase in flight (development data is disposable).
 
 ## R3. Order state machine and failure reasons
 
