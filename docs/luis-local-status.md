@@ -52,3 +52,15 @@ unrelated dependency downgrades.
   production rollback exercise remain pending; no remote infrastructure was supplied.
 - 015 performance/failure targets need their own measured runs. No load target or
   availability percentage is inferred from these checks.
+
+## Published review stack
+
+GitButler published the dependent draft implementation PRs on 2026-11-11:
+[durable state #55](https://github.com/Lufas360/MetroIsJustABus/pull/55),
+[simulator #56](https://github.com/Lufas360/MetroIsJustABus/pull/56),
+[retention #57](https://github.com/Lufas360/MetroIsJustABus/pull/57),
+[local delivery #58](https://github.com/Lufas360/MetroIsJustABus/pull/58),
+[admin devices #59](https://github.com/Lufas360/MetroIsJustABus/pull/59), and
+[evidence #60](https://github.com/Lufas360/MetroIsJustABus/pull/60).
+They build on existing specification/plan PRs #51/#52 and gateway PR #54.
+Publication does not establish CI success or reviewer approval.
