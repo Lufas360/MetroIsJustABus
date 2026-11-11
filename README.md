@@ -41,6 +41,8 @@ python3 -m unittest discover -s tests -v
 
 # Whole system
 cp .env.example .env   # change ports here if 5432 etc. are taken
+docker compose up -d --wait postgres
+bash scripts/provision-databases.sh  # safe on existing pgdata; never resets data
 docker compose up --build -d --wait
 python3 scripts/smoke.py
 ```
@@ -109,6 +111,21 @@ It exits 0 only when every check ran and passed, 1 when a check failed, and 2 wh
 but some were not verified, so a run that skipped checks is never reported as a pass. A `501`
 from `/api/v1/live` is a failure. Until #55 lands, "simulator positions live again within 60 s"
 stays not verified, so the expected exit code is 2.
+
+## Simulator
+
+The simulator reads current and previous Lisbon service dates from the network API,
+uses the active official/derived timetable and follows real directed shapes. It is
+idle outside service hours; it never falls back to a placeholder route. Its own
+`simulator` PostgreSQL database retains sequences, assigned trip snapshots, pending
+operational messages and idempotent controls across restarts. Stop and door-count
+fixtures are deterministic demo data; they do not depend on ticket validation.
+
+Fleet inspection and fault controls require `X-Service-Token` using the shared
+`AUTH_SERVICE_TOKEN`. `POST /api/v1/vehicles/{id}/faults` also requires a UUID
+`Idempotency-Key`; supported kinds are delay, breakdown, offline (duration 1..3600
+seconds), duplicate and reset. Never expose the simulator port publicly. Consult
+`specs/003-telemetry-ingest/contracts/http-api.md` for retries and control semantics.
 
 ## Development credentials
 

@@ -112,6 +112,7 @@ jobs:
           python3 scripts/auth_e2e.py
           # Gateway adopts core-owned device keys, including immediate revocation (003).
           python3 scripts/telemetry_auth_e2e.py
+          python3 scripts/simulator_e2e.py --outages
           # Network and schedules through the published contract (feature 001).
           python3 scripts/network_e2e.py
           # Core must keep serving while supporting components are down (NFR-10, NET-024).
