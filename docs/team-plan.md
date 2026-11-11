@@ -27,13 +27,13 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 ### Housekeeping and unblockers
 
 - [x] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
-- [ ] H2 Constitution 1.2.0 approved by team (Miguel, Simão)
+- [x] H2 Constitution 1.2.0 approved by team (Miguel, Simão)
 - [x] H3 GitButler workspace and reviewer rotation agreed (all)
 - [x] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
-- [ ] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
-- [ ] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
-- [ ] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006
-- [ ] U5 Seeded test users + static bus/validator device key (Miguel) -> unblocks Luís and André's integration work
+- [x] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
+- [x] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
+- [x] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006
+- [x] U5 Seeded test users + static bus/validator device key (Miguel) -> unblocks Luís and André's integration work
 - [ ] U6 Development runner registered and `ENABLE_DEV_DEPLOY=true` (Luís) -> enables every *Dev* box
 
 ### Features
@@ -44,12 +44,12 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **001 network-and-schedules** [Simão] | Start after: none
   - [ ] Spec  - [ ] Plan  - [x] Built  - [ ] Dev
 - **002 auth-roles-devices** [Miguel] | Start after: none
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **014 deployment-pipeline** [Luís] | Start after: none (`ci.yml` exists)
   - [ ] Spec  - [ ] Plan  - [ ] Built (dev runner + first deploy)  - [ ] Dev (rollback exercised, run URL + SHA recorded)
 
 #### Telemetry and disruptions
-- **003 telemetry-ingest** [Luís] | Start after: 001 shapes (U1) for build; 002 Plan (U2) for device keys
+- **003 telemetry-ingest** [Luís] | Start after: 001 shapes (U1) for build; 002 Plan (U2) for device keys **[FR-43: spec must enforce the 002 access matrix on gateway routes]**
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
   - Spec must enforce the 002 access matrix (FR-43): telemetry ingest is `Dv(bus)`, verified through `POST /internal/v1/device-keys/verify` with the 120 s stale-if-error rule, and the device id must equal the telemetry `vehicle_id` (`specs/002-auth-roles-devices/contracts/`).
   - Spec must use the 001 dated trip id as the telemetry `trip_id`: `{planned_trip_id}@{service_date}`, where a trip after midnight uses the service date of its table (`specs/001-network-and-schedules/contracts/identifiers.md`).
