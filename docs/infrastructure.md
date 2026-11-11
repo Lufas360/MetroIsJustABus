@@ -64,3 +64,26 @@ evidence. Health probes currently establish process availability only.
   protection before relying on required reviewers.
 - Validate rollback and compatible database migrations with real persistent data;
   reverting a container does not revert its database migrations.
+
+## Current local workflow (Luís, 2026-11-11)
+
+Luís confirmed that there is no remote development VM or runner; all work is local.
+The optional hosted-to-runner job is not a deployed environment and U6/Dev stay open.
+
+After building and testing a complete source SHA with `IMAGE_TAG=<full-sha>`:
+
+```sh
+bash scripts/package-local.sh /tmp/metro-tested-bundle
+cd /tmp/metro-tested-bundle
+IMAGE_TAG=<full-sha> DEPLOY_PROJECT_NAME=metro-local DEPLOY_STATE_DIR=/tmp/metro-local-state bash scripts/deploy.sh
+```
+
+Use an unused Compose project/port set when exercising this locally. Packaging saves
+existing tested image tags without rebuilding them, records the source SHA and checksum,
+and refuses an existing output directory. Deployment archives each Compose file with its
+relative `deploy/` bind mounts, provisions missing service databases without resetting
+pgdata, verifies smoke checks, and rechecks smoke after rollback. Image rollback does not
+revert database migrations; new service migrations must remain compatible.
+
+Run URLs, an actual self-hosted runner, production infrastructure, TLS and a verified
+production rollout remain outside the local completion claim.
