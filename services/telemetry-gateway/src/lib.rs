@@ -1,4 +1,5 @@
 //! Authenticated bus ingestion (FR-09, FR-12, FR-17, FR-43).
+pub mod retention;
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
@@ -19,7 +20,7 @@ use contracts::{
 use platform::{
     BoxError,
     auth::{AuthState, Caller, authorize},
-    error, messaging,
+    error,
 };
 use uuid::Uuid;
 
@@ -43,13 +44,12 @@ pub struct JetStreamPublisher(pub jetstream::Context);
 impl Publisher for JetStreamPublisher {
     fn publish(&self, event: Publication) -> PublishFuture<'_> {
         Box::pin(async move {
-            messaging::publish_raw(
-                &self.0,
-                event.subject,
-                &event.event_id,
-                event.payload.into(),
-            )
-            .await
+            let headers = retention::headers(&event.event_id, &event.subject);
+            self.0
+                .publish_with_headers(event.subject, headers, event.payload.into())
+                .await?
+                .await?;
+            Ok(())
         })
     }
 }

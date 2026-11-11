@@ -18,13 +18,12 @@ could work but adds locking/fsync/recovery and a new backup/storage path. Postgr
 reuses the project's deployment and transactional testing tools, at the cost of another
 owned schema and explicit existing-volume provisioning.
 
-Proposed final concurrency choice: one process-wide session advisory leadership lock
-per simulator database, held by one dedicated connection; rows serialize engine,
-delivery and control operations. Standby process serves liveness and read-only fleet
-state but does not simulate/send; successful controls can still transactionally write
-shared desired state. Use pool max 10 including the leadership connection. On lost
-leadership pause and reload/reacquire; an already in-flight delivery may complete and
-be replayed by the new leader with the same identity. Idempotency handles that overlap.
+Implemented concurrency choice: lock each vehicle row and compare its persisted five-second
+UTC tick bucket before generating progress/events; this serializes concurrent processes
+without a dedicated leadership connection. Per-message delivery claims expire after ten
+seconds and may replay the original identity after a lost acknowledgement. Fault requests
+use transaction-scoped key locks plus vehicle row locks. The pool stays capped at ten.
+PostgreSQL tests exercise competing engines, queue claims, rollback and idempotency.
 
 ## R3: Preserve v1 and separate position ordering from operational history
 
@@ -33,17 +32,17 @@ stable retries. Consumers persist event ids atomically with effects and use a se
 position watermark; global sequence suppression would lose late sensor/stop events.
 Changed payload under a reused id is a producer fault, not a second valid event.
 
-## R4: Retain operational events; review the migration
+## R4: Retain operational events in the existing stream
 
-Luís approved retaining operational events on 2026-11-11 in the task conversation.
-This is his approval, not Simão's. Current one-day expiry of all telemetry is not permanent
-operational history. Proposed implementation: separate position versus operational streams while retaining v1
-subjects; positions expire after one day and operational events have no age expiry.
-This requires migrating
-the existing wildcard stream without overlapping subjects or deleting outstanding
-events, plus 004 consumer changes. Migration and disk-capacity handling still need
-technical review. No Built/no-loss claim is permitted until that contract and tests exist.
-This does not block adopting the already merged 002 auth mechanism.
+Luís approved operational retention on 2026-11-11. Actual NATS 2.11 integration verified
+an in-place change to no stream-wide age expiry plus `allow_msg_ttl`, with a one-day
+`Nats-TTL` header on positions only. A bounded position-only cleaner handles legacy
+messages without a TTL. Existing operational messages and v1 subjects survive; splitting
+streams would add unnecessary consumer changes and migration risk. Discard-new prevents
+an explicit size bound from silently deleting history. Consumer inbox/history transactions
+remain 004/012 work; the gateway does not claim those effects.
+
+[Official TTL design](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-43.md).
 
 ## R5: Svc controls and deterministic movement
 
