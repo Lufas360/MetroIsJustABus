@@ -20,7 +20,7 @@ This storage choice is a proposal for durable producer state, following ADR 0002
 service-owned databases; it is not a new stakeholder decision. Compare alternatives
 in [research.md](research.md). Do not add migrations to core for simulator state.
 
-## Existing code verified
+## Starting state verified before this stack
 
 - `crates/contracts/src/telemetry.rs`: all four message kinds, shared per-vehicle
   sequence and deterministic UUIDv5 event id already exist.
@@ -39,8 +39,8 @@ in [research.md](research.md). Do not add migrations to core for simulator state
 | --- | --- | --- |
 | Gateway auth | `services/telemetry-gateway/src/{main,lib,ingest}.rs`, Cargo.toml, Compose | Shared auth, no static-key fallback; real auth/outage HTTP tests |
 | Simulator persistence | `services/bus-simulator/src/store.rs`, service migrations, Cargo.toml, database bootstrap | Transactional sequence/progress/queue; crash and competing-instance tests |
-| Schedules and movement | simulator `network.rs`, `route.rs`, `engine.rs` | 001 API reader, real shapes, ordered stop projection, previous-day trips; injected-clock tests |
-| Controls and delivery | simulator `api.rs`, `delivery.rs`, shared control DTOs | Reviewed Svc controls and exact retry payloads; concurrency/timeout tests |
+| Schedules and movement | simulator `network.rs`, `geometry.rs`, `engine.rs` | 001 API reader, real shapes, ordered stop projection, previous-day trips; injected-clock tests |
+| Controls and delivery | simulator `runtime.rs`, `store.rs`, typed control requests | Reviewed Svc controls and exact retry payloads; concurrency/timeout tests |
 | Integration | `scripts/telemetry_e2e.py`, process tests, Compose, CI smoke | Authentication, broker outage, restart, real schedule, faults and isolation |
 
 Names above are planned modules, not claims that files already exist. Rust 1.93,
