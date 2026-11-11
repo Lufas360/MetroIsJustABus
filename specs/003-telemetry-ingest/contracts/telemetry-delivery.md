@@ -56,11 +56,14 @@ No capacity/full condition rejects a ticket or changes ticketing state.
 - Conflicting received payload under an already processed identity is an anomaly,
   never a second operational effect.
 
-## Retention gate
+## Retention decision and implementation gate
+
+Luís approved keeping operational events on 2026-11-11 in the task conversation.
+Operational events shall have no age expiry; raw positions retain about one day.
+This decision is recorded separately from approval of the migration mechanism.
 
 Current TELEMETRY stream expires all kinds after one day. This is suitable for raw
 positions (A-04), but cannot prove permanent operational history or arbitrary consumer
-outage recovery. Before Built acceptance, 003/004 owners must choose and test separate
-operational retention or an explicit producer-to-consumer recovery acknowledgement.
+outage recovery. Before Built acceptance, 003/004 owners must test the separate-stream retention migration without losing already queued events.
 Do not claim broker acknowledgement alone proves FR-45/NFR-13. A topology/retention
 change must appear in the reviewed contract, implementation tasks and tests first.

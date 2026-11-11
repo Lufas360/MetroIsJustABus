@@ -33,15 +33,17 @@ stable retries. Consumers persist event ids atomically with effects and use a se
 position watermark; global sequence suppression would lose late sensor/stop events.
 Changed payload under a reused id is a producer fault, not a second valid event.
 
-## R4: Explicitly close retention before claiming correctness
+## R4: Retain operational events; review the migration
 
-Current one-day expiry of all telemetry is not permanent operational history. Preferred
-proposal for Simão: separate position versus operational streams while retaining v1
-subjects; positions expire after one day, operational events retain until a reviewed
-consumer acknowledgement/archival policy makes removal safe. This requires migrating
+Luís approved retaining operational events on 2026-11-11 in the task conversation.
+This is his approval, not Simão's. Current one-day expiry of all telemetry is not permanent
+operational history. Proposed implementation: separate position versus operational streams while retaining v1
+subjects; positions expire after one day and operational events have no age expiry.
+This requires migrating
 the existing wildcard stream without overlapping subjects or deleting outstanding
-events, plus 004 consumer changes. The final migration and storage bound are still
-unapproved. No Built/no-loss claim is permitted until that contract and tests exist.
+events, plus 004 consumer changes. Migration and disk-capacity handling still need
+technical review. No Built/no-loss claim is permitted until that contract and tests exist.
+This does not block adopting the already merged 002 auth mechanism.
 
 ## R5: Svc controls and deterministic movement
 

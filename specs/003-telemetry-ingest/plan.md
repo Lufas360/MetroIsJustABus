@@ -4,8 +4,9 @@ Date: 2026-11-11. Branch: `003-telemetry-plan`, stacked above
 `003-telemetry-ingest`. Input: [spec.md](spec.md).
 
 **Draft for affected-owner review.** Luís authorized preparing the next step;
-this does not record Simão/Miguel approval or tick any tracker gate. Implementation
-starts after spec review and agreement on the contracts below.
+this does not record Simão/Miguel approval or tick any tracker gate. Luís subsequently
+authorized starting his gateway slice against the existing 002 auth contract. New
+simulator/storage/retention contracts remain subject to affected-owner review.
 
 ## Approach
 
@@ -23,7 +24,7 @@ in [research.md](research.md). Do not add migrations to core for simulator state
 
 - `crates/contracts/src/telemetry.rs`: all four message kinds, shared per-vehicle
   sequence and deterministic UUIDv5 event id already exist.
-- `crates/platform/src/auth/device_cache.rs`: live verification, hashed cache keys,
+- `crates/platform/src/auth/device_cache.rs`: live verification, in-memory cache keys,
   exact 120-second cache boundary, invalid/revoked eviction, two-second HTTP timeout;
   5xx/network errors use stale-if-error, other bad status/body fails closed.
 - `crates/platform/src/auth/layer.rs`: credential parsing and role/device access rules.
@@ -73,8 +74,11 @@ between adjacent scheduled stops, hold at a stop during injected delay, and emit
 arrival then departure at the same instant when 001 provides only one stop time.
 Equal timestamps are ordered by sequence. No artificial dwell time alters the schedule.
 
-Door fixtures: for zero-based stop index i, board `i % 4` and alight at most `i % 3`
-of the currently simulated onboard count; final stop alights everyone. These invented
+Door fixtures: for zero-based stop index i of n, board `(i % 4) * 8` and alight at most
+`(i % 3) * 2` in the first half of the trip, then board `(i % 4) * 2` and alight at most
+`(i % 3) * 12`; boarding never takes the count above the default capacity of 136, and the
+final stop alights everyone. Long trips therefore pass through low, medium and full (FR-29,
+D-16) without raising sensor anomalies (FR-47). These invented
 sensor fixtures are labelled as demo data, independent of ticketing. Alternate
 anomaly fixtures belong in integration tests with 012.
 
@@ -83,8 +87,9 @@ anomaly fixtures belong in integration tests with 012.
 Separate builds/stores preserve NFR-01; contracts preserve NFR-02; durable delivery,
 duplicates and recovery address NFR-03. Full FR-12/FR-45 acceptance requires 004/012
 consumer tests, not just a gateway broker test. Operational events consumed only after
-one-day stream expiry remain a risk: agree retention/recovery with Simão before claiming
-no event loss. Position pings may expire (A-04).
+one-day stream expiry remain a risk. Luís approved retaining operational events on
+2026-11-11 in the task conversation; the stream migration still needs technical review
+with Simão before claiming no event loss. Position pings may expire (A-04).
 
 Record real checks and independent review in the evidence log. Before declaring code
 complete run README formatting, Clippy, workspace unit/doc tests, builds, Python process
