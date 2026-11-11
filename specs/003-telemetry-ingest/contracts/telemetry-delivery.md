@@ -56,14 +56,26 @@ No capacity/full condition rejects a ticket or changes ticketing state.
 - Conflicting received payload under an already processed identity is an anomaly,
   never a second operational effect.
 
-## Retention decision and implementation gate
+## Retention decision and implementation
 
-Luís approved keeping operational events on 2026-11-11 in the task conversation.
-Operational events shall have no age expiry; raw positions retain about one day.
-This decision is recorded separately from approval of the migration mechanism.
+Luís approved keeping operational events on 2026-11-11. The gateway updates the existing
+TELEMETRY stream in place: no stream age expiry, per-message TTL enabled, and reject-new
+rather than discard-old if configured storage limits are reached. Existing subjects,
+sequences, messages and durable consumers remain in place. New position publishes carry
+`Nats-TTL: 24h`; stop/count/status publishes carry no TTL. This requires NATS 2.11+,
+already pinned by Compose. Initialization failure makes readiness negative.
 
-Current TELEMETRY stream expires all kinds after one day. This is suitable for raw
-positions (A-04), but cannot prove permanent operational history or arbitrary consumer
-outage recovery. Before Built acceptance, 003/004 owners must test the separate-stream retention migration without losing already queued events.
-Do not claim broker acknowledgement alone proves FR-45/NFR-13. A topology/retention
-change must appear in the reviewed contract, implementation tasks and tests first.
+A bounded cursor scans 200 existing stream sequences every three seconds and deletes
+only position subjects whose broker publish time is older than one day. This covers
+legacy positions without TTL; operational subjects are never removed by this cleaner.
+The cursor wraps and resumes after restart. Disk exhaustion rejects new publications,
+so the simulator retains pending operational events and eventually pauses at its bound.
+
+Actual NATS integration tests cover upgrading the old one-day configuration without
+losing existing operational messages, repeating initialization, legacy-position-only
+cleanup, per-message position expiry and continued operational retention. 004/012 still
+own transactional historical effects and durable consumer deduplication; retention alone
+is not completion of FR-45/NFR-13.
+
+Sources: [NATS message TTL contract](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-43.md),
+[official headers](https://github.com/nats-io/nats.docs/blob/master/nats-concepts/jetstream/headers.md).

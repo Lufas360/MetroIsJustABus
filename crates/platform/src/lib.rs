@@ -116,8 +116,8 @@ impl Readiness {
         self
     }
 
-    /// Adds a named check that is reported only once the database is reachable, so
-    /// `/readyz` without a database still shows exactly `database` and `nats`.
+    /// Adds a named check. Defer only when an owned database is unreachable;
+    /// services without a database still run their initialization checks.
     pub fn extra(mut self, name: &'static str, check: ExtraCheck) -> Self {
         self.extra.push((name, check));
         self
@@ -190,17 +190,19 @@ async fn ready(State(readiness): State<Readiness>) -> Response {
     (code, Json(body)).into_response()
 }
 
-/// Runs the extra check only when the database is known to be reachable; returns whether
-/// readiness still holds.
+/// Defer extra checks only when an owned database is known to be down.
 fn apply_extra(
     extra: Option<&(&'static str, ExtraCheck)>,
     database_up: Option<bool>,
     checks: &mut serde_json::Map<String, serde_json::Value>,
     reasons: &mut serde_json::Map<String, serde_json::Value>,
 ) -> bool {
-    let (Some((name, check)), Some(true)) = (extra, database_up) else {
+    let Some((name, check)) = extra else {
         return true;
     };
+    if database_up == Some(false) {
+        return true;
+    }
     match check() {
         Ok(()) => {
             checks.insert((*name).into(), status_word(true).into());
@@ -289,7 +291,8 @@ mod tests {
 
     #[test]
     fn the_extra_check_is_reported_only_once_the_database_is_reachable() {
-        for database_up in [None, Some(false)] {
+        {
+            let database_up = Some(false);
             let (ok, checks, reasons) = run_extra(Err("not ready".into()), database_up);
             assert!(
                 ok,
@@ -298,6 +301,14 @@ mod tests {
             assert_eq!(checks, json!({}));
             assert_eq!(reasons, json!({}));
         }
+    }
+
+    #[test]
+    fn services_without_a_database_still_check_their_own_initialization() {
+        let (ok, checks, reasons) = run_extra(Err("retention pending".into()), None);
+        assert!(!ok);
+        assert_eq!(checks, json!({"bootstrap":"unavailable"}));
+        assert_eq!(reasons, json!({"bootstrap":"retention pending"}));
     }
 
     #[test]

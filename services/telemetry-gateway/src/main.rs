@@ -1,15 +1,14 @@
 //! Telemetry gateway process (FR-09, FR-12, FR-17).
 
-use std::{sync::Arc, time::Duration};
+use std::sync::{Arc, atomic::Ordering};
 
 use async_nats::jetstream;
-use contracts::TELEMETRY_STREAM;
 use platform::{
     BoxError, Readiness,
     auth::{AuthState, DeviceKeyVerifier, SessionVerifier, SignatureResolver},
     env_or, messaging,
 };
-use telemetry_gateway::{JetStreamPublisher, router};
+use telemetry_gateway::{JetStreamPublisher, retention, router};
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
@@ -35,16 +34,22 @@ async fn main() -> Result<(), BoxError> {
     );
     let nats = messaging::connect(&env_or("NATS_URL", "nats://127.0.0.1:4222")).await?;
     let js = jetstream::new(nats.clone());
-    let stream_js = js.clone();
-    tokio::spawn(async move {
-        messaging::ensure_stream_with_retry(
-            &stream_js,
-            TELEMETRY_STREAM,
-            &["telemetry.v1.>"],
-            Duration::from_secs(24 * 3600),
-        )
-        .await;
-    });
+    let retention_ready = retention::start(js.clone());
     let app = router(auth, Arc::new(JetStreamPublisher(js)));
-    platform::serve("telemetry-gateway", 8083, app, Readiness::new().nats(nats)).await
+    platform::serve(
+        "telemetry-gateway",
+        8083,
+        app,
+        Readiness::new().nats(nats).extra(
+            "telemetry_stream",
+            Arc::new(move || {
+                if retention_ready.load(Ordering::SeqCst) {
+                    Ok(())
+                } else {
+                    Err("retention initialization pending".into())
+                }
+            }),
+        ),
+    )
+    .await
 }
