@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from 'react-router-dom'
 import MapPage from './pages/MapPage'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
+import AdminPage from './admin/AdminPage'
 import Placeholder from './pages/Placeholder'
 
 export default function App() {
@@ -33,7 +34,7 @@ export default function App() {
           />
           <Route
             path="/admin"
-            element={<Placeholder title="Operação" requirements="FR-36..41" />}
+            element={<AdminPage />}
           />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
         </Routes>
