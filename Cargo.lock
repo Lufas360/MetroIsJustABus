@@ -2755,7 +2755,9 @@ dependencies = [
  "platform",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
