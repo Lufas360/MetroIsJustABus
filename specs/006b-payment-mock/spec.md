@@ -7,7 +7,7 @@
 
 ## Context
 
-The purchase flow needs a separate virtual payment provider so the core API can exercise approved, declined, delayed, and uncertain payment outcomes without moving real money. This feature defines the provider boundary and test behavior; the order and ticket lifecycle remain owned by feature 006.
+The purchase flow needs a separate virtual payment provider so the core API can exercise approved, declined, delayed, and uncertain payment outcomes without moving real money. This feature defines the provider boundary and test behavior; the order and ticket lifecycle remain owned by feature 006. Payment-mock owns a dedicated database, separate from core-api's database, for its durable request reservations and charge records.
 
 ## Relevant Requirements
 
@@ -16,7 +16,7 @@ The purchase flow needs a separate virtual payment provider so the core API can 
 - FR-21: core API reconciles approval without ticket issuance; this feature provides lookup by idempotency key.
 - NFR-02 and NFR-03: explicit component contract; duplicate, timeout, and recovery behavior.
 - D-04: payment uses a separate virtual provider.
-- Access: `core-api` only over the internal Compose network; no end-user, nginx, or web-app route. V1 has no authentication. The host port is local-development convenience only; `X-Service-Token`/`Svc` is a possible follow-up, not part of 006b.
+- Access: `core-api` is the intended caller; no end-user, nginx, or web-app route is added. V1 has no authentication. Compose currently uses its default shared service network and a loopback host mapping, so this is not a network-level caller restriction or a public deployment configuration; service authentication or network isolation is a possible follow-up, not part of 006b.
 
 ## Clarifications
 
@@ -25,7 +25,11 @@ The purchase flow needs a separate virtual payment provider so the core API can 
 - Q: What does the timeout card do? A: It never records a charge or answers; every identical retry also times out.
 - Q: How does the lost-response case behave? A: A separate test card records approval, then hangs; lookup or a same-key retry returns that approval.
 - Q: What happens for undocumented card numbers? A: Reject with `422 invalid_request`; do not approve by default.
-- Q: Is the ledger durable across restarts? A: No. Keep it in memory for 006b and document that a restart loses lookup state.
+- Q: Is the ledger durable across restarts? A: Yes. Persist request reservations and charge records so same-key lookup and replay continue to work after payment-mock restarts.
+
+### Session 2026-11-11
+
+- Q: Which persistence technology and storage-failure behavior are selected? A: Use a dedicated PostgreSQL 17 `payment_mock` database on the existing PostgreSQL server, with SQLx migrations and the existing `pgdata` volume. POST and GET return `503 storage_unavailable` on database errors; storage failure is not a successful charge or a missing-charge result. See the Plan and data model.
 
 ## User Scenarios & Testing
 
@@ -65,7 +69,10 @@ The core API can distinguish a request that never charged from an approval whose
 - Concurrent identical requests with one key create at most one charge (implemented, test pending).
 - A timeout reservation binds its key to the original body; a different body with that key conflicts even though no charge exists.
 - A timeout reservation is not a charge and is not returned by the charge lookup endpoint.
-- Restarting the mock clears its in-memory request reservations and charge records; this is a documented limitation, not durable reconciliation.
+- The timeout reservation is committed and the database connection is released before the timeout-card POST hangs. The response-lost approval is likewise committed and its connection released before that POST hangs; pending simulated requests do not consume database connections.
+- Restarting the mock does not clear request reservations or charge records; the provider can look up and replay previously recorded results after restart.
+- The database pool allows at most 10 connections, waits at most 3 seconds to acquire one, and bounds each database transaction/query operation to 5 seconds. Connection-acquisition timeout, database-operation timeout, or database error returns `503 storage_unavailable`; the intentional slow-card delay is outside the database-operation deadline.
+- If PostgreSQL is unavailable, POST and GET return `503 storage_unavailable`; a database error must not be reported as a successful charge or as `404 not_found`.
 
 ## Requirements
 
@@ -77,7 +84,9 @@ The core API can distinguish a request that never charged from an approval whose
 - **PM-004**: The provider MUST reject unsupported card numbers and invalid amount/currency values without creating a charge.
 - **PM-005**: The provider MUST allow the core API to look up a recorded charge by idempotency key and report when no charge is recorded.
 - **PM-006**: The provider MUST not transfer or process real money.
-- **PM-007**: The provider MUST make charge lookup available only for requests received since its most recent start; recovery of prior charge state after a provider restart is out of scope.
+- **PM-007**: The provider MUST durably persist request reservations and charge records so that idempotency checks, charge lookup, and same-key replay recover the same state after a provider restart.
+- **PM-008**: The provider MUST own a dedicated database for its durable request reservations and charge records, separate from the core-api database.
+- **PM-009**: The provider MUST fail closed when its database is unavailable: POST and GET return `503 storage_unavailable`, and GET MUST NOT report `404 not_found` for a database error.
 
 ### Key Entities
 
@@ -94,10 +103,14 @@ The core API can distinguish a request that never charged from an approval whose
 - **SC-003**: A timeout-card request and identical retry create zero charge records; lookup returns 404.
 - **SC-004**: A response-lost request creates exactly one approved record that is returned by lookup and same-key retry.
 - **SC-005**: Unsupported cards and invalid amount/currency values return 422 and create no charge.
+- **SC-006**: After a provider restart, lookup and identical same-key retry return the original result and charge id, and a changed body with that key still returns 409.
+- **SC-007**: When PostgreSQL is unavailable, POST and GET return `503 storage_unavailable`; neither operation reports an unpersisted success or a false `404`.
+- **SC-008**: With a one-connection test pool, timeout-card and response-lost POSTs stay unanswered after committing their respective records, while another request can use the released connection and complete.
 
 ## Assumptions and Scope
 
 - All ticket purchases use EUR, consistent with FR-18.
 - The mock is a test provider, not a payment-gateway integration.
 - The purchase saga, order states, ticket issuance, and automated reconciliation job belong to feature 006 (FR-19 and FR-21), not 006b.
-- The in-memory ledger is intentionally volatile for 006b. Reconciliation across a payment-mock restart is not claimed.
+- The provider's request reservations and charge records are durable across payment-mock restarts in its dedicated PostgreSQL 17 database. The configuration, migration, and recovery behavior are defined in the Plan and data model.
+- The provider commits its own charge ledger; purchase orchestration, order states, ticket issuance, and automated reconciliation remain feature 006 responsibilities.

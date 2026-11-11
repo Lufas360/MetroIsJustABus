@@ -39,14 +39,22 @@
 
 - [ ] T011 Obtain the Spec and Plan approvals from the owners listed in `specs/006b-payment-mock/plan.md`
 - [x] T012 Evidence row exists in `docs/evidence/ai-log.csv`
-- [ ] T013 [US1] Add a concurrent same-key regression test in `services/payment-mock/src/main.rs`
+- [ ] T013 [US1] Add PostgreSQL-backed concurrent identical-key and changed-body race tests for the ledger in `services/payment-mock/src/main.rs`
 - [ ] T014 [US2] Add a slow-card behavior regression test in `services/payment-mock/src/main.rs`
+- [x] T015 Record the feature-owner decision to use PostgreSQL 17 and a dedicated `payment_mock` database; document SQLx migrations, Compose configuration, transaction semantics, and storage errors in the Plan and data model
+- [ ] T016 Implement the approved durable ledger, SQLx migration, database configuration, Compose dependency, and fresh-volume database bootstrap
+- [ ] T017 Add process-restart recovery tests proving charge lookup, same-key replay, changed-body conflict, and timeout reservation behavior after restart while retaining `pgdata`
+- [ ] T018 Test that database unavailability returns `503 storage_unavailable` for POST and GET and never produces a false `404` or unpersisted success
+- [ ] T019 Verify with a one-connection test pool that timeout-card reservations and response-lost approvals commit and release their database connections before hanging, so other requests continue to complete
 
 ## Dependencies and Execution Order
 
 - T001 is the U4 contract gate; feature 006 may rely on the contract after approval.
 - T002-T005 establish charge semantics; T007-T009 depend on the same ledger and contract.
 - T006 and T010 validate the HTTP behavior beyond the current handler-level tests.
+- T015 records the feature-owner storage decision; T011's affected-owner approvals cover the complete PostgreSQL Plan and contract before T016 implementation.
+- T013 and T016 validate PostgreSQL uniqueness and transactional behavior; T017 and T018 depend on T016.
+- T019 validates that simulated HTTP hangs do not retain PostgreSQL pool capacity.
 - T011 is required before implementation is accepted; T012 is required before Built is claimed.
 
 ## Parallel Opportunities
@@ -56,7 +64,8 @@
 
 ## Implementation Strategy
 
-1. Approve the contract and U4.
-2. Complete producer and process-level contract checks.
-3. Let feature 006 implement its consumer-side retry and reconciliation behavior against the approved contract.
-4. Record evidence and human review before claiming Built.
+1. Approve the contract, PostgreSQL Plan, and U4.
+2. Implement the SQLx migration and durable provider state in the dedicated PostgreSQL database.
+3. Complete producer, process-level, concurrency, storage-failure, and restart-recovery contract tests.
+4. Let feature 006 implement its consumer-side retry and reconciliation behavior against the approved contract.
+5. Record evidence and human review before claiming Built.

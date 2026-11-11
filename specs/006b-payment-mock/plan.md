@@ -1,6 +1,6 @@
 # Implementation Plan: Payment Mock
 
-**Branch**: `006b-payment-mock` | **Date**: 2026-11-09 | **Spec**: [spec.md](spec.md)
+**Branch**: `006b-payment-mock` | **Date**: 2026-11-11 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/006b-payment-mock/spec.md`
 
@@ -8,25 +8,29 @@
 
 ## Summary
 
-Provide a standalone virtual payment provider with a versioned HTTP contract and deterministic test-card behavior. The provider returns idempotent charge results, supports lookup by key for core-api reconciliation, and exposes timeout, slow-response (implemented, test pending), and approved-but-lost-response cases. The owner requested a narrow correction to the existing mock and regression tests in this planning slice; the purchase saga remains feature 006.
+Provide a standalone virtual payment provider with a versioned HTTP contract and deterministic test-card behavior. The provider returns idempotent charge results, durably persists reservations and charges across restarts, supports lookup by key for core-api reconciliation, and exposes timeout, slow-response (implemented, test pending), and approved-but-lost-response cases. The purchase saga remains feature 006.
 
 ## Technical Context
 
 **Language/Version**: Rust 1.93, edition 2024
 
-**Primary Dependencies**: Existing Axum, Tokio, Serde, UUID, `crates/contracts`, and `crates/platform`; no new dependency
+**Primary Dependencies**: Existing Axum, Tokio, Serde, UUID, SQLx, `crates/contracts`, and `crates/platform`; no new persistence dependency is required
 
-**Storage**: In-memory request reservations and charge records; state is lost on restart
+**Storage**: PostgreSQL 17, using a dedicated `payment_mock` database on the existing PostgreSQL server and the existing `sqlx` dependency. The database is separate from `core-api`'s `core` database and follows ADR 0002's one-database-per-owning-service decision. A SQLx migration creates the ledger schema. PostgreSQL's named `pgdata` volume provides persistence across container restarts and recreation.
 
-**Testing**: Existing: five unit tests in `services/payment-mock/src/main.rs`. Planned: concurrent same-key test (T013), slow-card test (T014), process-level HTTP tests (T006), and Compose scenarios (T010). The consumer-side contract test belongs to feature 006.
+**Configuration**: Compose supplies `DATABASE_URL=postgres://metro:${POSTGRES_PASSWORD}@postgres:5432/payment_mock`. Local `cargo run -p payment-mock` uses `postgres://metro:metro@127.0.0.1:5432/payment_mock` unless `DATABASE_URL` is set. The shared `postgres` service creates the database from `deploy/postgres/init.sql` on a fresh data volume; that bootstrap script does not run again for an existing volume, which must be provisioned once if `payment_mock` is absent. Schema changes use append-only SQLx migrations under `services/payment-mock/migrations/`.
 
-**Target Platform**: Linux containers through Compose (NFR-07)
+**Database Timeouts**: Use a pool capped at 10 connections and a maximum 3-second connection-acquisition wait. Bound each database transaction/query operation to 5 seconds; an acquisition timeout, database error, or operation timeout is `503 storage_unavailable`. The database-operation timeout covers SQL work only, not the intentional five-second slow-card delay. On an operation timeout, abort/roll back the transaction and do not return a charge success; same-key retry/lookup resolves any uncertain commit from PostgreSQL.
+
+**Testing**: Existing: five unit tests in `services/payment-mock/src/main.rs`. Planned: process-level HTTP tests (T006), Compose scenarios (T010), concurrent same-key and changed-body tests against PostgreSQL (T013), slow-card behavior test (T014), migration-backed persistence and restart-recovery tests (T017), PostgreSQL-unavailable behavior tests (T018), and one-connection pool-release tests for timeout-card and response-lost requests (T019). The consumer-side contract test belongs to feature 006.
+
+**Target Platform**: Linux containers through Compose (NFR-07); PostgreSQL 17 is already the repository's database image
 
 **Project Type**: Independently deployable Rust HTTP service in the existing Cargo workspace
 
 **Performance Goals**: No payment-mock latency target is defined. The slow test card responds after five seconds by design (implemented, test pending).
 
-**Constraints**: No real money, external gateway, database, or NATS dependency. The HTTP path is versioned as `/api/v1`. The in-memory ledger does not provide restart durability.
+**Constraints**: No real money or external payment gateway. The HTTP path is versioned as `/api/v1`. The idempotency ledger must survive payment-mock restarts and must not report a successful charge before its ledger transaction commits. Database errors must fail closed: charge and lookup requests return `503 storage_unavailable`, never a success or a false `404`. The same key remains safe to retry after an uncertain database commit because the unique key and stored result are authoritative. A payment-mock outage must not prevent core-api from serving schedule browsing or validation of already-issued tickets (NFR-10); core-api must not depend on payment-mock at startup.
 
 **Scale/Scope**: Deterministic local and CI test requests for the ticket-purchase flow; no production payment volume claim.
 
@@ -36,13 +40,13 @@ Provide a standalone virtual payment provider with a versioned HTTP contract and
 
 | Principle | Check | Result |
 | --- | --- | --- |
-| I. Independent components | Payment-mock is a separate process and starts without core-api, PostgreSQL, or NATS | Pass |
+| I. Independent components | Payment-mock remains a separate process and owns its dedicated PostgreSQL database; other services access its state through the provider contract | Pass |
 | II. Traceability and honest status | Scope cites FR-19, FR-20, FR-21, NFR-02/03, and D-04; checks are reported only after running | Pass |
 | III. Contract-first | `/api/v1` request, response, errors, idempotency, and test-card semantics are documented before consumer integration; producer tests are local, consumer contract test is assigned to 006 | Pass, consumer test pending |
-| IV. Failure-aware correctness | Same-key duplicates, changed bodies, timeouts, lost responses, and concurrency (implemented, test pending) are specified; a restart loses charge state and limits FR-21 recovery | Conditional: the affected owner must accept this boundary, or the ledger must become durable before implementation is accepted |
+| IV. Failure-aware correctness | Same-key duplicates, changed bodies, timeouts, lost responses, concurrency, and restart recovery are specified | Pending implementation and restart-recovery validation |
 | V. Verified AI development | Evidence row is present; independent code review and contract approval are still pending | Pending review |
 
-*Post-design re-check*: Principle IV remains conditional. Concurrent same-key behavior is implemented, test pending. The volatile ledger is an explicit 006b scope limit and must not be described as durable FR-21 recovery across a payment-mock restart.
+*Post-design re-check*: Principle IV requires the idempotency mapping and charge result to remain consistent through process restarts. PostgreSQL's unique idempotency key arbitrates concurrent requests; a completed request and result are committed in one transaction before any success response, slow delay, or simulated lost response. Timeout-card reservations and response-lost approvals are committed and their transactions/connections released before their handlers wait indefinitely, so pending simulated requests do not consume pool capacity. Database acquisition waits at most 3 seconds; a database transaction/query is bounded to 5 seconds. Acquisition/operation timeouts and database errors return `503 storage_unavailable`; lookup must not disguise an unavailable database as `404`. Tests cover concurrent duplicates, restart recovery, database unavailability, and pool availability while timeout-card and response-lost handlers remain pending.
 
 ## Project Structure
 
@@ -67,31 +71,35 @@ specs/006b-payment-mock/
 ### Source Code (repository root)
 
 ```text
-crates/contracts/src/payment.rs       # shared request/response types and card identifiers
-services/payment-mock/src/main.rs     # HTTP handlers, volatile ledger, and provider behavior
-services/payment-mock/Cargo.toml     # unchanged; no new dependencies
+crates/contracts/src/payment.rs       # shared charge DTOs and test-card identifiers
+services/payment-mock/src/main.rs     # HTTP handlers and provider behavior
+services/payment-mock/migrations/0001_payment_requests.sql # payment-mock-owned ledger schema
+services/payment-mock/Cargo.toml     # existing SQLx dependency
+compose.yaml                         # payment-mock DATABASE_URL and PostgreSQL health dependency
+deploy/postgres/init.sql             # create payment_mock on fresh PostgreSQL volumes
 tests/test_services.py               # process-level HTTP contract tests to add
 ```
 
-`core-api` purchase orchestration, payment retries, ticket issuance, and reconciliation scheduling remain feature 006. ADR 0002 already records payment-mock as a separate virtual provider; this feature adds no new service boundary or messaging pattern. The volatile-ledger trade-off is recorded in `research.md`. If the team accepts loss of charge state across provider restarts as a lasting exception to Principle IV or FR-21 recovery expectations, record that exception in an ADR before implementation is accepted.
+`core-api` purchase orchestration, payment retries, ticket issuance, and reconciliation scheduling remain feature 006. ADR 0002 already records payment-mock as a separate virtual provider and specifies one PostgreSQL database per owning service; this feature adds no new service boundary or messaging pattern. The `payment_mock` database is logically separate from `core`, but uses the repository's existing PostgreSQL server, role, and Compose volume.
 
-Access: `core-api` only over the internal Compose network; no end-user, nginx, or web-app route. V1 has no authentication. Compose's loopback host mapping is local-development convenience only; `X-Service-Token`/`Svc` is a possible follow-up, not part of 006b.
+Access: `core-api` is the intended caller; no end-user, nginx, or web-app route is added. V1 has no authentication. Compose currently places services on its default shared network and publishes the payment port on loopback, so this is not a network-level caller restriction or a public deployment configuration. Do not expose the port outside local development; service authentication or network isolation is a follow-up, not part of 006b.
 
 **Structure Decision**: retain the existing service and shared contracts crate. The contract is documented under this feature and represented by the existing `/api/v1` DTOs.
 
 ## Delivery Order
 
-1. Review the spec and agree the v1 API and failure semantics (U4).
-2. Obtain Miguel's affected-owner approval and Simão's independent cross-review of the documented contract; the existing shared DTOs implement the request and response shape.
-3. Complete provider unit and process-level contract tests, then run quickstart scenarios.
-4. Feature 006 adds the consumer-side test and purchase-saga reconciliation behavior against this contract.
-5. Complete pending checks and record human review in the existing AI evidence row before claiming Built; no tracker box is ticked by this draft.
+1. Review the spec and agree the v1 API, failure semantics (U4), and PostgreSQL-backed durable ledger contract.
+2. Obtain Miguel's affected-owner approval and Simão's independent cross-review of the documented contract, database schema, transaction boundaries, and storage-outage behavior; the existing shared DTOs implement the request and response shape.
+3. Implement the SQLx migration, database-backed ledger, Compose configuration, and restart-recovery tests. Apply migrations before reporting payment-mock ready; do not make core-api startup depend on payment-mock availability.
+4. Complete provider unit and process-level contract tests, then run quickstart scenarios.
+5. Feature 006 adds the consumer-side test and purchase-saga reconciliation behavior against this contract.
+6. Complete pending checks and record human review in the existing AI evidence row before claiming Built; no tracker box is ticked by this draft.
 
 ## Reviews Needed (Plan Gate)
 
 | Owner | Reviews | Why |
 | --- | --- | --- |
-| Miguel | Request/response shape, key semantics, lookup behavior, and whether the restart limitation is acceptable for FR-19/FR-21 | Core purchase and reconciliation consumer; affected-owner approval and U4 gate |
-| Simão | Failure scenarios, idempotency boundaries, and the stated restart limitation | Independent cross-review under the team's reviewer rotation |
+| Miguel | Request/response shape, key semantics, lookup behavior, PostgreSQL schema and transactions, restart recovery, and `503` behavior when storage is unavailable | Core purchase and reconciliation consumer; affected-owner approval and U4 gate |
+| Simão | Failure scenarios, PostgreSQL uniqueness and atomicity, idempotency boundaries, durable state consistency, and restart recovery | Independent cross-review under the team's reviewer rotation |
 
-Ivo's feature-owner decisions are recorded in `research.md`; this review does not ask Ivo to approve their own decisions. The ledger remains volatile for 006b, matching the current mock's in-memory scope. A payment-mock restart loses prior charge lookup state; durable reconciliation across that restart is not claimed.
+Ivo's feature-owner decisions, including PostgreSQL as the persistence technology, are recorded in `research.md`; this review does not ask Ivo to approve their own decisions. The current implementation still uses process-local state and does not yet satisfy the durable-ledger requirement. The Plan and U4 remain drafts until affected-owner approval; selecting the technology does not count as that approval.
