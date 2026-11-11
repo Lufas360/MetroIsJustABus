@@ -2,7 +2,8 @@
 
 Default mode checks every service plus two end-to-end paths:
 - lines read from PostgreSQL through the nginx proxy (web -> core-api -> database);
-- live buses (bus-simulator -> telemetry-gateway -> NATS -> core-api -> web proxy).
+- live buses during scheduled service (simulator -> gateway -> NATS -> core -> web),
+  or an explicitly loaded idle simulator outside service hours.
 `--core-only` checks core-api while other components are deliberately stopped.
 """
 import argparse
@@ -54,6 +55,25 @@ def eventually(description, check, timeout=60):
         time.sleep(2)
 
 
+def telemetry_flow():
+    request = urllib.request.Request(
+        url("SIMULATOR_PORT", "/api/v1/vehicles"),
+        headers={"X-Service-Token": os.environ.get("AUTH_SERVICE_TOKEN", "dev-only-service-token")},
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        fleet = json.load(response)
+    if not fleet or any(not bus.get("schedule_loaded") for bus in fleet):
+        return False
+    active = {bus["vehicle_id"] for bus in fleet if bus["state"] == "running"}
+    if not active:
+        idle = all(bus["state"] == "idle" for bus in fleet)
+        if idle:
+            print("No active scheduled trip: verified idle state; live movement is not exercised")
+        return idle
+    return any(v["vehicle_id"] in active and not v["stale"]
+               for v in get_json(url("WEB_PORT", "/api/v1/vehicles")))
+
+
 def notifications_routed():
     """Any answer from notifications counts; a 404 means the proxy routed elsewhere."""
     try:
@@ -101,7 +121,7 @@ if __name__ == "__main__":
         assert len(get_json(url("WEB_PORT", "/api/v1/lines"))) == 5
         eventually("web to route notification APIs", notifications_routed)
         eventually(
-            "live buses through the telemetry pipeline",
-            lambda: any(not v["stale"] for v in get_json(url("WEB_PORT", "/api/v1/vehicles"))),
+            "scheduled telemetry, or verified idle state outside service hours",
+            telemetry_flow,
         )
     print("Deployment smoke checks passed")
