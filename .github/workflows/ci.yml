@@ -140,6 +140,8 @@ jobs:
         run: docker compose build
       - name: Start and validate the system
         run: |
+          docker compose up -d --no-build --wait --wait-timeout 120 postgres
+          bash scripts/provision-databases.sh
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
           # Accounts, roles and device keys through the published contract (feature 002).
@@ -147,6 +149,7 @@ jobs:
           # Gateway adopts core-owned device keys, including immediate revocation (003).
           python3 scripts/telemetry_auth_e2e.py
           python3 scripts/simulator_e2e.py --outages
+          python3 scripts/provision_e2e.py
           # Network and schedules through the published contract (feature 001).
           python3 scripts/network_e2e.py
           # Core must keep serving while supporting components are down (NFR-10, NET-024).
@@ -161,15 +164,7 @@ jobs:
       - name: Package the tested images and deployment configuration
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         run: |
-          mkdir -p artifacts/scripts
-          images=$(docker compose config --images | sort -u)
-          echo "$images"
-          docker save $images > artifacts/images.tar
-          cp -r compose.yaml deploy artifacts/
-          cp scripts/deploy.sh scripts/smoke.py artifacts/scripts/
-          printf '%s\n' "$IMAGE_TAG" > artifacts/source-sha
-          cd artifacts
-          sha256sum images.tar > images.tar.sha256
+          bash scripts/package-local.sh artifacts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         with:
