@@ -42,10 +42,12 @@
 - [ ] T013 [US1] Add PostgreSQL-backed concurrent identical-key and changed-body race tests for the ledger in `services/payment-mock/src/main.rs`
 - [ ] T014 [US2] Add a slow-card behavior regression test in `services/payment-mock/src/main.rs`
 - [x] T015 Record the feature-owner decision to use PostgreSQL 17 and a dedicated `payment_mock` database; document SQLx migrations, Compose configuration, transaction semantics, and storage errors in the Plan and data model
-- [ ] T016 Implement the approved durable ledger, SQLx migration, database configuration, Compose dependency, and fresh-volume database bootstrap
+- [ ] T016 Implement the approved durable ledger, SQLx migration, database configuration, Compose configuration with no health-gated `depends_on`, and fresh-volume database bootstrap
 - [ ] T017 Add process-restart recovery tests proving charge lookup, same-key replay, changed-body conflict, and timeout reservation behavior after restart while retaining `pgdata`
 - [ ] T018 Test that database unavailability returns `503 storage_unavailable` for POST and GET and never produces a false `404` or unpersisted success
 - [ ] T019 Verify with a one-connection test pool that timeout-card reservations and response-lost approvals commit and release their database connections before hanging, so other requests continue to complete
+- [ ] T020 [US1] Provide and verify an idempotent, non-destructive procedure to create `payment_mock` on an existing `pgdata` volume without deleting or replacing the volume or database
+- [ ] T021 [US2] Add a startup recovery process test: with PostgreSQL down at boot, verify liveness is `200`, readiness and charge POSTs are `503`, then start PostgreSQL and verify migrations complete and readiness becomes `200` without restarting payment-mock
 
 ## Dependencies and Execution Order
 
@@ -55,6 +57,7 @@
 - T015 records the feature-owner storage decision; T011's affected-owner approvals cover the complete PostgreSQL Plan and contract before T016 implementation.
 - T013 and T016 validate PostgreSQL uniqueness and transactional behavior; T017 and T018 depend on T016.
 - T019 validates that simulated HTTP hangs do not retain PostgreSQL pool capacity.
+- T020 is needed to prepare existing `pgdata` volumes for T016/T017 without deleting persisted data; T021 validates the startup behavior specified by PM-010 and SC-009.
 - T011 is required before implementation is accepted; T012 is required before Built is claimed.
 
 ## Parallel Opportunities

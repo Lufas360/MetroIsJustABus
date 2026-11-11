@@ -2,6 +2,14 @@
 
 Base URL in local Compose: `http://127.0.0.1:8085`. Bodies are JSON. Charge types are defined in [payment-contract.md](payment-contract.md).
 
+## Health and Startup
+
+- `GET /healthz` is liveness: it returns `200` once the process is up.
+- `GET /readyz` is readiness: it returns `503` until PostgreSQL is reachable and migrations have succeeded; it returns `200` once both conditions are met.
+- If PostgreSQL is down at boot, payment-mock stays running and retries connection/migration work until it can become ready. It does not exit just because PostgreSQL is unavailable.
+- `POST /api/v1/charges` returns `503` while the service is not ready.
+- `GET /api/v1/charges/{idempotency_key}` returns `503 storage_unavailable` while the service is not ready.
+
 ## `POST /api/v1/charges`
 
 Request:

@@ -73,6 +73,7 @@ The core API can distinguish a request that never charged from an approval whose
 - Restarting the mock does not clear request reservations or charge records; the provider can look up and replay previously recorded results after restart.
 - The database pool allows at most 10 connections, waits at most 3 seconds to acquire one, and bounds each database transaction/query operation to 5 seconds. Connection-acquisition timeout, database-operation timeout, or database error returns `503 storage_unavailable`; the intentional slow-card delay is outside the database-operation deadline.
 - If PostgreSQL is unavailable, POST and GET return `503 storage_unavailable`; a database error must not be reported as a successful charge or as `404 not_found`.
+- If PostgreSQL is unavailable at boot, the process stays up and retries; `/healthz` returns `200` once the process is up, `/readyz` returns `503` until PostgreSQL is reachable and migrations succeed, and charge POSTs return `503` while not ready. After PostgreSQL returns, the service becomes ready without a process restart.
 
 ## Requirements
 
@@ -87,6 +88,7 @@ The core API can distinguish a request that never charged from an approval whose
 - **PM-007**: The provider MUST durably persist request reservations and charge records so that idempotency checks, charge lookup, and same-key replay recover the same state after a provider restart.
 - **PM-008**: The provider MUST own a dedicated database for its durable request reservations and charge records, separate from the core-api database.
 - **PM-009**: The provider MUST fail closed when its database is unavailable: POST and GET return `503 storage_unavailable`, and GET MUST NOT report `404 not_found` for a database error.
+- **PM-010**: If PostgreSQL is unavailable at boot, the provider MUST remain running and retry until PostgreSQL is reachable and migrations succeed; `/healthz` MUST return `200` once the process is up, `/readyz` MUST return `503` until ready, and charge POST and GET requests MUST return `503` (`storage_unavailable` for GET) while not ready.
 
 ### Key Entities
 
@@ -106,6 +108,7 @@ The core API can distinguish a request that never charged from an approval whose
 - **SC-006**: After a provider restart, lookup and identical same-key retry return the original result and charge id, and a changed body with that key still returns 409.
 - **SC-007**: When PostgreSQL is unavailable, POST and GET return `503 storage_unavailable`; neither operation reports an unpersisted success or a false `404`.
 - **SC-008**: With a one-connection test pool, timeout-card and response-lost POSTs stay unanswered after committing their respective records, while another request can use the released connection and complete.
+- **SC-009**: When started with PostgreSQL down, payment-mock stays running, `/healthz` returns `200`, `/readyz` and charge POST and GET requests return `503` (`storage_unavailable` for GET); after PostgreSQL starts and migrations succeed, `/readyz` returns `200` without restarting payment-mock.
 
 ## Assumptions and Scope
 
