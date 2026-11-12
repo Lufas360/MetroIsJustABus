@@ -22,3 +22,5 @@ and unanswered requirements are not confirmed stakeholder decisions.
   checks blocked by the environment as unverified.
 - Do not claim GitHub Actions, a deployed environment, domain functionality, or
   production readiness based only on generated configuration or health probes.
+- To list the pull requests waiting for the signed-in GitHub user (`pr-watch list`) or analyse one and propose a reply for that user's approval (`pr-watch <number>`), follow
+  `.agents/skills/pr-watch/SKILL.md`; it is shared by every agent and run only on request.
