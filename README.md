@@ -45,6 +45,12 @@ docker compose up --build -d --wait
 python3 scripts/smoke.py
 ```
 
+If the existing `pgdata` volume predates the `payment_mock` database, start PostgreSQL and create the missing database without deleting the volume:
+
+```sh
+docker compose exec -T postgres psql -U metro -d postgres -Atc "SELECT 'CREATE DATABASE payment_mock OWNER metro' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'payment_mock')" | docker compose exec -T postgres psql -U metro -d postgres
+```
+
 ## Network data
 
 The real Metrobus network is a validated snapshot built into `core-api`
