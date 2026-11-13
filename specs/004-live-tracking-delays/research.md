@@ -17,7 +17,10 @@ every stop event, losing the single transaction between schedule read and histor
 add a deployable for no requirement.
 
 **Migration number**: `0005` is taken by PR #45 (006 ticket purchase). `0006` avoids a clash whichever
-merges first. Task: confirm that `sqlx` applies a lower, later-merged version without refusing.
+merges first. Checked on 2026-11-13 (T005) with `sqlx` 0.8.6 against PostgreSQL 17: after applying
+`0001`-`0004` and a stub `0006`, adding a stub `0005` and running the migrator again applied it
+(applied order 1, 2, 3, 4, 6, 5) without an error. `Migrator::run` only refuses an applied version
+missing from the source (`VersionMissing`) or a changed checksum, so `0006` is kept.
 
 ## R2: Two durable consumers, both robust to delivery order
 

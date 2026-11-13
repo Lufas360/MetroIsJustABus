@@ -1,0 +1,225 @@
+//! Helpers for the live-tracking tests (004 tasks T011): the 001 test network, telemetry
+//! envelopes built from the shared contract types, and schedule edits made directly in SQL.
+
+use chrono::{DateTime, Utc};
+use contracts::{
+    Envelope, Event,
+    telemetry::{
+        PositionReport, StopEvent, StopEventKind, TelemetryMessage, VehicleStatus,
+        VehicleStatusReport,
+    },
+};
+use core_api::network::load::load;
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::network::{bytes, mini_snapshot};
+
+/// A Monday: the working-day timetable of the mini network runs.
+pub const MONDAY: &str = "2026-11-16";
+/// First outbound S1 trip of the mini network: stops `s1-a`, `hub`, `s1-b` at 08:00, 08:05 and
+/// 08:10 Lisbon time (UTC in November).
+pub const S1_TRIP: &str = "S1-out.wd.1@2026-11-16";
+
+pub async fn load_network(pool: &PgPool) {
+    load(pool, &bytes(&mini_snapshot()))
+        .await
+        .expect("the mini snapshot loads");
+}
+
+pub fn at(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+/// The envelope the gateway publishes: deterministic id and `occurred_at = recorded_at`.
+fn envelope<T: Event>(message: &TelemetryMessage, data: T) -> Vec<u8> {
+    let mut envelope = Envelope::with_id(message.event_id(), data);
+    envelope.occurred_at = message.recorded_at();
+    serde_json::to_vec(&envelope).unwrap()
+}
+
+pub fn position_report(
+    vehicle: &str,
+    sequence: u64,
+    trip: Option<&str>,
+    recorded_at: DateTime<Utc>,
+) -> PositionReport {
+    PositionReport {
+        vehicle_id: vehicle.to_owned(),
+        trip_id: trip.map(str::to_owned),
+        lat: 40.15,
+        lon: -8.35,
+        recorded_at,
+        sequence,
+    }
+}
+
+pub fn position_bytes(report: PositionReport) -> Vec<u8> {
+    envelope(&TelemetryMessage::Position(report.clone()), report)
+}
+
+pub fn position(
+    vehicle: &str,
+    sequence: u64,
+    trip: Option<&str>,
+    recorded_at: DateTime<Utc>,
+) -> Vec<u8> {
+    position_bytes(position_report(vehicle, sequence, trip, recorded_at))
+}
+
+pub fn status_report(
+    vehicle: &str,
+    sequence: u64,
+    status: VehicleStatus,
+    recorded_at: DateTime<Utc>,
+) -> VehicleStatusReport {
+    VehicleStatusReport {
+        vehicle_id: vehicle.to_owned(),
+        status,
+        recorded_at,
+        sequence,
+    }
+}
+
+pub fn status_bytes(report: VehicleStatusReport) -> Vec<u8> {
+    envelope(&TelemetryMessage::Status(report.clone()), report)
+}
+
+pub fn status(
+    vehicle: &str,
+    sequence: u64,
+    status: VehicleStatus,
+    recorded_at: DateTime<Utc>,
+) -> Vec<u8> {
+    status_bytes(status_report(vehicle, sequence, status, recorded_at))
+}
+
+pub fn stop_event(
+    vehicle: &str,
+    sequence: u64,
+    trip: &str,
+    stop: &str,
+    kind: StopEventKind,
+    recorded_at: DateTime<Utc>,
+) -> StopEvent {
+    StopEvent {
+        vehicle_id: vehicle.to_owned(),
+        trip_id: trip.to_owned(),
+        stop_id: stop.to_owned(),
+        event: kind,
+        recorded_at,
+        sequence,
+    }
+}
+
+pub fn stop_bytes(event: StopEvent) -> Vec<u8> {
+    envelope(&TelemetryMessage::Stop(event.clone()), event)
+}
+
+/// An envelope whose id is not `UUIDv5(vehicle_id:sequence)`.
+pub fn with_wrong_id(bytes: &[u8]) -> Vec<u8> {
+    let mut value: Value = serde_json::from_slice(bytes).unwrap();
+    value["event_id"] = Value::String(Uuid::new_v4().to_string());
+    serde_json::to_vec(&value).unwrap()
+}
+
+/// A planned trip of the S1 working-day timetable that visits `hub` twice, inserted directly so
+/// the snapshot validator does not refuse it. Returns its id.
+pub async fn insert_trip_visiting_hub_twice(pool: &PgPool) -> &'static str {
+    insert_trip(
+        pool,
+        "S1-out.wd.loop",
+        "S1.wd.official",
+        &[
+            ("s1-a", 39600),
+            ("hub", 39900),
+            ("s1-b", 40200),
+            ("hub", 40500),
+        ],
+    )
+    .await;
+    "S1-out.wd.loop"
+}
+
+/// A planned trip whose last stops run after midnight of its service date. Returns its id.
+pub async fn insert_after_midnight_trip(pool: &PgPool) -> &'static str {
+    insert_trip(
+        pool,
+        "S1-out.wd.night",
+        "S1.wd.official",
+        &[("s1-a", 86100), ("hub", 86400), ("s1-b", 86700)],
+    )
+    .await;
+    "S1-out.wd.night"
+}
+
+/// A trip of a `derived` S1 working-day timetable, which is not the active one by default.
+pub async fn insert_derived_trip(pool: &PgPool) -> &'static str {
+    sqlx::query(
+        "INSERT INTO timetables (id, line_id, day_type, kind, valid_from, source_record_id)
+         VALUES ('S1.wd.derived', 'S1', 'working_day', 'derived', '2026-09-10', 'netex-metro-mondego')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    insert_trip(
+        pool,
+        "S1-out.wd.derived.1",
+        "S1.wd.derived",
+        &[("s1-a", 28800), ("hub", 29100), ("s1-b", 29400)],
+    )
+    .await;
+    "S1-out.wd.derived.1"
+}
+
+async fn insert_trip(pool: &PgPool, id: &str, timetable: &str, stops: &[(&str, i32)]) {
+    sqlx::query(
+        "INSERT INTO planned_trips (id, timetable_id, variant_id) VALUES ($1, $2, 'S1-out')",
+    )
+    .bind(id)
+    .bind(timetable)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (index, (stop, elapsed)) in stops.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO stop_times (planned_trip_id, position, stop_id, elapsed_seconds)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(id)
+        .bind(i32::try_from(index + 1).unwrap())
+        .bind(stop)
+        .bind(elapsed)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+pub async fn retire_trip(pool: &PgPool, planned_trip_id: &str) {
+    sqlx::query("UPDATE planned_trips SET in_service = false WHERE id = $1")
+        .bind(planned_trip_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Moves every scheduled time of a planned trip, as a new snapshot with changed times would.
+pub async fn shift_schedule(pool: &PgPool, planned_trip_id: &str, seconds: i32) {
+    sqlx::query(
+        "UPDATE stop_times SET elapsed_seconds = elapsed_seconds + $2 WHERE planned_trip_id = $1",
+    )
+    .bind(planned_trip_id)
+    .bind(seconds)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A second pool on the same database: what a restarted process would see.
+pub async fn restarted(pool: &PgPool) -> PgPool {
+    PgPool::connect_with(pool.connect_options().as_ref().clone())
+        .await
+        .unwrap()
+}

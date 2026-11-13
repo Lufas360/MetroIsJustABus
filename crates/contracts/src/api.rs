@@ -4,6 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::telemetry::{StopEventKind, VehicleStatus};
+
 /// Error body returned by every service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
@@ -23,16 +25,236 @@ pub struct LineSummary {
     pub color: String,
 }
 
-/// `GET /api/v1/vehicles` item: latest known position (FR-13, FR-15).
+/// `GET /api/v1/vehicles` item: latest known position (FR-13, FR-15). The last three fields were
+/// added by feature 004 and default when absent, so the original shape still deserialises.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VehicleSnapshot {
     pub vehicle_id: String,
     pub trip_id: Option<String>,
+    /// Last known position. When `stale` is true it is not current (LIV-002).
     pub lat: f64,
     pub lon: f64,
+    /// When the position was recorded; with `stale`, when the vehicle was last seen.
     pub recorded_at: DateTime<Utc>,
     /// No report for more than 30 s: show "position unknown" (FR-13).
     pub stale: bool,
+    /// Latest reported status; null until the vehicle reports one (LIV-010).
+    #[serde(default)]
+    pub status: Option<VehicleStatus>,
+    /// False when `trip_id` does not match the active timetable.
+    #[serde(default = "default_true")]
+    pub trip_known: bool,
+    /// Current delay of the active trip this vehicle names, in seconds, negative when early;
+    /// null when unknown or when there is no such active trip (LIV-005, LIV-018).
+    #[serde(default)]
+    pub delay_seconds: Option<i64>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// `GET /api/v1/live/trips` item and the SSE `trip` event: an active dated trip (LIV-013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTrip {
+    pub dated_trip_id: String,
+    pub line_id: String,
+    pub vehicle_id: String,
+    /// Signed; null while no matched stop event exists (LIV-005).
+    pub delay_seconds: Option<i64>,
+    /// `recorded_at` of the stop event the delay came from.
+    pub delay_recorded_at: Option<DateTime<Utc>>,
+    pub activated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveTripState {
+    Active,
+    Ended,
+}
+
+/// Why a dated trip stopped being active (LIV-019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TripEndReason {
+    LastStop,
+    VehicleMovedOn,
+    Silence,
+}
+
+impl TripEndReason {
+    /// The value stored in `live_trips.ended_reason` and `trip_delay_log.ended_reason`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LastStop => "last_stop",
+            Self::VehicleMovedOn => "vehicle_moved_on",
+            Self::Silence => "silence",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "last_stop" => Some(Self::LastStop),
+            "vehicle_moved_on" => Some(Self::VehicleMovedOn),
+            "silence" => Some(Self::Silence),
+            _ => None,
+        }
+    }
+}
+
+/// An arrival or departure compared with its schedule (FR-10, FR-44).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObservedStopEvent {
+    pub stop_id: String,
+    pub stop_position: i32,
+    pub kind: StopEventKind,
+    pub recorded_at: DateTime<Utc>,
+    /// The scheduled time it was compared with when processed; never recalculated.
+    pub scheduled_at: DateTime<Utc>,
+    pub delay_seconds: i64,
+}
+
+/// `GET /api/v1/live/trips/{dated_trip_id}`: one trip, active or ended (LIV-013).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTripDetail {
+    pub trip: LiveTrip,
+    pub state: LiveTripState,
+    pub ended_reason: Option<TripEndReason>,
+    /// Matched events only, ordered by `stop_position`, then arrival before departure.
+    pub stop_events: Vec<ObservedStopEvent>,
+}
+
+/// SSE `snapshot` event: the whole current state (LIV-011).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveSnapshot {
+    pub vehicles: Vec<VehicleSnapshot>,
+    pub trips: Vec<LiveTrip>,
+}
+
+/// SSE `trip_ended` event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TripEnded {
+    pub dated_trip_id: String,
+    pub ended_reason: TripEndReason,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// The fields `web/src/api/types.ts` declares today, copied into a fixture so this test
+    /// does not read the web directory.
+    const WEB_SHAPE: &str = include_str!("fixtures/vehicle_snapshot_web.json");
+
+    fn json_kind(value: &Value) -> &'static str {
+        match value {
+            Value::Null => "null",
+            Value::Bool(_) => "bool",
+            Value::Number(_) => "number",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        }
+    }
+
+    #[test]
+    fn the_original_vehicle_shape_still_deserialises_with_defaults() {
+        let vehicle: VehicleSnapshot = serde_json::from_str(WEB_SHAPE).unwrap();
+        assert_eq!(vehicle.vehicle_id, "bus-01");
+        assert!(vehicle.trip_known);
+        assert_eq!(vehicle.status, None);
+        assert_eq!(vehicle.delay_seconds, None);
+    }
+
+    #[test]
+    fn a_new_vehicle_keeps_every_field_the_web_reads_with_the_same_json_type() {
+        let web: Value = serde_json::from_str(WEB_SHAPE).unwrap();
+        let vehicle = VehicleSnapshot {
+            status: Some(VehicleStatus::Breakdown),
+            trip_known: false,
+            delay_seconds: Some(-90),
+            ..serde_json::from_value(web.clone()).unwrap()
+        };
+        let new = serde_json::to_value(&vehicle).unwrap();
+        for (field, value) in web.as_object().unwrap() {
+            assert_eq!(
+                json_kind(&new[field]),
+                json_kind(value),
+                "field {field} changed type"
+            );
+        }
+        assert_eq!(new["status"], "breakdown");
+        assert_eq!(new["trip_known"], false);
+        assert_eq!(new["delay_seconds"], -90);
+        let null_trip = VehicleSnapshot {
+            trip_id: None,
+            ..vehicle
+        };
+        assert_eq!(
+            serde_json::to_value(&null_trip).unwrap()["trip_id"],
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn live_types_use_the_contract_names() {
+        let trip = LiveTrip {
+            dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+            line_id: "S1".into(),
+            vehicle_id: "bus-01".into(),
+            delay_seconds: None,
+            delay_recorded_at: None,
+            activated_at: "2026-11-16T08:00:00Z".parse().unwrap(),
+        };
+        let detail = LiveTripDetail {
+            trip: trip.clone(),
+            state: LiveTripState::Ended,
+            ended_reason: Some(TripEndReason::VehicleMovedOn),
+            stop_events: vec![ObservedStopEvent {
+                stop_id: "hub".into(),
+                stop_position: 2,
+                kind: StopEventKind::Departure,
+                recorded_at: "2026-11-16T08:08:20Z".parse().unwrap(),
+                scheduled_at: "2026-11-16T08:05:00Z".parse().unwrap(),
+                delay_seconds: 200,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&detail).unwrap(),
+            json!({
+                "trip": {
+                    "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1",
+                    "vehicle_id": "bus-01", "delay_seconds": null, "delay_recorded_at": null,
+                    "activated_at": "2026-11-16T08:00:00Z"
+                },
+                "state": "ended",
+                "ended_reason": "vehicle_moved_on",
+                "stop_events": [{
+                    "stop_id": "hub", "stop_position": 2, "kind": "departure",
+                    "recorded_at": "2026-11-16T08:08:20Z",
+                    "scheduled_at": "2026-11-16T08:05:00Z", "delay_seconds": 200
+                }]
+            })
+        );
+        let ended = TripEnded {
+            dated_trip_id: trip.dated_trip_id,
+            ended_reason: TripEndReason::Silence,
+        };
+        assert_eq!(
+            serde_json::to_value(ended).unwrap()["ended_reason"],
+            "silence"
+        );
+        for reason in [
+            TripEndReason::LastStop,
+            TripEndReason::VehicleMovedOn,
+            TripEndReason::Silence,
+        ] {
+            assert_eq!(TripEndReason::parse(reason.as_str()), Some(reason));
+        }
+    }
 }
 
 /// Header carrying the purchase idempotency key (a UUID). The key is the order id and the

@@ -1,0 +1,8 @@
+{
+  "vehicle_id": "bus-01",
+  "trip_id": "S1-out.wd.1@2026-11-16",
+  "lat": 40.2,
+  "lon": -8.4,
+  "recorded_at": "2026-11-16T08:00:05Z",
+  "stale": false
+}

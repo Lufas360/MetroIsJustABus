@@ -8,14 +8,13 @@ pub mod audit;
 pub mod bootstrap;
 pub mod devices;
 pub mod http;
+pub mod live;
 pub mod network;
 pub mod outbox;
 pub mod passwords;
 pub mod purchase;
 pub mod ratelimit;
-pub mod routes;
 pub mod security_events;
-pub mod telemetry;
 
 use std::sync::Arc;
 
@@ -26,7 +25,6 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 #[derive(Clone)]
 pub struct AppState {
     pub db: sqlx::PgPool,
-    pub vehicles: telemetry::LiveVehicles,
     pub config: Arc<bootstrap::AuthConfig>,
     pub auth: AuthState,
     pub limiter: Arc<ratelimit::RateLimiter>,
@@ -53,7 +51,6 @@ impl AppState {
         );
         Ok(Self {
             db,
-            vehicles: telemetry::LiveVehicles::default(),
             config: Arc::new(config),
             auth,
             limiter: Arc::new(ratelimit::RateLimiter::new()),

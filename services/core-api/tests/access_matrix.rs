@@ -116,6 +116,7 @@ fn credential(fixture: &Fixture, caller: Caller) -> Option<(&'static str, String
 
 fn concrete(path: &str) -> String {
     path.replace("{id}", "x")
+        .replace("{dated_trip_id}", "x")
         .replace("{key_id}", &Uuid::nil().to_string())
 }
 

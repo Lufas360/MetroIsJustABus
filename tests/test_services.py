@@ -150,6 +150,11 @@ class ServicesTest(unittest.TestCase):
             urllib.request.urlopen(request, timeout=3)
         self.assertEqual(error.exception.code, 501)
         self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
+        # Proposed by 004, pending Miguel's review of the access-matrix rows (LIV-012).
+        for path in ("/api/v1/live", "/api/v1/live/trips", "/api/v1/live/trips/x"):
+            with self.subTest(path=path):
+                status, _, body = call("GET", self.urls["core-api"] + path)
+                self.assertEqual((status, body["requirement"]), (501, "FR-15"))
 
     def test_protected_routes_are_401_without_credentials_and_never_200(self):
         # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
@@ -215,13 +220,13 @@ class ServicesTest(unittest.TestCase):
             "/api/v1/trips?line=S1&date=2026-11-10",
             "/api/v1/trips/x?date=2026-11-10",
             "/api/v1/network/sources",
+            # 004: vehicles are read from stored state now (LIV-001), no longer from memory.
+            "/api/v1/vehicles",
         ):
             with self.subTest(path=path):
                 status, _, body = call("GET", self.urls["core-api"] + path)
                 self.assertEqual(status, 503)  # network data needs the database, as before
                 self.assertEqual(body["error"], "database_unavailable")
-        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
-        self.assertEqual((status, body), (200, []))
 
     def test_an_invalid_active_timetable_stops_the_process(self):
         root = Path(__file__).resolve().parents[1]
