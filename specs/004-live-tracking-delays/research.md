@@ -171,6 +171,9 @@ modules of one service and would need a U3 agreement the spec removed from 004's
 - Resync: when the listener reconnects, the hub reloads all state from the database and sends a new
   `snapshot`, since notifications may have been missed. A subscriber that lags behind the broadcast
   buffer (1024 messages) also gets a fresh `snapshot` instead of the missed messages.
+- Vehicles on a changed trip: on a `trip` notification the hub also re-reads every vehicle whose
+  `current_trip_id` is that trip and broadcasts each as `vehicle`, so a client that follows only
+  `vehicle` events sees the new `delay_seconds` without waiting for a position.
 - "Position unknown" without new telemetry: the hub ticks every second and broadcasts a `vehicle` event
   with `stale = true` for each vehicle whose `recorded_at` became more than 30 seconds old. With the
   1-second tick and NFR-12's 10-second freshness, SC-002's 40-second bound holds with margin.
@@ -192,7 +195,9 @@ an in-process channel would then miss half the changes.
 ## R8: Read API shape and backward compatibility
 
 **Decision**: keep `GET /api/v1/vehicles` and its `VehicleSnapshot`, which 009 already uses
-(`web/src/api/types.ts`). Add optional fields only: `status`, `trip_known`, `delay_seconds`. When
+(`web/src/api/types.ts`). Add optional fields only: `status`, `trip_known`, `delay_seconds`.
+`trip_id`, `trip_known` and `delay_seconds` all describe the vehicle's current trip
+(`vehicle_live.current_trip_id`), so `delay_seconds` is always the delay of the `trip_id` beside it. When
 `stale` is true, `lat`/`lon` are the last known position and `recorded_at` is when it was last seen;
 the client must show "position unknown" and not the point as current (LIV-002). New routes:
 `GET /api/v1/live` (SSE), `GET /api/v1/live/trips` (active trips) and

@@ -16,11 +16,11 @@ rows (LIV-004). `planned_trip_id` is kept as text.
 | `position_sequence` | bigint, nullable | the persisted watermark; null until the first position |
 | `lat`, `lon` | double precision, nullable | last known position |
 | `recorded_at` | timestamptz, nullable | of that position; staleness is measured from it |
-| `position_trip_id` | text, nullable | the trip the last position named |
-| `trip_known` | boolean | false when that trip did not match the active timetable |
+| `position_trip_id` | text, nullable | the trip the last position named; diagnostic only, `VehicleSnapshot.trip_id` comes from `current_trip_id` |
+| `trip_known` | boolean | false when `current_trip_id` does not match the active timetable; set with it |
 | `status` | text, nullable | `in_service`, `breakdown`, `out_of_service` |
 | `status_sequence` | bigint, nullable | status with the highest sequence wins |
-| `current_trip_id` | text, nullable | trip this vehicle is running, for rule (b) and `VehicleSnapshot.delay_seconds` |
+| `current_trip_id` | text, nullable | trip this vehicle is running, for rule (b) and `VehicleSnapshot.trip_id`, `trip_known` and `delay_seconds`, which all refer to it |
 | `current_trip_sequence` | bigint, nullable | sequence of the message that last set `current_trip_id` |
 | `updated_at` | timestamptz | |
 
@@ -29,7 +29,8 @@ Status likewise with `status_sequence`. `current_trip_id` is updated only by mes
 a trip field (positions and stop events; status messages never touch it), and only when the message's
 sequence is greater than `current_trip_sequence` (or that is null): it becomes the message's trip,
 or null for a position with no trip, and `current_trip_sequence` becomes the message's sequence. It is
-updated whether or not the trip matches the active timetable. Positions are not kept historically (FR-45: raw pings live
+updated whether or not the trip matches the active timetable, and `trip_known` is set in the same
+update from the same lookup (true when there is no trip). Positions are not kept historically (FR-45: raw pings live
 only in the stream).
 
 ## `telemetry_inbox` — processed operational events, permanent (LIV-006, LIV-007, FR-45)
