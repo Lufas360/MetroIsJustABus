@@ -44,6 +44,17 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET /api/v1/admin/occupancy` | Op | 012 (FR-29 exact view) |
 | `GET /api/v1/admin/audit` | Ad | 013 (FR-46) |
 
+## core-api, new routes proposed by 004 (proposed, pending Miguel's review)
+
+Not approved. Each route answers `501` naming FR-15 until Miguel approves its row
+(`specs/004-live-tracking-delays/contracts/http-api.md`, LIV-012).
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/live` | P (proposed, pending Miguel's review) | 004 (FR-15, Server-Sent Events) |
+| `GET /api/v1/live/trips` | P (proposed, pending Miguel's review) | 004 (FR-15, LIV-013) |
+| `GET /api/v1/live/trips/{dated_trip_id}` | P (proposed, pending Miguel's review) | 004 (FR-15, LIV-013) |
+
 ## Other services
 
 | Service and route | Access | Verified how |
