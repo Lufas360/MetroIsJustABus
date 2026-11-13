@@ -74,7 +74,7 @@ Responses carry an `OrderResponse` unless stated otherwise:
 | 409 Conflict | `idempotency_conflict`: key used with different content, or key belongs to another account; the provider's own `409` for the same key | `ApiError`, no order change |
 | 422 Unprocessable | `invalid_request`: missing or non-UUID `Idempotency-Key`, unknown or inactive `ticket_type_id`, missing card, unknown body field | `ApiError`; no order is created |
 | 401 / 403 | no valid session / wrong role | `ApiError`; no order is created |
-| 503 | `database_unavailable` | `ApiError`; no order is created |
+| 503 | `database_unavailable` | `ApiError`; no order is created only when the failure happens before the order row exists. After that point (including a provider approval whose result was not saved) the outcome is unknown: the client keeps the same `Idempotency-Key` and retries or queries `GET /api/v1/orders/{id}` with it |
 
 Client guidance: on `202` or on any network failure, **replay the same request with the same
 key** or poll `GET /api/v1/orders/{id}`; never generate a new key for the same intent. A new
