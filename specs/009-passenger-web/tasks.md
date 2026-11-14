@@ -1,24 +1,65 @@
-# Tasks: passenger web first increment
+# Tasks: passenger web public browsing implementation
 
-Status: proposed 2026-11-12; no implementation or human approval is claimed.
-Scope: FR-01, FR-01.3 and NET-022 attribution consumption. See `spec.md` and `plan.md`.
+Updated 2026-11-14. Implementation branch: 009-passenger-web-impl, stacked on #63.
+The earlier append-only development notes are consolidated here; their actual
+checks, corrections and human steering remain in docs/evidence/ai-log.csv and Git
+history. Completed local tasks are not complete feature Built/Dev approvals.
 
-- [x] T001 Inspect current web scaffold, network contract and project dependency tracker.
-- [x] T002 Draft bounded acceptance criteria and implementation plan for line/stop browsing.
-- [ ] T003 Obtain 009 spec/plan review under `docs/team-plan.md`; resolve the 001 Plan
-  tracker inconsistency using the merged PR evidence. Record reviewer and actual decision.
-- [ ] T004 After T003, mirror consumed network DTOs and extend the existing HTTP client.
-- [ ] T005 Implement `/network`: line selection, variant selection, ordered stops,
-  attributions, accessible loading/empty/error states and independent retry actions.
-- [ ] T006 Validate UI interactions, including fast switching A to B with reversed
-  response order, stale errors, unmount cleanup, 404, 503, empty results and retry.
-  Verify that line markers use the API-provided colors and code/name remain visible.
-- [ ] T007 Run the required README checks and a real Compose browser walkthrough;
-  record results honestly, with unavailable checks marked unverified.
-- [ ] T008 Review the diff with André, record actual human feedback in the evidence
-  log, and prepare a focused PR through GitButler. Do not tick complete 009a or Dev.
+## Delivered locally
 
-Consistency review (document inspection, 2026-11-12): each proposed UI behavior is
-covered by T004-T006; unchanged backend contracts supply the required fields; 004
-is outside this increment. Human gates and runtime checks remain pending. No measured
-performance or deployment result is claimed.
+- [x] T001 Inspect scaffold, 001 contract and dependency tracker.
+- [x] T002 Specify the bounded first browsing increment.
+- [x] T003 Initial browsing review: Simao and Solays approved #63 on 2026-11-14.
+  This does not approve later implementation extensions or resolve other owners' gates.
+- [x] T004 Mirror consumed network DTOs and extend the HTTP client.
+- [x] T005 Implement public line/variant/ordered-stop browsing with attributions.
+- [x] T006 Test selection, errors, retries, obsolete responses and empty states.
+- [x] T007 Run local web/workspace/container/browser checks; see evidence for each
+  source state, failures, environmental limits and checks not run.
+- [x] T008 Record Andre's actual interface feedback and corrections. Independent
+  code review is still pending and is not inferred from his steering.
+- [x] T009-T014 Add stop/date schedules, static map geometry and readiness handling,
+  API colors, safe stop popups, directional platforms and Portuguese explanation.
+- [x] T015-T021 Add encoded map-to-schedule links, URL validation/restoration and
+  actual-browser checks, with line/variant/stop selection reset.
+- [x] T022-T025 Add direct origin/destination service-date search; match ordered
+  stops within one dated trip, preserve midnight dates and distinguish missing data.
+- [ ] T026 Validate separate arrival fields against the owners' real #64 backend
+  after delivery; frontend optional fields/fallback are prepared without backend edits.
+- [x] T027 Prepare 004 vehicle fields, native SSE snapshots/upserts, polling recovery,
+  signed-delay labels, stale aging and yellow/gray SVG bus symbols.
+- [x] T028 Validate transport errors, duplicate updates, obsolete polls, reconnect,
+  missing snapshot, strict 30-second threshold and unmount against frontend fixtures.
+- [ ] T029 Validate against real activated 004 routes after owners deliver #65/#66.
+- [x] T030 Use a local SVG bus instead of circles; retain gray last-known positions.
+- [x] T031-T032 Implement and check Andre's intermediate below-map flow; superseded
+  by the right-panel layout below, not a second active design.
+- [x] T033 Replace that layout with map-left/right-panel browsing and an accessible
+  hour/minute departure board; retain arrival details, seconds and next-day dates.
+- [x] T034 Validate the final board and reset behavior: 78 frontend tests; Chrome/API
+  comparison for 9 Coimbra B to Serpins departures; desktop no page scroll, mobile
+  390px no horizontal overflow. Source state and full checks are in the evidence log.
+- [x] T035 Consolidate spec, plan and defense guide around the final implementation;
+  preserve historical evidence and keep backend/agent settings out of this PR.
+- [x] T036 Validate the updated-main source state, commit the selected frontend
+  files/evidence and publish a dependent draft PR with actual check results.
+
+## Review and later work
+
+- [ ] Independent review of the implementation and extended 009 scope; do not reuse
+  #63's initial document approvals as blanket approval of this PR.
+- [ ] Complete the applicable 004 contract/access review before calling live
+  integration delivered. Optional arrival source semantics remain owner work in #64.
+- [ ] Tick 009a Built only after the full required implementation is merged with
+  tests/CI/evidence; Dev only after verification on the actual development deployment.
+- [ ] 009b: account, purchase, QR after the corresponding 002/006/007 contracts.
+- [ ] 009c: subscriptions and inbox after 008 Plan.
+- [ ] 009d: passes, occupancy and remaining timezone flows after 011/012 Plan.
+
+No backend, source data, migration, shared contract, deployment or teammate-owned
+feature change is part of this implementation.
+
+Publication validation:395 Rust tests and workspace build passed on updated main;
+Python76 produced71 passes,1 failure3 errors in the Windows/Bash deployment
+harness, and1 skipped opt-in persistence case. All12 service tests passed.
+These limitations are disclosed in the draft; no teammate-owned fix is attempted.

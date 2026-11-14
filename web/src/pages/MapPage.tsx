@@ -1,99 +1,78 @@
-import { useEffect, useRef, useState } from 'react'
-import { Map as MapLibreMap, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl'
+import MapStopBrowser from '../components/MapStopBrowser'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { VehicleSnapshot } from '../api/types'
+import { useRequest } from '../api/useRequest'
+import { useVehicles } from '../api/useVehicles'
+import { vehicleLabel } from './vehicleLabels'
+import NetworkMap from '../components/NetworkMap'
+import NetworkSources from '../components/NetworkSources'
+import Failure from '../components/RequestFailure'
+import { networkGeometry } from './networkGeometry'
 import { vehiclesToGeoJson } from './vehicles'
+import type { ScheduleLink } from './scheduleLinks'
 
-const COIMBRA: [number, number] = [-8.43, 40.211]
-const POLL_MS = 3000
-
-// OpenStreetMap raster tiles: fine for development. Production needs a tile provider
-// whose usage policy allows the expected traffic.
-const STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    osm: {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors',
-    },
-  },
-  layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+async function loadNetwork(signal: AbortSignal) {
+  const lines = await api.lines(signal)
+  return Promise.all(lines.map((line) => api.line(line.id, signal)))
 }
 
-// Live buses (FR-15). Polling is the scaffold; replace with SSE/WebSocket.
-// Real line shapes and stations come next (FR-01.2, FR-01.3).
 export default function MapPage() {
-  const container = useRef<HTMLDivElement>(null)
-  const map = useRef<MapLibreMap | null>(null)
-  const [vehicles, setVehicles] = useState<VehicleSnapshot[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const { result, retry } = useRequest(loadNetwork, 'Uma linha da rede não foi encontrada. Tenta carregar novamente.')
+  const [selectedId, setSelectedId] = useState('')
+  const { vehicles, mode, error } = useVehicles()
+  const network = useMemo(() => networkGeometry(result.state === 'ready'
+    ? result.data.filter((line) => !selectedId || line.id === selectedId) : []), [result, selectedId])
+  const vehicleGeometry = useMemo(() => vehiclesToGeoJson(vehicles), [vehicles])
 
-  useEffect(() => {
-    if (!container.current) return
-    const instance = new MapLibreMap({
-      container: container.current,
-      style: STYLE,
-      center: COIMBRA,
-      zoom: 13.5,
-    })
-    instance.on('load', () => {
-      instance.addSource('vehicles', { type: 'geojson', data: vehiclesToGeoJson([]) })
-      instance.addLayer({
-        id: 'vehicles',
-        type: 'circle',
-        source: 'vehicles',
-        paint: {
-          'circle-radius': 8,
-          'circle-color': ['case', ['get', 'stale'], '#9ca3af', '#2563eb'],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#ffffff',
-        },
-      })
-    })
-    map.current = instance
-    return () => instance.remove()
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      api
-        .vehicles()
-        .then((list) => {
-          if (cancelled) return
-          setVehicles(list)
-          setError(null)
-        })
-        .catch((e: Error) => !cancelled && setError(e.message))
-    load()
-    const timer = setInterval(load, POLL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [])
-
-  useEffect(() => {
-    const source = map.current?.getSource<GeoJSONSource>('vehicles')
-    source?.setData(vehiclesToGeoJson(vehicles))
-  }, [vehicles])
-
-  return (
-    <div className="map-page">
-      <div ref={container} className="map" />
-      <aside className="map-panel">
-        <h2>Autocarros</h2>
-        {error && <p className="error">Dados em tempo real indisponíveis: {error}</p>}
-        <ul>
-          {vehicles.map((v) => (
-            <li key={v.vehicle_id}>
-              {v.vehicle_id} {v.stale ? '· posição desconhecida' : ''}
-            </li>
-          ))}
-        </ul>
-      </aside>
+  return <div className="map-page">
+    <div className="map-main">
+      <NetworkMap network={network} vehicles={vehicleGeometry} />
     </div>
-  )
+    <aside className="map-panel" aria-label="Explorar a rede">
+      <header className="map-controls">
+        <h1>Rede Metrobus</h1>
+        <section aria-label="Linhas no mapa" aria-busy={result.state === 'loading'}>
+          {result.state === 'loading' && <p role="status">A carregar a rede…</p>}
+          {result.state === 'error' && <Failure message={result.message} retry={retry} />}
+          {result.state === 'ready' && (result.data.length === 0 ? <p>Não há linhas disponíveis.</p> : <>
+            <label htmlFor="map-line">Linha no mapa</label>
+            <select id="map-line" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+              <option value="">Todas as linhas</option>
+              {result.data.map((line) => <option key={line.id} value={line.id}>{line.code} — {line.name}</option>)}
+            </select>
+            <ul aria-label="Legenda das linhas">{result.data.filter((line) => !selectedId || selectedId === line.id).map((line) =>
+              <li key={line.id}><span className="line-color" style={{ backgroundColor: line.color }} aria-hidden="true" />{line.code} — {line.name}</li>)}</ul>
+            {result.data.filter((line) => !selectedId || selectedId === line.id).some((line) => line.variants.some((variant) => variant.shape.length < 2))
+              && <p>Alguns percursos não têm traçado disponível; as suas paragens continuam visíveis.</p>}
+            {!selectedId && <details><summary>Paragens visíveis</summary>
+              <ul>{network.stops.features.map((stop) => <li key={JSON.stringify([stop.properties.stopId, stop.geometry.coordinates])}>
+                {stop.properties.name} · {stop.properties.codes}
+                <ul>{(JSON.parse(stop.properties.scheduleLinks) as ScheduleLink[]).map((link) =>
+                  <li key={link.href}><Link to={link.href}>Horários: {link.label}</Link></li>)}</ul>
+              </li>)}</ul>
+            </details>}
+          </>)}
+          <p><Link to="/network">Consultar paragens e horários</Link></p>
+        </section>
+      </header>
+      {result.state === 'ready' && (selectedId
+        ? result.data.filter((line) => line.id === selectedId).map((line) => <MapStopBrowser key={line.id} line={line} />)
+        : <p className="map-stop-hint">Escolhe uma linha para consultar as paragens e as saídas neste painel.</p>)}
+      <details className="vehicle-details"><summary>Autocarros em circulação</summary>
+      <section aria-label="Autocarros">
+        <h2>Autocarros</h2>
+        <p role="status">{mode === 'live' ? 'Atualizações em tempo real ligadas.'
+          : mode === 'connecting' ? 'A ligar as atualizações em tempo real…'
+            : 'Tempo real indisponível. A consultar os autocarros periodicamente.'}</p>
+        <p>Os autocarros amarelos têm posição recente; os cinzentos indicam a última posição conhecida.</p>
+        {error && <p role="alert" className="error">Dados dos autocarros indisponíveis: {error}</p>}
+        <ul>{vehicles.map((vehicle) => <li key={vehicle.vehicle_id}>
+          {vehicleLabel(vehicle)}
+        </li>)}</ul>
+      </section>
+      </details>
+      <NetworkSources />
+    </aside>
+  </div>
 }
