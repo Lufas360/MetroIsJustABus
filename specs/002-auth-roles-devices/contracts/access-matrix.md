@@ -51,7 +51,7 @@ Staff = operator or admin; admin includes everything operator may do.
 | notifications: subscriptions and inbox routes (`/api/v1/subscriptions*`, `/api/v1/notifications*`) | Pa; a passenger reaches only their own | session signature and expiry |
 | notifications: `GET /healthz`, `GET /readyz` | P | none |
 | telemetry-gateway: telemetry ingest | Dv(bus) | `POST /internal/v1/device-keys/verify`, 120 s cache, `device_id` equals `vehicle_id` |
-| payment-mock: charge endpoint | not an end-user route | out of scope for 002; reachable only from `core-api` on the internal network (decision for 006b/Ivo) |
+| payment-mock: charge endpoint | not an end-user route | `core-api` is the intended caller; Compose's shared network does not enforce caller identity |
 | bus-simulator: control API | not an end-user route | out of scope for 002; decision for 003/Luís |
 
 ## Rules the table encodes
