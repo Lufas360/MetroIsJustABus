@@ -5,7 +5,7 @@ mod common;
 
 use std::time::Duration;
 
-use chrono::{TimeDelta, Utc};
+use chrono::{SubsecRound, TimeDelta, Utc};
 use common::live::{run::*, *};
 use contracts::{
     api::{LiveSnapshot, TripEndReason, VehicleSnapshot},
@@ -135,7 +135,9 @@ async fn only_committed_changes_reach_subscribers(pool: PgPool) {
 
 #[sqlx::test]
 async fn a_silent_vehicle_turns_unknown_after_more_than_thirty_seconds(pool: PgPool) {
-    let recorded = Utc::now() - TimeDelta::seconds(5);
+    // Whole seconds: PostgreSQL keeps microseconds and Linux clocks give nanoseconds, so an
+    // untruncated value would be stored slightly earlier than the one the ticks are based on.
+    let recorded = (Utc::now() - TimeDelta::seconds(5)).trunc_subsecs(0);
     send_position(&pool, "bus-01", 1, None, recorded, recorded).await;
     let hub = Hub::default();
     hub.reload(&pool, Utc::now()).await.unwrap();
