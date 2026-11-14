@@ -32,7 +32,7 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 - [x] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
 - [x] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
 - [x] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
-- [ ] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006 (the durable-ledger contract in PR #50 still needs the named approvals, Simão included)
+- [ ] U4 Payment-mock contract with idempotency key agreed (Ivo) -> unblocks 006 (the durable-ledger contract in PR #50 was merged on 2026-11-14 after Miguel's and Simão's approvals; Ivo ticks this box)
 - [x] U5 Seeded test users + static bus/validator device key (Miguel) -> unblocks Luís and André's integration work
 - [ ] U6 Development runner registered and `ENABLE_DEV_DEPLOY=true` (Luís) -> enables every *Dev* box
 
