@@ -121,10 +121,10 @@ ticket. Contracts: `specs/006-ticket-purchase/contracts/`. Settings of `core-api
 | `RECONCILE_INTERVAL_SECS` | `15` | reconciler period |
 | `PURCHASE_FINGERPRINT_SECRET` | committed development default | HMAC key of the order request fingerprint; at least 32 bytes, and the default is refused when `APP_ENV=production` |
 
-`payment-mock` keeps its charges in memory: after it restarts, an approval it had recorded can
-no longer be found, and the order then fails as `payment_not_recorded`. Reconciliation across a
-provider restart is not provided. `core-api` starts without `payment-mock`; purchases answer
-`202` (outcome not yet known) until it is back.
+`payment-mock` keeps its charges in PostgreSQL (database `payment_mock`), so an approval it had
+recorded survives a restart and `core-api` finds it on the lookup. An order fails as
+`payment_not_recorded` only on a `404`. `core-api` starts without `payment-mock`; purchases
+answer `202` (outcome not yet known) until it is back.
 
 ## CI and delivery
 

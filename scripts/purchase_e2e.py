@@ -3,7 +3,8 @@
 Uses only the published contract (specs/006-ticket-purchase/contracts/ and the README's
 development credentials), never core-api source, and only the Python standard library. It
 exercises the real payment-mock with its test cards: purchase, replay, decline, conflict,
-the timeout card, the lost-response card, a provider outage and a NATS outage.
+the timeout card, the lost-response card, a provider outage, a NATS outage and a provider
+restart after a lost response.
 
 The stack must run with short reconciliation settings, or scenario 7 waits for the defaults:
     PENDING_STUCK_SECS=5 RECONCILE_INTERVAL_SECS=2 docker compose up --build -d --wait
@@ -114,6 +115,14 @@ def compose(*arguments):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return result if result.returncode == 0 else None
+
+
+def events_for(ticket_id):
+    """Outbox rows for a ticket, as text; None when docker compose is not available here."""
+    result = compose("exec", "-T", "postgres", "psql", "-U", "metro", "-d", "core", "-tAc",
+                     "SELECT count(*) FROM outbox WHERE payload->'data'->>'ticket_id' = "
+                     f"'{ticket_id}'")
+    return result.stdout.strip() if result else None
 
 
 def main():
@@ -244,6 +253,51 @@ def main():
     else:
         print("SKIP  scenario 11: docker compose is not available to this script")
         skipped.append("11 NATS outage")
+
+    print("== 16. response-lost card, then the provider restarts before the lookup")
+    key16 = uuid.uuid4()
+    status, body = buy(token, key16, RESPONSE_LOST)
+    check("first call is 202 pending", status == 202 and body["state"] == "pending",
+          f"{status} {body}")
+    before_status, before = charge(key16)
+    check("the provider recorded an approval before the restart",
+          before_status == 200 and before.get("status") == "approved", f"{before_status} {before}")
+    if compose("stop", "payment-mock"):
+        try:
+            state_down = order(token, key16)[1].get("state")
+        finally:
+            compose("start", "payment-mock")
+        # The reconciler could have issued the ticket before the provider went down; then the
+        # lookup did not follow the restart and this scenario proves nothing about it.
+        if state_down == "issued":
+            print("      (issued before the provider stopped: not a restart-then-lookup run)")
+            skipped.append("16 restart then lookup: the order was issued before the provider stopped")
+        check("the order is not failed while the provider is down", state_down != "failed",
+              f"{state_down}")
+        up = wait_for("payment-mock to answer", lambda: call("GET", PAYMENT + "/api/v1/charges/" +
+                      str(uuid.uuid4()))[0] == 404, seconds=90)
+        check("the provider is back", bool(up))
+        after_status, after = charge(key16)
+        check("the same approved charge is found after the restart",
+              after_status == 200 and after.get("charge_id") == before.get("charge_id"),
+              f"{after_status} {after}")
+        settled = wait_for("the order to be issued after the restart",
+                           lambda: order(token, key16)[1].get("state") == "issued", seconds=90)
+        final = order(token, key16)[1]
+        check("the order is issued, not failed", bool(settled) and final.get("state") == "issued",
+              f"{final}")
+        status, body = buy(token, key16, RESPONSE_LOST)
+        check("a same-key replay is 200 with the same ticket",
+              status == 200 and body.get("ticket_id") == final.get("ticket_id"), f"{status} {body}")
+        check("exactly one ticket for the order", len(tickets_of(token, key16)) == 1,
+              f"{len(tickets_of(token, key16))}")
+        check("the provider still has the same single charge",
+              charge(key16)[1].get("charge_id") == before.get("charge_id"))
+        count = events_for(final.get("ticket_id"))
+        check("exactly one event for the ticket", count == "1", f"{count}")
+    else:
+        print("SKIP  scenario 16: docker compose is not available to this script")
+        skipped.append("16 provider restart after a lost response")
 
     print()
     if skipped:
