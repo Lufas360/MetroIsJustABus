@@ -355,3 +355,51 @@ async fn the_current_trip_follows_the_highest_sequence_that_names_a_trip(pool: P
     send_position(&pool, "bus-01", 8, None, at("2026-11-16T08:03:00Z"), now).await;
     assert_eq!(current_trip(&pool, "bus-01").await, (None, Some(8), true));
 }
+
+/// The reactivation window is exactly 30 minutes (LIV-019, research R5): a message recorded
+/// 30 min ago revives a trip ended by silence, one recorded 30 min and 1 s ago does not.
+#[sqlx::test]
+async fn the_reactivation_window_ends_at_exactly_thirty_minutes(pool: PgPool) {
+    load_network(&pool).await;
+    send_position(
+        &pool,
+        "bus-01",
+        1,
+        Some(S1_TRIP),
+        at("2026-11-16T08:00:00Z"),
+        at("2026-11-16T08:00:01Z"),
+    )
+    .await;
+    sweep(&pool, at("2026-11-16T08:31:00Z")).await.unwrap();
+    assert_eq!(state(trip_row(&pool, S1_TRIP).await), ended("silence"));
+
+    let now = at("2026-11-16T09:00:00Z");
+    send_position(
+        &pool,
+        "bus-01",
+        2,
+        Some(S1_TRIP),
+        at("2026-11-16T08:29:59Z"),
+        now,
+    )
+    .await;
+    assert_eq!(
+        state(trip_row(&pool, S1_TRIP).await),
+        ended("silence"),
+        "30 min 1 s ago"
+    );
+    send_position(
+        &pool,
+        "bus-01",
+        3,
+        Some(S1_TRIP),
+        at("2026-11-16T08:30:00Z"),
+        now,
+    )
+    .await;
+    assert_eq!(
+        state(trip_row(&pool, S1_TRIP).await),
+        active(),
+        "exactly 30 min ago"
+    );
+}
