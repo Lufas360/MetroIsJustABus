@@ -104,6 +104,10 @@ stack; checks that need `/api/v1/live` are printed as "not verified" while it an
 python3 scripts/live_e2e.py
 ```
 
+It exits 0 only when every check ran and passed, 1 when a check failed, and 2 when none failed
+but some were not verified, so a run that skipped checks is never reported as a pass. While the
+`/live` routes answer `501` the expected result is therefore 2.
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these

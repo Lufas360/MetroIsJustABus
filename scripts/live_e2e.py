@@ -7,8 +7,10 @@ standard library. Run after `docker compose up -d --wait`:
 It posts telemetry through the gateway as LIVE_E2E_VEHICLE (default bus-03) with the key in
 LIVE_E2E_BUS_KEY (default: the development key Compose gives that bus); the key is never
 printed. It stops and restarts components with `docker compose` and counts rows with psql in
-the postgres container. A check it cannot make is printed as "not verified" with the reason and
-does not fail the run; a check that fails exits with status 1.
+the postgres container. A check it cannot make is printed as "not verified" with the reason.
+
+Exit status: 0 only when every check ran and passed; 1 when any check failed; 2 when none
+failed but some were not verified, so a run that skipped checks never looks like a pass.
 
 Quickstart scenarios 9 to 11: delay through the pipeline, the live stream, position freshness
 (evidence only, not the NFR-12 claim, which feature 015 measures), an outage of telemetry and
@@ -324,8 +326,18 @@ def core_restart(trip, sequence):
     check("the trip ended at its last stop", ended == "ended:last_stop", ended)
 
 
+def exit_status(failed, skipped):
+    """1 for any failure, else 2 for any check not verified, else 0."""
+    if failed:
+        return 1
+    return 2 if skipped else 0
+
+
 def main():
-    status, _, _ = request("GET", f"{CORE}/readyz")
+    try:
+        status, _, _ = request("GET", f"{CORE}/readyz")
+    except OSError as error:
+        raise SystemExit(f"core-api is not reachable at {CORE} ({error}); start the stack first")
     if status != 200:
         raise SystemExit(f"core-api is not ready ({status}); start the stack first")
     sequence = Sequence()
@@ -338,7 +350,7 @@ def main():
     print(f"\n{len(failures)} failed, {len(unverified)} not verified")
     for label in unverified:
         print(f"  not verified: {label}")
-    sys.exit(1 if failures else 0)
+    sys.exit(exit_status(failures, unverified))
 
 
 if __name__ == "__main__":
