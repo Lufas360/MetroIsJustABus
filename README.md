@@ -82,6 +82,28 @@ in Compose, stop the component you are changing and run it on the host, e.g.
 `127.0.0.1` for PostgreSQL and NATS), or `cd web && npm run dev` (Vite proxies `/api`
 to the local services). Use `docker compose down` to stop, `down -v` to also delete data.
 
+## Live tracking and delays
+
+`core-api` consumes bus telemetry from NATS (feature 004, `specs/004-live-tracking-delays/`):
+positions keep a persisted watermark per bus; stop and status events are deduplicated by identity
+and stop events are compared with the active timetable, storing the scheduled time used and a
+signed delay (negative when early). Routes:
+
+- `GET /api/v1/vehicles`: each bus with its last position, `stale` ("position unknown" after more
+  than 30 s), `status`, and `trip_id`, `trip_known` and `delay_seconds` of its current trip.
+- `GET /api/v1/live`: Server-Sent Events. Events: `snapshot` (first, and again after any resync),
+  `vehicle`, `trip` and `trip_ended`.
+- `GET /api/v1/live/trips` and `GET /api/v1/live/trips/{dated_trip_id}`: active trips, and one
+  trip with its observed stop events.
+
+The three `/live` routes answer `501` naming FR-15 until their access-matrix rows are approved
+(`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
+stack; checks that need `/api/v1/live` are printed as "not verified" while it answers `501`:
+
+```sh
+python3 scripts/live_e2e.py
+```
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these
