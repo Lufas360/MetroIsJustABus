@@ -43,8 +43,16 @@ pub fn init_tracing() {
 
 /// Creates a pool that connects lazily, so the service starts without the database.
 pub fn connect_db(url: &str) -> Result<PgPool, sqlx::Error> {
+    connect_db_with_max_connections(url, 10)
+}
+
+/// Creates a lazy PostgreSQL pool with a caller-selected connection limit.
+pub fn connect_db_with_max_connections(
+    url: &str,
+    max_connections: u32,
+) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(3))
         .connect_lazy(url)
 }

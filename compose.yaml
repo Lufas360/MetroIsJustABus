@@ -104,6 +104,7 @@ services:
     build: { context: ., args: { BINARY: payment-mock } }
     environment:
       <<: *rust-env
+      DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/payment_mock
     ports:
       - "${BIND_HOST:-127.0.0.1}:${PAYMENT_PORT:-8085}:8080"
 

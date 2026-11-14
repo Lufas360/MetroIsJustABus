@@ -1626,6 +1626,8 @@ dependencies = [
  "axum",
  "contracts",
  "platform",
+ "serde_json",
+ "sqlx",
  "tokio",
  "tracing",
  "uuid",

@@ -68,6 +68,17 @@ def probe(name, variable):
     assert get_json(url(variable, "/healthz")) == {"status": "ok", "service": name}
 
 
+def payment_mock_ready():
+    try:
+        with urllib.request.urlopen(url("PAYMENT_PORT", "/readyz"), timeout=5) as response:
+            return response.status == 200
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == 503:
+            return False
+        raise
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--core-only", action="store_true")
@@ -81,6 +92,10 @@ if __name__ == "__main__":
     if not args.core_only:
         for name, variable in SERVICES.items():
             probe(name, variable)
+        eventually(
+            "payment-mock PostgreSQL migrations",
+            payment_mock_ready,
+        )
         with urllib.request.urlopen(url("WEB_PORT", "/"), timeout=5) as response:
             assert "MetroIsJustABus" in response.read().decode()
         assert len(get_json(url("WEB_PORT", "/api/v1/lines"))) == 5

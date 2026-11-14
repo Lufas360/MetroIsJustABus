@@ -57,6 +57,11 @@ jobs:
         run: cargo build --workspace --locked
       - name: Service integration and failure tests
         run: python3 -m unittest discover -s tests -v
+      # Durable provider storage and recovery (feature 006b, PM-007..PM-010).
+      - name: Payment-mock PostgreSQL process tests
+        run: python3 -m unittest discover -s tests -p 'test_payment_mock_persistence.py' -v
+        env:
+          PAYMENT_MOCK_RUN_POSTGRES_TESTS: "1"
       - name: Check documentation
         run: cargo doc --workspace --no-deps --locked
         env:
