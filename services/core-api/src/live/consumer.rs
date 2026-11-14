@@ -270,6 +270,7 @@ pub async fn apply_in(
                 None => {
                     store::apply_status(conn, &report.vehicle_id, report.status, checked.sequence)
                         .await?;
+                    store::notify(conn, "vehicle", &report.vehicle_id).await?;
                     Ok(Outcome::Applied)
                 }
             }

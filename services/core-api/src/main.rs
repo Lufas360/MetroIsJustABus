@@ -64,6 +64,8 @@ async fn main() -> Result<(), BoxError> {
     tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
     tokio::spawn(live::consume_operational(js, db.clone(), active));
     tokio::spawn(live::lifecycle::run_sweeper(db.clone()));
+    tokio::spawn(state.live.clone().run(db.clone()));
+    tokio::spawn(state.live.clone().run_ticks());
 
     let bootstrap_status = state.bootstrap.clone();
     let network_status = state.network.clone();

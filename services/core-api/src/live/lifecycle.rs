@@ -71,12 +71,18 @@ pub async fn on_telemetry(
     let mut trips: Vec<&str> = previous.iter().map(String::as_str).collect();
     trips.extend(matched.map(|trip| trip.dated_trip_id.as_str()));
     trips.sort_unstable();
-    for dated_trip_id in trips {
+    for &dated_trip_id in &trips {
         if previous.as_deref() == Some(dated_trip_id) {
             end_if_current_vehicle(conn, dated_trip_id, message, now).await?;
         } else if let Some(trip) = matched {
             on_matched_trip(conn, trip, message, now).await?;
         }
+    }
+    // The hub re-reads what may have changed, on commit only (research R7). A `trip`
+    // notification also covers the vehicles on that trip.
+    store::notify(conn, "vehicle", message.vehicle_id).await?;
+    for dated_trip_id in trips {
+        store::notify(conn, "trip", dated_trip_id).await?;
     }
 
     if let (Some((stop_id, kind)), Some(Err(reason))) = (message.stop, &lookup) {
@@ -290,6 +296,7 @@ pub async fn sweep(db: &PgPool, now: DateTime<Utc>) -> Result<usize, sqlx::Error
                 None,
             )
             .await?;
+            store::notify(&mut tx, "trip", &dated_trip_id).await?;
             ended += 1;
         }
         tx.commit().await?;

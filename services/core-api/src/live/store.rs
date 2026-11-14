@@ -263,6 +263,27 @@ type VehicleRow = (
     Option<i32>,
 );
 
+const VEHICLE_COLUMNS: &str = "SELECT v.vehicle_id, v.current_trip_id, v.lat, v.lon, v.recorded_at,
+        v.status, v.trip_known, CASE WHEN t.state = 'active' THEN t.delay_seconds END
+    FROM vehicle_live v
+    LEFT JOIN live_trips t ON t.dated_trip_id = v.current_trip_id
+    WHERE v.position_sequence IS NOT NULL";
+
+fn vehicle(row: VehicleRow, now: DateTime<Utc>) -> VehicleSnapshot {
+    let (vehicle_id, trip_id, lat, lon, recorded_at, status, trip_known, delay) = row;
+    VehicleSnapshot {
+        vehicle_id,
+        trip_id,
+        lat,
+        lon,
+        recorded_at,
+        stale: is_stale(recorded_at, now),
+        status: status.as_deref().and_then(parse_status),
+        trip_known,
+        delay_seconds: delay.map(i64::from),
+    }
+}
+
 /// Vehicles with a position, ordered by id, with `stale` computed against `now` (LIV-002).
 /// `trip_id`, `trip_known` and `delay_seconds` all describe the vehicle's current trip, and the
 /// delay is that trip's only while it is active (contracts/http-api.md).
@@ -270,34 +291,50 @@ pub async fn list_vehicles(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
 ) -> Result<Vec<VehicleSnapshot>, sqlx::Error> {
-    let rows: Vec<VehicleRow> = sqlx::query_as(
-        "SELECT v.vehicle_id, v.current_trip_id, v.lat, v.lon, v.recorded_at, v.status, v.trip_known,
-                CASE WHEN t.state = 'active' THEN t.delay_seconds END
-         FROM vehicle_live v
-         LEFT JOIN live_trips t ON t.dated_trip_id = v.current_trip_id
-         WHERE v.position_sequence IS NOT NULL
-         ORDER BY v.vehicle_id",
-    )
+    let rows: Vec<VehicleRow> = sqlx::query_as(&format!("{VEHICLE_COLUMNS} ORDER BY v.vehicle_id"))
+        .fetch_all(conn)
+        .await?;
+    Ok(rows.into_iter().map(|row| vehicle(row, now)).collect())
+}
+
+/// One vehicle as listed by [`list_vehicles`]; `None` until it has a position.
+pub async fn vehicle_snapshot(
+    conn: &mut PgConnection,
+    vehicle_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<VehicleSnapshot>, sqlx::Error> {
+    let row: Option<VehicleRow> =
+        sqlx::query_as(&format!("{VEHICLE_COLUMNS} AND v.vehicle_id = $1"))
+            .bind(vehicle_id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.map(|row| vehicle(row, now)))
+}
+
+/// Vehicles whose current trip is `dated_trip_id`, ordered by id (hub fan-out, research R7).
+pub async fn vehicles_on_trip(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Vec<VehicleSnapshot>, sqlx::Error> {
+    let rows: Vec<VehicleRow> = sqlx::query_as(&format!(
+        "{VEHICLE_COLUMNS} AND v.current_trip_id = $1 ORDER BY v.vehicle_id"
+    ))
+    .bind(dated_trip_id)
     .fetch_all(conn)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(vehicle_id, trip_id, lat, lon, recorded_at, status, trip_known, delay)| {
-                VehicleSnapshot {
-                    vehicle_id,
-                    trip_id,
-                    lat,
-                    lon,
-                    recorded_at,
-                    stale: is_stale(recorded_at, now),
-                    status: status.as_deref().and_then(parse_status),
-                    trip_known,
-                    delay_seconds: delay.map(i64::from),
-                }
-            },
-        )
-        .collect())
+    Ok(rows.into_iter().map(|row| vehicle(row, now)).collect())
+}
+
+/// Tells every instance's hub that a vehicle or trip row changed. PostgreSQL delivers it only
+/// when the transaction commits, and folds repeats of the same payload in one transaction.
+pub async fn notify(conn: &mut PgConnection, kind: &str, id: &str) -> Result<(), sqlx::Error> {
+    let payload = serde_json::json!({ "kind": kind, "id": id }).to_string();
+    sqlx::query("SELECT pg_notify('live_changes', $1)")
+        .bind(payload)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// A trip row as locked for one change (research R5).
@@ -621,6 +658,23 @@ pub async fn list_live_trips(conn: &mut PgConnection) -> Result<Vec<LiveTrip>, s
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(live_trip).collect())
+}
+
+/// A trip as the hub needs it: the `LiveTrip`, whether it is active, and why it ended.
+pub async fn live_trip_state(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+) -> Result<Option<(LiveTrip, bool, Option<TripEndReason>)>, sqlx::Error> {
+    let row: Option<LiveTripRow> =
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+            .bind(dated_trip_id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(row.map(|row| {
+        let active = row.6 == "active";
+        let reason = row.7.as_deref().and_then(TripEndReason::parse);
+        (live_trip(row), active, reason)
+    }))
 }
 
 /// One trip, active or ended, with its matched stop events in stop order, arrival first.

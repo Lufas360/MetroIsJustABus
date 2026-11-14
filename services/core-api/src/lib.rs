@@ -36,6 +36,8 @@ pub struct AppState {
     pub network: Arc<network::NetworkStatus>,
     pub payment: Arc<dyn purchase::payment::PaymentClient>,
     pub purchase: Arc<bootstrap::PurchaseConfig>,
+    /// Live push state of this instance (feature 004, research R7).
+    pub live: live::hub::Hub,
 }
 
 impl AppState {
@@ -62,6 +64,7 @@ impl AppState {
             network: Arc::default(),
             payment: Arc::new(payment),
             purchase: Arc::new(purchase),
+            live: live::hub::Hub::default(),
         })
     }
 
