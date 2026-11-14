@@ -112,7 +112,9 @@ this load (a stop event every few tens of seconds per bus).
 - **(a) last stop**: a matched arrival or departure at the trip's highest `position` ends it
   (`last_stop`).
 - **Current vehicle**: `live_trips.vehicle_id` is the vehicle of the message naming the trip with the
-  latest `recorded_at` (ties by sequence). With a replacement bus it alternates between the two.
+  latest `recorded_at`: it changes only when a message's `recorded_at` is strictly greater than
+  `last_telemetry_at`, and on a tie the current vehicle stays, because sequences of different
+  vehicles are not comparable. With a replacement bus it alternates between the two.
 - **(b) vehicle moved on**: `vehicle_live` keeps the vehicle's current trip and the sequence that last
   named it. A message from that vehicle with a higher sequence naming another trip, or a position with
   no trip, ends the previous trip (`vehicle_moved_on`) **only if that vehicle is the trip's current

@@ -74,7 +74,7 @@ recorded_at)` for the trip detail route. No `UPDATE` is ever issued on this tabl
 | `dated_trip_id` | text PK | |
 | `planned_trip_id`, `service_date` | text, date | |
 | `line_id` | text | copied at activation, for the live list |
-| `vehicle_id` | text | current vehicle: of the message naming it with the latest `(recorded_at, sequence)`; alternates with a replacement bus; not changed by messages that do not revive an ended trip |
+| `vehicle_id` | text | current vehicle: changes to the vehicle of a message naming the trip only when its `recorded_at` is strictly greater than `last_telemetry_at`; on a tie the current vehicle stays, because sequences of different vehicles are not comparable; alternates with a replacement bus; not changed by messages that do not revive an ended trip |
 | `state` | text | `active` or `ended` |
 | `ended_reason` | text, nullable | `last_stop`, `vehicle_moved_on`, `silence`; set only when `ended` |
 | `activated_at`, `ended_at` | timestamptz | `ended_at` nullable |
