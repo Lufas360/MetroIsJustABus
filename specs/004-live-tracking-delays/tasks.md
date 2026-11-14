@@ -163,11 +163,11 @@ helper; spec US4 scenarios 1 to 4 are already covered by T023 in US2.
 
 ### Tests for User Story 4
 
-- [ ] T035 [P] [US4] Outage test in `services/core-api/tests/live_delay_log.rs` with injected `now` (quickstart 8, delay-feed "After a core outage"): a backlog older than 30 minutes processed after the sweeper runs gives `trip_ended(silence)` then `trip_activated` when a message within the window arrives; a trip that started and ended inside the backlog logs both with old causes.
+- [X] T035 [P] [US4] Outage test in `services/core-api/tests/live_delay_log.rs` with injected `now` (quickstart 8, delay-feed "After a core outage"): a backlog older than 30 minutes processed after the sweeper runs gives `trip_ended(silence)` then `trip_activated` when a message within the window arrives; a trip that started and ended inside the backlog logs both with old causes.
 
 ### Implementation for User Story 4
 
-- [ ] T036 [US4] Add a read helper `live::store::delay_log_after(tx, cursor, limit)` returning entries in `seq` order, with a doc comment restating guarantee 4 of [contracts/delay-feed.md](contracts/delay-feed.md) (per trip, `seq` follows commit order; across trips it does not), for 005 to build on.
+- [X] T036 [US4] Add a read helper `live::store::delay_log_after(tx, cursor, limit)` returning entries in `seq` order, with a doc comment restating guarantee 4 of [contracts/delay-feed.md](contracts/delay-feed.md) (per trip, `seq` follows commit order; across trips it does not), for 005 to build on.
 
 **Checkpoint**: all stories work; 005 has its input.
 

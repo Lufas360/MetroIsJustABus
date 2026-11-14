@@ -8,10 +8,12 @@ use common::{
     count,
     live::{run::*, *},
 };
+use contracts::api::TripEndReason;
 use contracts::telemetry::StopEventKind::{Arrival, Departure};
 use core_api::live::{
     consumer::{Outcome, apply_in, handle_operational_at},
     lifecycle::sweep,
+    store::delay_log_after,
 };
 use sqlx::PgPool;
 
@@ -257,5 +259,187 @@ async fn a_writer_waiting_on_the_trip_lock_logs_after_the_holder_commits(pool: P
             ("delay_changed", Some(60), None),
             ("delay_changed", Some(120), None),
         ]
+    );
+}
+
+/// T035, delay-feed "After a core outage": the sweeper runs before the backlog, so a trip ends
+/// by silence and is activated again by backlog messages inside the window; a trip that started
+/// and ended inside the backlog logs both, with the old events as causes.
+#[sqlx::test]
+async fn a_backlog_after_a_long_outage_logs_silence_then_activation(pool: PgPool) {
+    load_network(&pool).await;
+    send_position(
+        &pool,
+        "bus-01",
+        1,
+        Some(S1_TRIP),
+        at("2026-11-16T08:00:00Z"),
+        at("2026-11-16T08:00:01Z"),
+    )
+    .await;
+
+    // Core comes back at 09:00 after a long outage; the sweeper runs first.
+    let back = at("2026-11-16T09:00:00Z");
+    sweep(&pool, back).await.unwrap();
+    // Backlog of bus-01: one message older than 30 minutes, then one inside the window.
+    send_position(
+        &pool,
+        "bus-01",
+        2,
+        Some(S1_TRIP),
+        at("2026-11-16T08:05:00Z"),
+        back,
+    )
+    .await;
+    send_position(
+        &pool,
+        "bus-01",
+        3,
+        Some(S1_TRIP),
+        at("2026-11-16T08:40:00Z"),
+        back,
+    )
+    .await;
+    // Backlog of bus-02: a whole trip that ran during the outage.
+    stop(
+        &pool,
+        "bus-02",
+        1,
+        S1_TRIP_2,
+        "s1-a",
+        Departure,
+        at("2026-11-16T09:01:00Z"),
+        at("2026-11-16T10:00:00Z"),
+    )
+    .await;
+    stop(
+        &pool,
+        "bus-02",
+        2,
+        S1_TRIP_2,
+        "s1-b",
+        Arrival,
+        at("2026-11-16T09:12:00Z"),
+        at("2026-11-16T10:00:00Z"),
+    )
+    .await;
+
+    let log: Vec<(String, String, Option<String>, Option<uuid::Uuid>)> = sqlx::query_as(
+        "SELECT dated_trip_id, change, ended_reason, cause_event_id FROM trip_delay_log ORDER BY seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let first: Vec<_> = log
+        .iter()
+        .filter(|e| e.0 == S1_TRIP)
+        .map(|e| (e.1.as_str(), e.2.as_deref()))
+        .collect();
+    assert_eq!(
+        first,
+        [
+            ("trip_activated", None),
+            ("trip_ended", Some("silence")),
+            ("trip_activated", None)
+        ]
+    );
+    let second: Vec<_> = log.iter().filter(|e| e.0 == S1_TRIP_2).collect();
+    let changes: Vec<_> = second
+        .iter()
+        .map(|e| (e.1.as_str(), e.2.as_deref()))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            ("trip_activated", None),
+            ("delay_changed", None),
+            ("delay_changed", None),
+            ("trip_ended", Some("last_stop"))
+        ]
+    );
+    let old_events: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT event_id FROM stop_events WHERE dated_trip_id = $1 ORDER BY sequence",
+    )
+    .bind(S1_TRIP_2)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        second[0].3,
+        Some(old_events[0]),
+        "activated by the first backlog event"
+    );
+    assert_eq!(
+        second[3].3,
+        Some(old_events[1]),
+        "ended by the last backlog event"
+    );
+}
+
+/// T036: the read helper for 005 returns entries after a cursor, in `seq` order, up to a limit.
+#[sqlx::test]
+async fn the_log_is_read_after_a_cursor_in_seq_order(pool: PgPool) {
+    load_network(&pool).await;
+    let now = at("2026-11-16T09:20:00Z");
+    stop(
+        &pool,
+        "bus-01",
+        1,
+        S1_TRIP,
+        "s1-a",
+        Departure,
+        at("2026-11-16T08:01:00Z"),
+        now,
+    )
+    .await;
+    stop(
+        &pool,
+        "bus-02",
+        1,
+        S1_TRIP_2,
+        "s1-a",
+        Departure,
+        at("2026-11-16T09:02:00Z"),
+        now,
+    )
+    .await;
+    stop(
+        &pool,
+        "bus-01",
+        2,
+        S1_TRIP,
+        "s1-b",
+        Arrival,
+        at("2026-11-16T08:13:00Z"),
+        now,
+    )
+    .await;
+
+    let mut conn = pool.acquire().await.unwrap();
+    let all = delay_log_after(&mut conn, 0, 100).await.unwrap();
+    let seqs: Vec<i64> = all.iter().map(|e| e.seq).collect();
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
+    assert_eq!(all.len(), 6);
+    assert_eq!(
+        (
+            all[5].dated_trip_id.as_str(),
+            all[5].change.as_str(),
+            all[5].delay_seconds,
+            all[5].ended_reason
+        ),
+        (
+            S1_TRIP,
+            "trip_ended",
+            Some(180),
+            Some(TripEndReason::LastStop)
+        )
+    );
+    let page = delay_log_after(&mut conn, seqs[1], 2).await.unwrap();
+    assert_eq!(page.iter().map(|e| e.seq).collect::<Vec<_>>(), &seqs[2..4]);
+    assert!(
+        delay_log_after(&mut conn, seqs[5], 10)
+            .await
+            .unwrap()
+            .is_empty()
     );
 }

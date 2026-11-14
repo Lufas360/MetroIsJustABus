@@ -729,3 +729,73 @@ pub async fn live_trip_detail(
             .collect(),
     }))
 }
+
+/// One entry of the delay feed (contracts/delay-feed.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DelayLogEntry {
+    pub seq: i64,
+    pub dated_trip_id: String,
+    /// `trip_activated`, `delay_changed` or `trip_ended`.
+    pub change: String,
+    pub delay_seconds: Option<i32>,
+    pub ended_reason: Option<TripEndReason>,
+    pub cause_event_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+type DelayLogRow = (
+    i64,
+    String,
+    String,
+    Option<i32>,
+    Option<String>,
+    Option<Uuid>,
+    DateTime<Utc>,
+);
+
+/// Up to `limit` entries with `seq > cursor`, in `seq` order, for feature 005 to build on.
+///
+/// Guarantee 4 of `contracts/delay-feed.md`: **per dated trip**, `seq` order equals commit
+/// order, because every writer holds the trip's row lock while it draws `seq`. **Across trips
+/// it does not**: two transactions on different trips may commit in the opposite order of their
+/// `seq`, and rolled-back transactions leave gaps. A reader that stores only the highest `seq`
+/// it has seen can therefore skip an entry that commits later with a lower `seq`; read only
+/// entries older than a short settle time, or keep a cursor per trip.
+pub async fn delay_log_after(
+    conn: &mut PgConnection,
+    cursor: i64,
+    limit: i64,
+) -> Result<Vec<DelayLogEntry>, sqlx::Error> {
+    let rows: Vec<DelayLogRow> = sqlx::query_as(
+        "SELECT seq, dated_trip_id, change, delay_seconds, ended_reason, cause_event_id, created_at
+         FROM trip_delay_log WHERE seq > $1 ORDER BY seq LIMIT $2",
+    )
+    .bind(cursor)
+    .bind(limit)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
+                seq,
+                dated_trip_id,
+                change,
+                delay_seconds,
+                ended_reason,
+                cause_event_id,
+                created_at,
+            )| {
+                DelayLogEntry {
+                    seq,
+                    dated_trip_id,
+                    change,
+                    delay_seconds,
+                    ended_reason: ended_reason.as_deref().and_then(TripEndReason::parse),
+                    cause_event_id,
+                    created_at,
+                }
+            },
+        )
+        .collect())
+}
