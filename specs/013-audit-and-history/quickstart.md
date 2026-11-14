@@ -41,6 +41,10 @@ Targeted files, one per spec story:
 
 ## Manual scenarios (against Compose)
 
+`python3 scripts/audit_e2e.py` runs scenarios 1 to 5 against a running `core-api` (`CORE_URL`
+overrides the address) and exits non-zero on any failed check. Scenarios 6 and 7 need database
+access and are run by hand, as below.
+
 1. **Staff change is recorded (Story 1).** As admin, `POST $CORE/api/v1/admin/devices` to register
    `bus-09`, issue a key, revoke it. Then
    `GET $CORE/api/v1/admin/audit?subject=bus-09` shows the registration and the key issue with
@@ -61,11 +65,14 @@ Targeted files, one per spec story:
    `UPDATE audit_log SET kind = 'x';`, `DELETE FROM audit_log;` and `TRUNCATE audit_log;` each fail
    with an AUD-005 message. This runs as the table owner, which can still drop the trigger; the
    plan records that limit (research R4).
-7. **Outage (edge case, NFR-10).** Stop the `core` database, then browse `GET /api/v1/lines`
-   (still served from the embedded snapshot where 001 provides one) and attempt a staff change:
-   the change is refused with `503` and nothing is recorded; after the database returns, the
-   change succeeds with one entry. Any step that cannot be shown this way is reported as
-   unverified.
+7. **Outage (edge case, NFR-10).** With a valid administrator session in hand, stop the `core`
+   database and attempt a staff change (`POST /api/v1/admin/devices`): it is refused with `503`
+   `database_unavailable`, and after the database returns `GET .../audit?subject=<that id>` shows
+   no entry for the refused attempt. Repeat the change: it succeeds and exactly one entry exists.
+   Routes that read the database, including the public schedule routes, also answer `503` while
+   it is down; that is feature 001's behaviour and 013 does not change it. NFR-10 is about
+   notifications, telemetry and payment being down, not the core database. Any step that cannot be
+   shown this way is reported as unverified.
 
 ## Expected evidence
 

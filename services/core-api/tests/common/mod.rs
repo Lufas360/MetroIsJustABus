@@ -197,6 +197,109 @@ pub async fn count(pool: &PgPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
+/// One row of `audit_log`, read back for assertions (feature 013).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditRow {
+    pub id: i64,
+    pub kind: String,
+    pub actor_kind: String,
+    pub actor_id: Option<String>,
+    pub actor_role: Option<String>,
+    pub subject_kind: Option<String>,
+    pub subject_id: Option<String>,
+    pub before: Option<Value>,
+    pub after: Option<Value>,
+    pub address: Option<String>,
+}
+
+type AuditTuple = (
+    i64,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Every audit entry, oldest first.
+pub async fn audit_rows(pool: &PgPool) -> Vec<AuditRow> {
+    let rows = sqlx::query_as::<_, AuditTuple>(
+        "SELECT id, kind, actor_kind, actor_id, actor_role, subject_kind, subject_id,
+                before::text, after::text, address
+         FROM audit_log ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let json = |text: Option<String>| text.map(|t| serde_json::from_str(&t).unwrap());
+    rows.into_iter()
+        .map(
+            |(
+                id,
+                kind,
+                actor_kind,
+                actor_id,
+                actor_role,
+                subject_kind,
+                subject_id,
+                before,
+                after,
+                address,
+            )| {
+                AuditRow {
+                    id,
+                    kind,
+                    actor_kind,
+                    actor_id,
+                    actor_role,
+                    subject_kind,
+                    subject_id,
+                    before: json(before),
+                    after: json(after),
+                    address,
+                }
+            },
+        )
+        .collect()
+}
+
+/// The entries of one kind, oldest first.
+pub async fn audit_rows_of(pool: &PgPool, kind: &str) -> Vec<AuditRow> {
+    audit_rows(pool)
+        .await
+        .into_iter()
+        .filter(|row| row.kind == kind)
+        .collect()
+}
+
+/// Every column of every entry as one text, for scans that must find no secret.
+pub async fn audit_dump(pool: &PgPool) -> String {
+    sqlx::query_scalar::<_, String>(
+        "SELECT coalesce(string_agg(t::text, E'\\n' ORDER BY t.id), '') FROM audit_log t",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A sink that refuses every event, to prove an action fails closed when its entry cannot be
+/// stored (AUD-004).
+pub struct FailingSink;
+
+impl SecurityEventSink for FailingSink {
+    fn record<'a>(
+        &'a self,
+        _conn: &'a mut PgConnection,
+        _event: SecurityEvent,
+    ) -> BoxFuture<'a, Result<(), sqlx::Error>> {
+        Box::pin(async { Err(sqlx::Error::Protocol("the audit log is unavailable".into())) })
+    }
+}
+
 /// State wired to `fake`: the real HTTP client with a 400 ms provider timeout, a 3 s lease
 /// and a 120 s stuck limit. `tweak` may change the purchase settings first.
 pub fn purchase_state(

@@ -221,6 +221,8 @@ pub enum VerifyKeyResponse {
 pub enum SecurityEventKind {
     SignIn,
     SignInFailed,
+    /// A sign-in refused by the rate limit before its password was checked (AUD-014).
+    SignInThrottled,
     PasswordChanged,
     AccountCreated,
     AccountDisabled,
@@ -231,12 +233,175 @@ pub enum SecurityEventKind {
     DeviceKeyRevoked,
 }
 
-/// `actor` and `subject` are ids (account uuid, device id, key uuid), or the attempted
-/// email for a failed sign-in (persisted only by feature 013; logs hash or omit it).
+/// `actor` and `subject` are ids (account uuid, device id, key uuid). For a failed or
+/// throttled sign-in `actor` is a keyed fingerprint of the attempted email (`email#...`),
+/// never the email as typed (AUD-013). No `actor` means the system itself acted.
+///
+/// Specified in `specs/013-audit-and-history/contracts/audit-events.md`. Outside this crate
+/// an event can only be built with the constructors below, so `before` and `after` always
+/// have one of the fixed shapes of that document and never hold a secret (AUD-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SecurityEvent {
     pub occurred_at: DateTime<Utc>,
     pub kind: SecurityEventKind,
     pub actor: Option<String>,
     pub subject: Option<String>,
+    /// Role of the acting account, when the actor is an account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_role: Option<Role>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<serde_json::Value>,
+    /// Network address of the request; only ever set for an operator or administrator actor
+    /// (AUD-015), see [`SecurityEvent::with_address`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// Longest network address kept on an event.
+pub const MAX_EVENT_ADDRESS_LENGTH: usize = 64;
+
+impl SecurityEvent {
+    fn new(kind: SecurityEventKind) -> Self {
+        Self {
+            occurred_at: Utc::now(),
+            kind,
+            actor: None,
+            subject: None,
+            actor_role: None,
+            before: None,
+            after: None,
+            address: None,
+        }
+    }
+
+    fn by_account(mut self, actor: Uuid, role: Role) -> Self {
+        self.actor = Some(actor.to_string());
+        self.actor_role = Some(role);
+        self
+    }
+
+    fn about(mut self, subject: impl ToString) -> Self {
+        self.subject = Some(subject.to_string());
+        self
+    }
+
+    /// Replaces the time, for tests that need a known instant.
+    pub fn at(mut self, occurred_at: DateTime<Utc>) -> Self {
+        self.occurred_at = occurred_at;
+        self
+    }
+
+    /// Keeps `address` only when the actor is an operator or administrator, and drops the
+    /// placeholder `unknown`, empty text and anything longer than
+    /// [`MAX_EVENT_ADDRESS_LENGTH`] (AUD-015). Passenger, fingerprint and system events never
+    /// carry an address.
+    pub fn with_address(mut self, address: &str) -> Self {
+        let staff = matches!(self.actor_role, Some(Role::Operator | Role::Admin));
+        let address = address.trim();
+        let usable = !address.is_empty()
+            && address != "unknown"
+            && address.len() <= MAX_EVENT_ADDRESS_LENGTH;
+        self.address = (staff && usable).then(|| address.to_owned());
+        self
+    }
+
+    pub fn sign_in(account: Uuid, role: Role) -> Self {
+        Self::new(SecurityEventKind::SignIn)
+            .by_account(account, role)
+            .about(account)
+    }
+
+    /// `fingerprint` is the keyed fingerprint of the attempted email; `account` is the
+    /// account that email belongs to, when it has one.
+    pub fn sign_in_failed(fingerprint: &str, account: Option<Uuid>) -> Self {
+        Self::fingerprinted(SecurityEventKind::SignInFailed, fingerprint, account)
+    }
+
+    pub fn sign_in_throttled(fingerprint: &str, account: Option<Uuid>) -> Self {
+        Self::fingerprinted(SecurityEventKind::SignInThrottled, fingerprint, account)
+    }
+
+    fn fingerprinted(kind: SecurityEventKind, fingerprint: &str, account: Option<Uuid>) -> Self {
+        let mut event = Self::new(kind);
+        event.actor = Some(fingerprint.to_owned());
+        event.subject = account.map(|id| id.to_string());
+        event
+    }
+
+    /// A password is a secret, so the event records that it changed and nothing more.
+    pub fn password_changed(account: Uuid, role: Role) -> Self {
+        Self::new(SecurityEventKind::PasswordChanged)
+            .by_account(account, role)
+            .about(account)
+    }
+
+    pub fn staff_password_set(admin: Uuid, target: Uuid) -> Self {
+        Self::new(SecurityEventKind::StaffPasswordSet)
+            .by_account(admin, Role::Admin)
+            .about(target)
+    }
+
+    /// `actor` is the creator and its role; `None` means the system created the account
+    /// (the first administrator). Self-registration passes the new account as its own actor.
+    pub fn account_created(actor: Option<(Uuid, Role)>, account: Uuid, role: Role) -> Self {
+        let event = Self::new(SecurityEventKind::AccountCreated).about(account);
+        let mut event = match actor {
+            Some((id, actor_role)) => event.by_account(id, actor_role),
+            None => event,
+        };
+        event.after = Some(serde_json::json!({ "role": role }));
+        event
+    }
+
+    pub fn account_disabled(admin: Uuid, target: Uuid) -> Self {
+        let mut event = Self::new(SecurityEventKind::AccountDisabled)
+            .by_account(admin, Role::Admin)
+            .about(target);
+        event.before = Some(serde_json::json!({ "disabled": false }));
+        event.after = Some(serde_json::json!({ "disabled": true }));
+        event
+    }
+
+    pub fn device_registered(
+        admin: Uuid,
+        device_id: &str,
+        device_type: DeviceType,
+        name: &str,
+    ) -> Self {
+        let mut event = Self::new(SecurityEventKind::DeviceRegistered)
+            .by_account(admin, Role::Admin)
+            .about(device_id);
+        event.after = Some(serde_json::json!({ "device_type": device_type, "name": name }));
+        event
+    }
+
+    pub fn device_disabled(admin: Uuid, device_id: &str) -> Self {
+        let mut event = Self::new(SecurityEventKind::DeviceDisabled)
+            .by_account(admin, Role::Admin)
+            .about(device_id);
+        event.before = Some(serde_json::json!({ "disabled": false }));
+        event.after = Some(serde_json::json!({ "disabled": true }));
+        event
+    }
+
+    /// `key_hint` is the non-secret display prefix, never the key.
+    pub fn device_key_issued(admin: Uuid, device_id: &str, key_id: Uuid, key_hint: &str) -> Self {
+        let mut event = Self::new(SecurityEventKind::DeviceKeyIssued)
+            .by_account(admin, Role::Admin)
+            .about(key_id);
+        event.after = Some(serde_json::json!({ "device_id": device_id, "key_hint": key_hint }));
+        event
+    }
+
+    pub fn device_key_revoked(admin: Uuid, key_id: Uuid) -> Self {
+        let mut event = Self::new(SecurityEventKind::DeviceKeyRevoked)
+            .by_account(admin, Role::Admin)
+            .about(key_id);
+        event.before = Some(serde_json::json!({ "revoked": false }));
+        event.after = Some(serde_json::json!({ "revoked": true }));
+        event
+    }
 }

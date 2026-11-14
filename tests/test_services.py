@@ -186,6 +186,7 @@ class ServicesTest(unittest.TestCase):
             ("POST", "/api/v1/orders"),
             ("POST", "/api/v1/admin/lines"),
             ("GET", "/api/v1/admin/staff"),
+            ("GET", "/api/v1/admin/audit"),
         )
         for method, path in sample:
             with self.subTest(route=f"{method} {path}"):

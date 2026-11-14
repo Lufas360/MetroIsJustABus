@@ -11,13 +11,13 @@ table; no existing table changes. Decisions are in [research.md](research.md).
 | `occurred_at` | `timestamptz NOT NULL` | UTC, stamped when the event is built |
 | `kind` | `text NOT NULL` | `CHECK (kind ~ '^[a-z][a-z_]{2,63}$')`; the known list lives in code so later features add kinds without a migration |
 | `actor_kind` | `text NOT NULL` | `CHECK (actor_kind IN ('account','device','email_fingerprint','system'))` |
-| `actor_id` | `text NULL` | account uuid, device id, or `email#...` fingerprint; `NULL` only for `system` (`CHECK`) |
+| `actor_id` | `text NULL` | account uuid, device id, or `email#...` fingerprint; `NULL` only for `system` (`CHECK`); an `account` actor is a lower-case uuid (`CHECK`), so the read route can join it safely |
 | `actor_role` | `text NULL` | snapshot for accounts: `passenger`, `operator`, `admin`; `NULL` otherwise |
 | `subject_kind` | `text NULL` | `account`, `device`, `device_key`; `NULL` when there is none |
-| `subject_id` | `text NULL` | account uuid, device id or key uuid; both subject columns are set or both `NULL` (`CHECK`) |
+| `subject_id` | `text NULL` | account uuid, device id or key uuid; both subject columns are set or both `NULL` (`CHECK`); an `account` subject is a lower-case uuid (`CHECK`) |
 | `before` | `jsonb NULL` | shapes per kind in [contracts/audit-events.md](contracts/audit-events.md) |
 | `after` | `jsonb NULL` | same; `CHECK (octet_length(before::text) <= 4096)` and the same for `after` |
-| `address` | `text NULL` | `CHECK (address IS NULL OR actor_role IN ('operator','admin'))` and `char_length(address) <= 64` (AUD-015) |
+| `address` | `text NULL` | `CHECK (address IS NULL OR coalesce(actor_role IN ('operator','admin'), false))` and `char_length(address) <= 64` (AUD-015). The `coalesce` matters: with no role the `IN` test is `NULL`, which a `CHECK` would let through |
 | `dedupe_key` | `text NULL UNIQUE` | set only for `sign_in_throttled` (R7); `NULL` is not unique-constrained |
 
 Indexes: `(actor_id, id DESC)`, `(subject_id, id DESC)`, `(kind, id DESC)`, `(occurred_at)`.
@@ -35,7 +35,7 @@ and a `system` or fingerprint actor has no row. Read-time joins give the labels 
 | --- | --- | --- | --- | --- | --- |
 | `sign_in` | account / the account | account / the account | none | none | staff only |
 | `sign_in_failed` | `email_fingerprint` / `email#...` | account / the account if the email has one, else none | none | none | never |
-| `sign_in_throttled` | `email_fingerprint` / `email#...` | account / the account if any | none | none | never |
+| `sign_in_throttled` | `email_fingerprint` / `email#...` | none on the sign-in path (nothing is looked up while refusing); the caller's account on the password-change path | none | none | never |
 | `password_changed` | account / the caller | account / the caller | none | none | staff only |
 | `staff_password_set` | account / the admin | account / the staff account | none | none | yes (admin) |
 | `account_created` | account / the admin, `system` for the first administrator, the new account for self-registration | account / the new account | none | `{"role": "..."}` | staff only |

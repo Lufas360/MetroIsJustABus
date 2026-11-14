@@ -28,6 +28,9 @@ Facts about existing code were read from the repository on 2026-11-12.
   A passwords-and-keys scan (SC-003) then checks a short, known list of shapes.
 - **Alternatives**: `serde_json::Value` supplied by handlers (any secret can slip in);
   recording whole rows (includes `password_hash` and `key_hash`).
+- **Dependency**: `serde_json` moves from `dev-dependencies` to `dependencies` of `contracts`
+  (already in the workspace and in `Cargo.lock`; no crypto), because `before` and `after` are
+  JSON values.
 - **Contract version**: `AUTH_CONTRACT_VERSION` is **not** bumped. The constant is stamped into
   every session token (`SessionClaims.ver`), so a bump would invalidate sessions and is a
   consumer-visible change. The additions are optional fields and one new kind, and
@@ -122,8 +125,8 @@ Facts about existing code were read from the repository on 2026-11-12.
 
 - **Decision**: the address comes from the existing `client_address(&headers)`, which reads the
   last `X-Forwarded-For` value that nginx overwrites (002 plan). It is attached only through
-  `SecurityEvent::with_address(role, address)`, which drops the address unless `role` is
-  operator or admin. The table also enforces it:
+  `SecurityEvent::with_address(address)`, which drops the address unless the event's `actor_role`
+  is operator or admin. The table also enforces it:
   `CHECK (address IS NULL OR actor_role IN ('operator', 'admin'))`. An address equal to
   `unknown` is stored as absent.
 - **Rationale**: the privacy rule is enforced in the type and again in the database, so a new

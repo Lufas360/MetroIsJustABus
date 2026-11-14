@@ -14,7 +14,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, devices, network, purchase, routes};
+use crate::{AppState, accounts, audit, devices, network, purchase, routes};
 
 pub struct Entry {
     pub method: &'static str,
@@ -91,7 +91,7 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
     entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
-    entry("GET", "/api/v1/admin/audit", ADMIN, todo_route!(get, "FR-41")),
+    entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
     entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
     entry("POST", "/api/v1/admin/staff", ADMIN, || post(accounts::create_staff)),

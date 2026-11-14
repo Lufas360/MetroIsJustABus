@@ -69,6 +69,9 @@ services:
       RECONCILE_INTERVAL_SECS: ${RECONCILE_INTERVAL_SECS:-15}
       # Development default; core-api refuses it when APP_ENV=production (research R2).
       PURCHASE_FINGERPRINT_SECRET: ${PURCHASE_FINGERPRINT_SECRET:-dev-only-purchase-fingerprint-secret-32b}
+      # Audit log (feature 013): keys the fingerprint stored for a failed sign-in's attempted
+      # email. Development default; core-api refuses it when APP_ENV=production.
+      AUDIT_FINGERPRINT_SECRET: ${AUDIT_FINGERPRINT_SECRET:-dev-only-audit-fingerprint-secret-32b-min}
     depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"

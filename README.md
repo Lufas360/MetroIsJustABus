@@ -126,6 +126,36 @@ recorded survives a restart and `core-api` finds it on the lookup. An order fail
 `payment_not_recorded` only on a `404`. `core-api` starts without `payment-mock`; purchases
 answer `202` (outcome not yet known) until it is back.
 
+## Audit log
+
+`core-api` keeps an append-only audit log (FR-41) of staff changes and security events: who,
+what, when, and for changes the values before and after. Each entry is written in the same
+database transaction as the change it describes, so a change that fails leaves no entry, and
+an audited action is refused with `503` if its entry cannot be stored. Recorded: sign-in,
+failed and rate-limited sign-in, password changes, account creation and disabling, staff
+password resets, device registration and disabling, and device key issue and revoke. The first
+administrator created at start-up is recorded with the system as the actor; the development
+identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
+
+- Administrators read it with `GET /api/v1/admin/audit` (filters `actor`, `subject`, `kind`,
+  `from`, `to`; paging `limit` and `cursor`; times in UTC and Europe/Lisbon). Operators,
+  passengers and devices are refused. Contract: `specs/013-audit-and-history/contracts/`.
+- A failed or rate-limited sign-in stores only a keyed fingerprint of the attempted email
+  (`email#...`), never the text typed. Rotating `AUDIT_FINGERPRINT_SECRET` splits the grouping
+  of attempts at the moment of rotation; entries are not rewritten.
+- A network address is stored only on entries made by operators and administrators.
+- Entries are never changed or deleted by the application: triggers on the table refuse
+  `UPDATE`, `DELETE` and `TRUNCATE`. This is **not** tamper-proof: `core-api` connects as the
+  table owner, and a database administrator can drop the triggers or the table.
+- History visibility for operators and passengers (FR-46) is exposed by the features that
+  produce it. `services/core-api/tests/history_visibility.rs` checks their access classes and
+  lists the producers that are not built yet (validations 007, disruptions 004 and 005,
+  occupancy 012, notifications 008) as pending, not passed.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AUDIT_FINGERPRINT_SECRET` | committed development default | HMAC key of the attempted-email fingerprint; at least 32 bytes, and the default is refused when `APP_ENV=production` |
+
 ## CI and delivery
 
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring

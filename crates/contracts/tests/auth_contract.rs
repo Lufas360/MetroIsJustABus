@@ -174,6 +174,7 @@ fn security_event_kinds_are_snake_case() {
     let expected = [
         (SecurityEventKind::SignIn, "sign_in"),
         (SecurityEventKind::SignInFailed, "sign_in_failed"),
+        (SecurityEventKind::SignInThrottled, "sign_in_throttled"),
         (SecurityEventKind::PasswordChanged, "password_changed"),
         (SecurityEventKind::AccountCreated, "account_created"),
         (SecurityEventKind::AccountDisabled, "account_disabled"),

@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod accounts;
+pub mod audit;
 pub mod bootstrap;
 pub mod devices;
 pub mod http;
@@ -31,6 +32,7 @@ pub struct AppState {
     pub limiter: Arc<ratelimit::RateLimiter>,
     pub passwords: passwords::Passwords,
     pub events: Arc<dyn security_events::SecurityEventSink>,
+    pub throttle: Arc<audit::ThrottleGate>,
     pub bootstrap: Arc<bootstrap::BootstrapStatus>,
     pub active_timetable: network::ActiveTimetable,
     pub network: Arc<network::NetworkStatus>,
@@ -56,7 +58,8 @@ impl AppState {
             auth,
             limiter: Arc::new(ratelimit::RateLimiter::new()),
             passwords: passwords::Passwords::new(),
-            events: Arc::new(security_events::LogSink),
+            events: Arc::new(audit::PgAuditSink),
+            throttle: Arc::new(audit::ThrottleGate::new()),
             bootstrap: Arc::default(),
             active_timetable: network::ActiveTimetable::default(),
             network: Arc::default(),

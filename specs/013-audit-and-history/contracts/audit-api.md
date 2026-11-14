@@ -22,7 +22,9 @@ Query parameters, all optional, combinable:
 | `cursor` | opaque text | the `next_cursor` of the previous page; a cursor that was not issued by the server is `422` |
 
 An invalid filter is `422 invalid_request` and the message names the offending parameter, as the
-006 list route does for `limit`. A filter that matches nothing is `200` with an empty `items`.
+006 list route does for `limit`. A parameter that is not in the table, or that is given twice, is
+refused the same way: a typo must not look like an unfiltered answer. A `+` in an offset that
+arrives as a space is read as the `+` it was. A filter that matches nothing is `200` with an empty `items`.
 
 ### `200 OK`
 
@@ -46,8 +48,8 @@ An invalid filter is `422 invalid_request` and the message names the offending p
 ```
 
 - Newest first. `next_cursor` is absent on the last page.
-- `occurred_at` is UTC; `occurred_at_local` carries the Europe/Lisbon offset in force at that
-  instant, including across daylight saving changes (AUD-009, NFR-11).
+- `occurred_at` is UTC; `occurred_at_local` is the same instant to the second, with the
+  Europe/Lisbon offset in force then, including across daylight saving changes (AUD-009, NFR-11).
 - `actor.kind` is `account`, `device`, `email_fingerprint` or `system`; `role` appears for
   accounts. `label` is the email for staff accounts and the device name for devices; it is absent
   for passengers, fingerprints and `system`.
