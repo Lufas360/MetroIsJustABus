@@ -2,9 +2,13 @@
 //! `#[sqlx::test]`, so tests never see each other's rows.
 #![allow(dead_code)] // Each test file uses a different subset.
 
+pub mod fake_payment;
 pub mod network;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -14,7 +18,9 @@ use axum::{
 use contracts::auth::{DeviceType, Role, SecurityEvent};
 use core_api::{
     AppState, access,
-    bootstrap::{AuthConfig, DEV_SERVICE_TOKEN, DEV_SESSION_SECRET},
+    bootstrap::{
+        AuthConfig, DEV_FINGERPRINT_SECRET, DEV_SERVICE_TOKEN, DEV_SESSION_SECRET, PurchaseConfig,
+    },
     devices::key_hash,
     passwords::Passwords,
     security_events::SecurityEventSink,
@@ -28,6 +34,16 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const SERVICE_TOKEN: &str = DEV_SERVICE_TOKEN;
+
+/// The request fingerprint under the development secret, as `purchase_state` configures it.
+pub fn fingerprint(account: Uuid, ticket_type_id: &str, card_number: &str) -> Vec<u8> {
+    core_api::purchase::saga::fingerprint(
+        DEV_FINGERPRINT_SECRET.as_bytes(),
+        account,
+        ticket_type_id,
+        card_number,
+    )
+}
 
 /// Records every event so tests can assert what was emitted.
 #[derive(Clone, Default)]
@@ -179,4 +195,42 @@ pub async fn insert_key(pool: &PgPool, device_id: &str, key: &str) -> Uuid {
 
 pub async fn count(pool: &PgPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+/// State wired to `fake`: the real HTTP client with a 400 ms provider timeout, a 3 s lease
+/// and a 120 s stuck limit. `tweak` may change the purchase settings first.
+pub fn purchase_state(
+    pool: PgPool,
+    fake: &fake_payment::FakePayment,
+    tweak: impl FnOnce(&mut PurchaseConfig),
+) -> AppState {
+    let mut config = PurchaseConfig {
+        payment_url: fake.url.clone(),
+        payment_timeout: Duration::from_millis(400),
+        order_lease: Duration::from_secs(3),
+        pending_stuck: Duration::from_secs(120),
+        reconcile_interval: Duration::from_secs(1),
+        fingerprint_secret: DEV_FINGERPRINT_SECRET.into(),
+    };
+    tweak(&mut config);
+    state(pool).with_purchase_config(config)
+}
+
+/// A passenger account and its `Authorization` header value.
+pub async fn passenger(pool: &PgPool, email: &str) -> (Uuid, String) {
+    let id = insert_account(pool, email, Role::Passenger, "a long password").await;
+    (id, bearer(id, Role::Passenger))
+}
+
+/// `POST /api/v1/orders` for `ticket_type_id` with `card` under `key`.
+pub async fn buy(api: &Api, token: &str, key: Uuid, ticket_type_id: &str, card: &str) -> Reply {
+    api.post(
+        "/api/v1/orders",
+        &[
+            ("authorization", token),
+            ("idempotency-key", &key.to_string()),
+        ],
+        serde_json::json!({ "ticket_type_id": ticket_type_id, "card_number": card }),
+    )
+    .await
 }

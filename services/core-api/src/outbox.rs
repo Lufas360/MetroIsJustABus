@@ -11,7 +11,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 /// Records an event to publish once `tx` commits.
-#[allow(dead_code)] // Used by the first domain feature that emits events.
 pub async fn enqueue<T: Event>(
     tx: &mut Transaction<'_, Postgres>,
     envelope: &Envelope<T>,

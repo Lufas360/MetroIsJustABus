@@ -1,7 +1,7 @@
 //! Auth configuration, the production guard, development seeds and the first administrator
 //! (AUTH-016).
 
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 use contracts::auth::{DeviceType, Role};
 use platform::auth::session::MIN_SECRET_BYTES;
@@ -16,6 +16,10 @@ use crate::{
 /// Committed development defaults (Compose, local runs). Never acceptable in production.
 pub const DEV_SESSION_SECRET: &str = "dev-only-session-secret-do-not-use-in-production";
 pub const DEV_SERVICE_TOKEN: &str = "dev-only-service-token";
+/// Development default of `PURCHASE_FINGERPRINT_SECRET`. Never acceptable in production.
+pub const DEV_FINGERPRINT_SECRET: &str = "dev-only-purchase-fingerprint-secret-32b";
+/// Shortest accepted `PURCHASE_FINGERPRINT_SECRET`.
+pub const MIN_FINGERPRINT_SECRET_BYTES: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -468,5 +472,231 @@ mod tests {
     #[test]
     fn the_development_secret_is_long_enough_for_the_verifier() {
         assert!(DEV_SESSION_SECRET.len() >= MIN_SECRET_BYTES);
+    }
+}
+
+/// Purchase settings read from the environment (feature 006,
+/// `specs/006-ticket-purchase/contracts/purchase-flow.md` "Configuration").
+#[derive(Clone, PartialEq, Eq)]
+pub struct PurchaseConfig {
+    /// Base URL of the payment provider.
+    pub payment_url: String,
+    /// Bound for one provider call.
+    pub payment_timeout: Duration,
+    /// Single-flight lease on an order; must exceed `payment_timeout`.
+    pub order_lease: Duration,
+    /// Age after which "no charge recorded" fails a pending order (clarified: 2 minutes).
+    pub pending_stuck: Duration,
+    /// Period of the reconciler.
+    pub reconcile_interval: Duration,
+    /// Key of the HMAC that fingerprints an order request (research R2). Never logged.
+    pub fingerprint_secret: String,
+}
+
+impl std::fmt::Debug for PurchaseConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PurchaseConfig")
+            .field("payment_url", &self.payment_url)
+            .field("payment_timeout", &self.payment_timeout)
+            .field("order_lease", &self.order_lease)
+            .field("pending_stuck", &self.pending_stuck)
+            .field("reconcile_interval", &self.reconcile_interval)
+            .field("fingerprint_secret", &"<redacted>")
+            .finish()
+    }
+}
+
+impl Default for PurchaseConfig {
+    fn default() -> Self {
+        Self {
+            payment_url: "http://127.0.0.1:8085".into(),
+            payment_timeout: Duration::from_millis(4000),
+            order_lease: Duration::from_secs(15),
+            pending_stuck: Duration::from_secs(120),
+            reconcile_interval: Duration::from_secs(15),
+            fingerprint_secret: DEV_FINGERPRINT_SECRET.into(),
+        }
+    }
+}
+
+/// Why the purchase settings are refused; the service exits instead of starting.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PurchaseConfigError(pub Vec<String>);
+
+impl std::fmt::Display for PurchaseConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid purchase configuration: {}", self.0.join("; "))
+    }
+}
+
+impl std::error::Error for PurchaseConfigError {}
+
+impl PurchaseConfig {
+    pub fn from_env() -> Result<Self, PurchaseConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Reads and validates the settings through `get`, so tests do not touch the process
+    /// environment. A value that is not a positive whole number is refused, not defaulted.
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, PurchaseConfigError> {
+        let defaults = Self::default();
+        let mut problems = Vec::new();
+        let mut number = |key: &str, default: u64| -> u64 {
+            match get(key).filter(|value| !value.is_empty()) {
+                None => default,
+                Some(text) => match text.trim().parse::<u64>() {
+                    Ok(value) if value > 0 => value,
+                    _ => {
+                        problems.push(format!("{key} must be a positive whole number"));
+                        default
+                    }
+                },
+            }
+        };
+        let timeout_ms = number(
+            "PAYMENT_TIMEOUT_MS",
+            defaults.payment_timeout.as_millis() as u64,
+        );
+        let lease_secs = number("ORDER_LEASE_SECS", defaults.order_lease.as_secs());
+        let stuck_secs = number("PENDING_STUCK_SECS", defaults.pending_stuck.as_secs());
+        let interval_secs = number(
+            "RECONCILE_INTERVAL_SECS",
+            defaults.reconcile_interval.as_secs(),
+        );
+        if lease_secs.saturating_mul(1000) <= timeout_ms {
+            problems.push("ORDER_LEASE_SECS must be longer than PAYMENT_TIMEOUT_MS".to_owned());
+        }
+        let fingerprint_secret = get("PURCHASE_FINGERPRINT_SECRET")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| defaults.fingerprint_secret.clone());
+        if fingerprint_secret.len() < MIN_FINGERPRINT_SECRET_BYTES {
+            problems.push(format!(
+                "PURCHASE_FINGERPRINT_SECRET must be at least {MIN_FINGERPRINT_SECRET_BYTES} bytes"
+            ));
+        }
+        let production = get("APP_ENV").is_some_and(|v| v.eq_ignore_ascii_case("production"));
+        if production && fingerprint_secret == DEV_FINGERPRINT_SECRET {
+            problems.push(
+                "PURCHASE_FINGERPRINT_SECRET is the development default and APP_ENV=production"
+                    .to_owned(),
+            );
+        }
+        if problems.is_empty() {
+            Ok(Self {
+                payment_url: get("PAYMENT_MOCK_URL")
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(defaults.payment_url),
+                payment_timeout: Duration::from_millis(timeout_ms),
+                order_lease: Duration::from_secs(lease_secs),
+                pending_stuck: Duration::from_secs(stuck_secs),
+                reconcile_interval: Duration::from_secs(interval_secs),
+                fingerprint_secret,
+            })
+        } else {
+            Err(PurchaseConfigError(problems))
+        }
+    }
+}
+
+#[cfg(test)]
+mod purchase_config_tests {
+    use super::*;
+
+    fn read(
+        pairs: &'static [(&'static str, &'static str)],
+    ) -> Result<PurchaseConfig, PurchaseConfigError> {
+        PurchaseConfig::from_lookup(|key| {
+            pairs
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| (*value).to_owned())
+        })
+    }
+
+    #[test]
+    fn defaults_apply_when_nothing_is_set() {
+        assert_eq!(read(&[]).unwrap(), PurchaseConfig::default());
+        let defaults = PurchaseConfig::default();
+        assert_eq!(defaults.payment_timeout, Duration::from_millis(4000));
+        assert_eq!(defaults.order_lease, Duration::from_secs(15));
+        assert_eq!(defaults.pending_stuck, Duration::from_secs(120));
+        assert_eq!(defaults.reconcile_interval, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn overrides_are_read() {
+        let config = read(&[
+            ("PAYMENT_MOCK_URL", "http://payment-mock:8080"),
+            ("PAYMENT_TIMEOUT_MS", "1000"),
+            ("ORDER_LEASE_SECS", "5"),
+            ("PENDING_STUCK_SECS", "30"),
+            ("RECONCILE_INTERVAL_SECS", "2"),
+        ])
+        .unwrap();
+        assert_eq!(config.payment_url, "http://payment-mock:8080");
+        assert_eq!(config.payment_timeout, Duration::from_millis(1000));
+        assert_eq!(config.order_lease, Duration::from_secs(5));
+        assert_eq!(config.pending_stuck, Duration::from_secs(30));
+        assert_eq!(config.reconcile_interval, Duration::from_secs(2));
+    }
+
+    #[test]
+    fn a_lease_not_longer_than_the_timeout_is_refused() {
+        for pairs in [
+            &[("PAYMENT_TIMEOUT_MS", "15000")][..],
+            &[("PAYMENT_TIMEOUT_MS", "5000"), ("ORDER_LEASE_SECS", "5")][..],
+        ] {
+            let error = read(pairs.to_vec().leak()).unwrap_err();
+            assert!(error.to_string().contains("ORDER_LEASE_SECS"), "{error}");
+        }
+    }
+
+    const SECRET: &str = "a-purchase-fingerprint-secret-of-32-bytes!";
+
+    #[test]
+    fn the_fingerprint_secret_is_read_and_defaults_to_the_development_one() {
+        assert_eq!(
+            read(&[]).unwrap().fingerprint_secret,
+            DEV_FINGERPRINT_SECRET
+        );
+        let config = read(&[("PURCHASE_FINGERPRINT_SECRET", SECRET)]).unwrap();
+        assert_eq!(config.fingerprint_secret, SECRET);
+    }
+
+    #[test]
+    fn a_short_fingerprint_secret_is_refused() {
+        let error = read(&[("PURCHASE_FINGERPRINT_SECRET", "too-short")]).unwrap_err();
+        assert!(
+            error.to_string().contains("PURCHASE_FINGERPRINT_SECRET"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn production_refuses_the_development_fingerprint_secret() {
+        let error = read(&[("APP_ENV", "production")]).unwrap_err();
+        assert!(
+            error.to_string().contains("PURCHASE_FINGERPRINT_SECRET"),
+            "{error}"
+        );
+        let config = read(&[
+            ("APP_ENV", "production"),
+            ("PURCHASE_FINGERPRINT_SECRET", SECRET),
+        ])
+        .unwrap();
+        assert_eq!(config.fingerprint_secret, SECRET);
+    }
+
+    #[test]
+    fn zero_and_unparseable_values_are_refused_not_defaulted() {
+        for (key, value) in [
+            ("PAYMENT_TIMEOUT_MS", "0"),
+            ("ORDER_LEASE_SECS", "abc"),
+            ("PENDING_STUCK_SECS", "-1"),
+            ("RECONCILE_INTERVAL_SECS", "0"),
+        ] {
+            let error = read(vec![(key, value)].leak()).unwrap_err();
+            assert!(error.to_string().contains(key), "{error}");
+        }
     }
 }

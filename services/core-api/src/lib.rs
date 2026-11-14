@@ -10,6 +10,7 @@ pub mod http;
 pub mod network;
 pub mod outbox;
 pub mod passwords;
+pub mod purchase;
 pub mod ratelimit;
 pub mod routes;
 pub mod security_events;
@@ -33,6 +34,8 @@ pub struct AppState {
     pub bootstrap: Arc<bootstrap::BootstrapStatus>,
     pub active_timetable: network::ActiveTimetable,
     pub network: Arc<network::NetworkStatus>,
+    pub payment: Arc<dyn purchase::payment::PaymentClient>,
+    pub purchase: Arc<bootstrap::PurchaseConfig>,
 }
 
 impl AppState {
@@ -41,6 +44,11 @@ impl AppState {
         let verifier = SessionVerifier::new(config.session_secret.as_bytes())?;
         let auth = AuthState::new(verifier, access::CoreResolver::new(db.clone()))
             .with_service_token(&config.service_token);
+        let purchase = bootstrap::PurchaseConfig::default();
+        let payment = purchase::payment::HttpPaymentClient::new(
+            &purchase.payment_url,
+            purchase.payment_timeout,
+        );
         Ok(Self {
             db,
             vehicles: telemetry::LiveVehicles::default(),
@@ -52,12 +60,31 @@ impl AppState {
             bootstrap: Arc::default(),
             active_timetable: network::ActiveTimetable::default(),
             network: Arc::default(),
+            payment: Arc::new(payment),
+            purchase: Arc::new(purchase),
         })
     }
 
     /// Selects the timetable this environment serves (NET-013).
     pub fn with_active_timetable(mut self, active: network::ActiveTimetable) -> Self {
         self.active_timetable = active;
+        self
+    }
+
+    /// Replaces the purchase settings and rebuilds the payment client from them. Call
+    /// [`AppState::with_payment`] afterwards to inject a different client.
+    pub fn with_purchase_config(mut self, config: bootstrap::PurchaseConfig) -> Self {
+        self.payment = Arc::new(purchase::payment::HttpPaymentClient::new(
+            &config.payment_url,
+            config.payment_timeout,
+        ));
+        self.purchase = Arc::new(config);
+        self
+    }
+
+    /// Injects a payment client (tests).
+    pub fn with_payment(mut self, client: Arc<dyn purchase::payment::PaymentClient>) -> Self {
+        self.payment = client;
         self
     }
 }

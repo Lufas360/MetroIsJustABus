@@ -155,15 +155,15 @@ async fn every_route_answers_every_caller_exactly_as_the_matrix_says(pool: PgPoo
 async fn unimplemented_routes_answer_501_with_a_valid_identity(pool: PgPool) {
     let api = Api::new(state(pool.clone()));
     let fixture = fixture(&pool).await;
+    // `POST /api/v1/orders` is implemented by feature 006; the ticket QR is still a scaffold.
     let reply = api
-        .post(
-            "/api/v1/orders",
+        .get(
+            "/api/v1/tickets/x/qr",
             &[("authorization", &fixture.passenger)],
-            json!({}),
         )
         .await;
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.json["requirement"], "FR-19");
+    assert_eq!(reply.json["requirement"], "FR-23");
     let validation = api
         .post(
             "/api/v1/validations",

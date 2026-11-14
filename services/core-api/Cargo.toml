@@ -14,8 +14,10 @@ chrono.workspace = true
 chrono-tz.workspace = true
 contracts.workspace = true
 futures.workspace = true
+hmac.workspace = true
 platform.workspace = true
 rand.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -27,6 +29,7 @@ uuid.workspace = true
 [dev-dependencies]
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -103,6 +103,29 @@ With `APP_ENV=production`, `core-api` refuses to start if any of these defaults 
 is in use; production creates its first administrator from `INITIAL_ADMIN_EMAIL` and
 `INITIAL_ADMIN_PASSWORD` instead. Contract: `specs/002-auth-roles-devices/contracts/`.
 
+## Ticket purchase
+
+`POST /api/v1/orders` buys a single ride (EUR 1.50, stored as 150 cents). The client sends an
+`Idempotency-Key` UUID header and reuses it on every retry of the same purchase; the key is the
+order id and the payment charge key. `GET /api/v1/orders/{id}` shows an order's state,
+`GET /api/v1/tickets` lists the caller's tickets and `GET /api/v1/ticket-types` the prices. A
+background reconciler in `core-api` finishes orders whose payment was approved but that have no
+ticket. Contracts: `specs/006-ticket-purchase/contracts/`. Settings of `core-api`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PAYMENT_MOCK_URL` | `http://127.0.0.1:8085` (Compose: `http://payment-mock:8080`) | payment provider base URL |
+| `PAYMENT_TIMEOUT_MS` | `4000` | bound for one provider call |
+| `ORDER_LEASE_SECS` | `15` | single-flight lease on an order; must exceed the timeout or `core-api` refuses to start |
+| `PENDING_STUCK_SECS` | `120` | age after which "no charge recorded" fails a pending order |
+| `RECONCILE_INTERVAL_SECS` | `15` | reconciler period |
+| `PURCHASE_FINGERPRINT_SECRET` | committed development default | HMAC key of the order request fingerprint; at least 32 bytes, and the default is refused when `APP_ENV=production` |
+
+`payment-mock` keeps its charges in PostgreSQL (database `payment_mock`), so an approval it had
+recorded survives a restart and `core-api` finds it on the lookup. An order fails as
+`payment_not_recorded` only on a `404`. `core-api` starts without `payment-mock`; purchases
+answer `202` (outcome not yet known) until it is back.
+
 ## CI and delivery
 
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring
