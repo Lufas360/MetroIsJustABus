@@ -105,7 +105,7 @@ Other components learn that a ticket was issued without the purchase depending o
 - A crash between order creation and the charge, between the charge and PAID, and between PAID and ISSUED each end in exactly one charge at most and exactly one ticket at most after recovery.
 - A passenger buys several single rides in a row with different keys; each is an independent purchase.
 - The provider returns a conflict for a reused key with a different body: the order is not issued and the situation is reported as an error, not retried blindly.
-- The provider is restarted and loses its in-memory ledger (006b limitation): a lookup that finds nothing is treated as "no charge recorded"; this cannot recover an approval the provider no longer remembers, and the spec does not claim it can.
+- The provider is restarted after recording an approval but before answering (006b durable ledger): the lookup finds the recorded charge and the order ends `issued` with one ticket and one event. While the provider is down or not ready the outcome is unknown, so the order stays `pending` and is retried; only a `404` means no charge recorded.
 - A missing, malformed or non-UUID idempotency key is rejected before any order is created.
 - An unknown ticket type or a client-supplied price is rejected; the price comes from the system, never the request.
 - A disabled or deleted account cannot purchase; its existing tickets are not exposed to other accounts.
@@ -155,7 +155,7 @@ Other components learn that a ticket was issued without the purchase depending o
 
 ## Assumptions and Scope
 
-- The payment provider is the 006b mock, reachable only from the core service on the internal network; it keeps an in-memory ledger, so reconciliation across a provider restart is not claimed.
+- The payment provider is the 006b mock; `core-api` is its intended caller, but Compose's shared network does not enforce caller identity (002 access matrix). Its ledger is durable (PostgreSQL), so reconciliation across a provider restart is in scope and is checked by quickstart scenario 16.
 - Test card numbers come from the 006b [test-card contract](../006b-payment-mock/contracts/test-cards.md). Card details are passed to the provider and never stored in core.
 - Single ride only. The 3-day pass, monthly pass, auto-renewal and refunds are out of scope (feature 011 and stretch).
 - Ticket QR codes, validity windows, validation and the 2-minute rescan rule are feature 007; this feature only creates tickets and exposes the list.

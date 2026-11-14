@@ -58,9 +58,10 @@ Properties the tests assert:
 - it never creates a charge and never issues without a recorded `charge_id`
 - an unreachable provider changes nothing
 
-The provider ledger is in memory (006b). If it restarted, an approved charge is not found and
-the order ends `failed(payment_not_recorded)`. This is a documented limit, not a claim of
-durable reconciliation.
+The provider ledger is durable (006b, PostgreSQL). If the provider restarts after recording an
+approval, the lookup still finds the charge and the order is issued once. While the provider is
+not ready, its `503` (or a refused connection or a timeout) is an unknown outcome: the row is
+left unchanged and retried, never failed. Only `404` means no charge recorded.
 
 ## Event
 

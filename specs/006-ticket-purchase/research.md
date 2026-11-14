@@ -89,10 +89,13 @@ transaction rolls back, including its outbox row.
   instances can run it (TP-010).
 - **Rationale**: closes TP-009 and TP-011 (no ticket without confirmed approval) and keeps
   card data out of storage.
-- **Known limit (from 006b)**: the provider ledger is in memory. After a provider restart a
-  recorded approval cannot be found and the lookup returns `404`; the order then fails as
-  `payment_not_recorded` even though the (mock) provider once approved. This is stated, not
-  fixed, and nothing here claims durable reconciliation.
+- **Provider restart (006b, durable ledger since #61)**: the provider keeps its ledger in
+  PostgreSQL, so a recorded approval survives a restart and the lookup still returns it. While
+  the provider is down or not ready, the lookup is an unknown outcome (`503
+  storage_unavailable`, a refused connection or a timeout): the order is left unchanged and
+  retried, never failed. Only `404` means no charge recorded. Shown for the provider by its own
+  restart test and end to end by quickstart scenario 16; failures of the provider's database
+  beyond a restart are not claimed.
 - **Alternatives**: store the card for later re-charge. Rejected: sensitive data, and the
   charge is the dangerous step. Fail stuck orders only on client demand. Rejected: leaves
   orders pending forever when the passenger leaves.
