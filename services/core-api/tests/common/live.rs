@@ -223,3 +223,90 @@ pub async fn restarted(pool: &PgPool) -> PgPool {
         .await
         .unwrap()
 }
+
+/// Second outbound S1 trip of the mini network on [`MONDAY`]: 09:00, 09:05, 09:10.
+pub const S1_TRIP_2: &str = "S1-out.wd.2@2026-11-16";
+
+pub mod run {
+    //! Calls the handlers with an injected clock and panics on a transient error.
+    use chrono::{DateTime, Utc};
+    use contracts::telemetry::StopEventKind;
+    use core_api::{
+        live::consumer::{Outcome, handle_operational_at, handle_position_at},
+        network::ActiveTimetable,
+    };
+    use sqlx::PgPool;
+
+    pub const ACTIVE: ActiveTimetable = ActiveTimetable::Official;
+
+    pub async fn send_position(
+        pool: &PgPool,
+        vehicle: &str,
+        sequence: u64,
+        trip: Option<&str>,
+        recorded_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Outcome {
+        let bytes = super::position(vehicle, sequence, trip, recorded_at);
+        handle_position_at(pool, ACTIVE, &bytes, now).await.unwrap()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stop(
+        pool: &PgPool,
+        vehicle: &str,
+        sequence: u64,
+        trip: &str,
+        stop: &str,
+        kind: StopEventKind,
+        recorded_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Outcome {
+        let bytes = super::stop_bytes(super::stop_event(
+            vehicle,
+            sequence,
+            trip,
+            stop,
+            kind,
+            recorded_at,
+        ));
+        handle_operational_at(pool, ACTIVE, &bytes, now)
+            .await
+            .unwrap()
+    }
+}
+
+/// `(state, ended_reason, vehicle_id, delay_seconds)` of a dated trip, if it ever became active.
+pub async fn trip_row(
+    pool: &PgPool,
+    dated_trip_id: &str,
+) -> Option<(String, Option<String>, String, Option<i32>)> {
+    sqlx::query_as(
+        "SELECT state, ended_reason, vehicle_id, delay_seconds FROM live_trips WHERE dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+/// `(current_trip_id, current_trip_sequence, trip_known)` of a vehicle.
+pub async fn current_trip(pool: &PgPool, vehicle: &str) -> (Option<String>, Option<i64>, bool) {
+    sqlx::query_as(
+        "SELECT current_trip_id, current_trip_sequence, trip_known FROM vehicle_live WHERE vehicle_id = $1",
+    )
+    .bind(vehicle)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The delay log as `(dated_trip_id, change, delay_seconds, ended_reason)`, in `seq` order.
+pub async fn delay_log(pool: &PgPool) -> Vec<(String, String, Option<i32>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT dated_trip_id, change, delay_seconds, ended_reason FROM trip_delay_log ORDER BY seq",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}

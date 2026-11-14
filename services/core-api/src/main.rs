@@ -61,7 +61,9 @@ async fn main() -> Result<(), BoxError> {
     });
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
     tokio::spawn(purchase::reconcile::run(state.clone()));
-    tokio::spawn(live::consume_positions(js, db.clone(), active));
+    tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
+    tokio::spawn(live::consume_operational(js, db.clone(), active));
+    tokio::spawn(live::lifecycle::run_sweeper(db.clone()));
 
     let bootstrap_status = state.bootstrap.clone();
     let network_status = state.network.clone();

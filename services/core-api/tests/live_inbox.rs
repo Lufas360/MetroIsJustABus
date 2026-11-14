@@ -6,7 +6,7 @@ use common::{count, live::*};
 use contracts::telemetry::{StopEventKind, VehicleStatus};
 use core_api::{
     live::{
-        consumer::{HandlerError, Outcome, handle_operational, handle_position},
+        consumer::{Outcome, handle_operational, handle_position},
         store::Anomaly,
     },
     network::ActiveTimetable,
@@ -193,7 +193,8 @@ async fn undecodable_messages_are_recorded_without_their_bytes(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_valid_stop_event_is_redelivered_until_stop_handling_exists(pool: PgPool) {
+async fn a_redelivered_stop_event_is_stored_once(pool: PgPool) {
+    load_network(&pool).await;
     let bytes = stop_bytes(stop_event(
         "bus-01",
         6,
@@ -202,12 +203,13 @@ async fn a_valid_stop_event_is_redelivered_until_stop_handling_exists(pool: PgPo
         StopEventKind::Arrival,
         at("2026-11-16T08:05:00Z"),
     ));
-    assert!(matches!(
-        handle_operational(&pool, ACTIVE, &bytes).await,
-        Err(HandlerError::StopNotHandled)
-    ));
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM telemetry_inbox").await,
-        0
+        handle_operational(&pool, ACTIVE, &bytes).await.unwrap(),
+        Outcome::Applied
     );
+    assert_eq!(
+        handle_operational(&pool, ACTIVE, &bytes).await.unwrap(),
+        Outcome::Unchanged
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM stop_events").await, 1);
 }

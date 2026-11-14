@@ -3,13 +3,18 @@
 //! Lock order everywhere: the `vehicle_live` row first, then `live_trips` rows in
 //! `dated_trip_id` order (data-model "Lock order").
 
-use chrono::{DateTime, Utc};
-use contracts::{api::VehicleSnapshot, telemetry::VehicleStatus};
+use chrono::{DateTime, NaiveDate, Utc};
+use contracts::{
+    api::{
+        LiveTrip, LiveTripDetail, LiveTripState, ObservedStopEvent, TripEndReason, VehicleSnapshot,
+    },
+    telemetry::{StopEventKind, VehicleStatus},
+};
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::rules::is_stale;
+use super::{matching::TripRef, rules::is_stale};
 
 /// Why a received message produced no effect and was recorded instead (LIV-007).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +126,55 @@ pub async fn record_inbox(
     })
 }
 
+/// The vehicle's current trip before this message (data-model `vehicle_live`).
+#[derive(Debug, Clone, Default)]
+pub struct CurrentTrip {
+    pub trip_id: Option<String>,
+    pub sequence: Option<i64>,
+}
+
+/// Takes the `vehicle_live` row lock, first in the lock order, creating the row if needed.
+pub async fn lock_vehicle(
+    conn: &mut PgConnection,
+    vehicle_id: &str,
+) -> Result<CurrentTrip, sqlx::Error> {
+    sqlx::query("INSERT INTO vehicle_live (vehicle_id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(vehicle_id)
+        .execute(&mut *conn)
+        .await?;
+    let (trip_id, sequence): (Option<String>, Option<i64>) = sqlx::query_as(
+        "SELECT current_trip_id, current_trip_sequence FROM vehicle_live
+         WHERE vehicle_id = $1 FOR UPDATE",
+    )
+    .bind(vehicle_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(CurrentTrip { trip_id, sequence })
+}
+
+/// Sets the current trip and `trip_known` together (data-model `vehicle_live`). The caller has
+/// checked that the sequence is higher than the stored one.
+pub async fn set_current_trip(
+    conn: &mut PgConnection,
+    vehicle_id: &str,
+    trip_id: Option<&str>,
+    sequence: i64,
+    trip_known: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE vehicle_live SET current_trip_id = $2, current_trip_sequence = $3, trip_known = $4,
+             updated_at = now()
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .bind(trip_id)
+    .bind(sequence)
+    .bind(trip_known)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub struct PositionRow<'a> {
     pub vehicle_id: &'a str,
     pub sequence: i64,
@@ -128,30 +182,20 @@ pub struct PositionRow<'a> {
     pub lon: f64,
     pub recorded_at: DateTime<Utc>,
     pub trip_id: Option<&'a str>,
-    pub trip_known: bool,
 }
 
 /// Applies a position only if its sequence is above the persisted watermark (LIV-001): "a
 /// position is applied only with `WHERE position_sequence IS NULL OR position_sequence < $seq`".
-/// Takes the `vehicle_live` row lock. Returns whether it was applied.
+/// The caller holds the row lock ([`lock_vehicle`]). Returns whether it was applied.
 pub async fn apply_position(
     conn: &mut PgConnection,
     row: &PositionRow<'_>,
 ) -> Result<bool, sqlx::Error> {
     let applied = sqlx::query(
-        "INSERT INTO vehicle_live
-             (vehicle_id, position_sequence, lat, lon, recorded_at, position_trip_id, trip_known)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (vehicle_id) DO UPDATE SET
-             position_sequence = EXCLUDED.position_sequence,
-             lat = EXCLUDED.lat,
-             lon = EXCLUDED.lon,
-             recorded_at = EXCLUDED.recorded_at,
-             position_trip_id = EXCLUDED.position_trip_id,
-             trip_known = EXCLUDED.trip_known,
+        "UPDATE vehicle_live SET
+             position_sequence = $2, lat = $3, lon = $4, recorded_at = $5, position_trip_id = $6,
              updated_at = now()
-         WHERE vehicle_live.position_sequence IS NULL
-            OR vehicle_live.position_sequence < EXCLUDED.position_sequence",
+         WHERE vehicle_id = $1 AND (position_sequence IS NULL OR position_sequence < $2)",
     )
     .bind(row.vehicle_id)
     .bind(row.sequence)
@@ -159,7 +203,6 @@ pub async fn apply_position(
     .bind(row.lon)
     .bind(row.recorded_at)
     .bind(row.trip_id)
-    .bind(row.trip_known)
     .execute(conn)
     .await?
     .rows_affected();
@@ -217,34 +260,418 @@ type VehicleRow = (
     DateTime<Utc>,
     Option<String>,
     bool,
+    Option<i32>,
 );
 
 /// Vehicles with a position, ordered by id, with `stale` computed against `now` (LIV-002).
-/// `delay_seconds` stays null until the trip lifecycle exists (tasks T027).
+/// `trip_id`, `trip_known` and `delay_seconds` all describe the vehicle's current trip, and the
+/// delay is that trip's only while it is active (contracts/http-api.md).
 pub async fn list_vehicles(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
 ) -> Result<Vec<VehicleSnapshot>, sqlx::Error> {
     let rows: Vec<VehicleRow> = sqlx::query_as(
-        "SELECT vehicle_id, position_trip_id, lat, lon, recorded_at, status, trip_known
-         FROM vehicle_live WHERE position_sequence IS NOT NULL ORDER BY vehicle_id",
+        "SELECT v.vehicle_id, v.current_trip_id, v.lat, v.lon, v.recorded_at, v.status, v.trip_known,
+                CASE WHEN t.state = 'active' THEN t.delay_seconds END
+         FROM vehicle_live v
+         LEFT JOIN live_trips t ON t.dated_trip_id = v.current_trip_id
+         WHERE v.position_sequence IS NOT NULL
+         ORDER BY v.vehicle_id",
     )
     .fetch_all(conn)
     .await?;
     Ok(rows
         .into_iter()
         .map(
-            |(vehicle_id, trip_id, lat, lon, recorded_at, status, trip_known)| VehicleSnapshot {
-                vehicle_id,
-                trip_id,
-                lat,
-                lon,
-                recorded_at,
-                stale: is_stale(recorded_at, now),
-                status: status.as_deref().and_then(parse_status),
-                trip_known,
-                delay_seconds: None,
+            |(vehicle_id, trip_id, lat, lon, recorded_at, status, trip_known, delay)| {
+                VehicleSnapshot {
+                    vehicle_id,
+                    trip_id,
+                    lat,
+                    lon,
+                    recorded_at,
+                    stale: is_stale(recorded_at, now),
+                    status: status.as_deref().and_then(parse_status),
+                    trip_known,
+                    delay_seconds: delay.map(i64::from),
+                }
             },
         )
         .collect())
+}
+
+/// A trip row as locked for one change (research R5).
+#[derive(Debug, Clone)]
+pub struct TripLock {
+    pub active: bool,
+    pub ended_reason: Option<TripEndReason>,
+    pub vehicle_id: String,
+    pub delay_seconds: Option<i32>,
+    pub delay_key: Option<(DateTime<Utc>, i64)>,
+}
+
+/// Creates the trip as active, taking the lock on the new row. False if it already existed.
+pub async fn insert_trip(
+    conn: &mut PgConnection,
+    trip: &TripRef,
+    vehicle_id: &str,
+    recorded_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let inserted = sqlx::query(
+        "INSERT INTO live_trips (dated_trip_id, planned_trip_id, service_date, line_id, vehicle_id,
+             state, activated_at, last_telemetry_at)
+         VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+         ON CONFLICT (dated_trip_id) DO NOTHING",
+    )
+    .bind(&trip.dated_trip_id)
+    .bind(&trip.planned_trip_id)
+    .bind(trip.service_date)
+    .bind(&trip.line_id)
+    .bind(vehicle_id)
+    .bind(now)
+    .bind(recorded_at)
+    .execute(conn)
+    .await?
+    .rows_affected();
+    Ok(inserted == 1)
+}
+
+type TripLockRow = (
+    String,
+    Option<String>,
+    String,
+    Option<i32>,
+    Option<DateTime<Utc>>,
+    Option<i64>,
+);
+
+pub async fn lock_trip(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+) -> Result<Option<TripLock>, sqlx::Error> {
+    let row: Option<TripLockRow> = sqlx::query_as(
+        "SELECT state, ended_reason, vehicle_id, delay_seconds, delay_recorded_at, delay_sequence
+         FROM live_trips WHERE dated_trip_id = $1 FOR UPDATE",
+    )
+    .bind(dated_trip_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row.map(
+        |(state, ended_reason, vehicle_id, delay_seconds, recorded_at, sequence)| TripLock {
+            active: state == "active",
+            ended_reason: ended_reason.as_deref().and_then(TripEndReason::parse),
+            vehicle_id,
+            delay_seconds,
+            delay_key: recorded_at.zip(sequence),
+        },
+    ))
+}
+
+/// Telemetry naming an active trip: the latest `recorded_at` is kept, and its vehicle becomes
+/// the trip's current vehicle (data-model `live_trips.vehicle_id`).
+pub async fn touch_trip(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    vehicle_id: &str,
+    recorded_at: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE live_trips SET
+             vehicle_id = CASE WHEN $3 > last_telemetry_at THEN $2 ELSE vehicle_id END,
+             last_telemetry_at = GREATEST(last_telemetry_at, $3),
+             updated_at = now()
+         WHERE dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .bind(vehicle_id)
+    .bind(recorded_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn revive_trip(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    vehicle_id: &str,
+    recorded_at: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE live_trips SET state = 'active', ended_reason = NULL, ended_at = NULL,
+             vehicle_id = $2, last_telemetry_at = GREATEST(last_telemetry_at, $3), updated_at = now()
+         WHERE dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .bind(vehicle_id)
+    .bind(recorded_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn end_trip(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    reason: TripEndReason,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE live_trips SET state = 'ended', ended_reason = $2, ended_at = $3, updated_at = now()
+         WHERE dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .bind(reason.as_str())
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn set_trip_delay(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    delay_seconds: i32,
+    event_id: Uuid,
+    recorded_at: DateTime<Utc>,
+    sequence: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE live_trips SET delay_seconds = $2, delay_event_id = $3, delay_recorded_at = $4,
+             delay_sequence = $5, updated_at = now()
+         WHERE dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .bind(delay_seconds)
+    .bind(event_id)
+    .bind(recorded_at)
+    .bind(sequence)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The matched part of a stop event: position on the trip, scheduled time used, signed delay.
+pub struct Matched {
+    pub stop_position: i32,
+    pub scheduled_at: DateTime<Utc>,
+    pub delay_seconds: i32,
+}
+
+pub struct StopRow<'a> {
+    pub event_id: Uuid,
+    pub vehicle_id: &'a str,
+    pub sequence: i64,
+    pub dated_trip_id: &'a str,
+    pub planned_trip_id: Option<&'a str>,
+    pub service_date: Option<NaiveDate>,
+    pub stop_id: &'a str,
+    pub kind: StopEventKind,
+    pub recorded_at: DateTime<Utc>,
+    /// `Ok` when matched, `Err(unmatched_reason)` otherwise.
+    pub outcome: Result<&'a Matched, &'static str>,
+}
+
+fn kind_str(kind: StopEventKind) -> &'static str {
+    match kind {
+        StopEventKind::Arrival => "arrival",
+        StopEventKind::Departure => "departure",
+    }
+}
+
+/// Inserts a stop event. Rows of this table are never updated (FR-44).
+pub async fn insert_stop_event(
+    conn: &mut PgConnection,
+    row: &StopRow<'_>,
+) -> Result<(), sqlx::Error> {
+    let matched = row.outcome.ok();
+    sqlx::query(
+        "INSERT INTO stop_events (event_id, vehicle_id, sequence, dated_trip_id, planned_trip_id,
+             service_date, stop_id, kind, recorded_at, stop_position, scheduled_at, delay_seconds,
+             unmatched_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(row.event_id)
+    .bind(row.vehicle_id)
+    .bind(row.sequence)
+    .bind(row.dated_trip_id)
+    .bind(row.planned_trip_id)
+    .bind(row.service_date)
+    .bind(row.stop_id)
+    .bind(kind_str(row.kind))
+    .bind(row.recorded_at)
+    .bind(matched.map(|m| m.stop_position))
+    .bind(matched.map(|m| m.scheduled_at))
+    .bind(matched.map(|m| m.delay_seconds))
+    .bind(row.outcome.err())
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The lowest position of `stop_id` on the planned trip without a matched event of this kind,
+/// with its elapsed seconds; `Err` with the unmatched reason otherwise (research R4 step 3).
+pub async fn free_stop_position(
+    conn: &mut PgConnection,
+    trip: &TripRef,
+    stop_id: &str,
+    kind: StopEventKind,
+) -> Result<Result<(i32, i32), &'static str>, sqlx::Error> {
+    let free: Option<(i32, i32)> = sqlx::query_as(
+        "SELECT st.position, st.elapsed_seconds FROM stop_times st
+         WHERE st.planned_trip_id = $1 AND st.stop_id = $2
+           AND NOT EXISTS (
+               SELECT 1 FROM stop_events e
+               WHERE e.dated_trip_id = $3 AND e.stop_position = st.position AND e.kind = $4
+                 AND e.unmatched_reason IS NULL)
+         ORDER BY st.position LIMIT 1",
+    )
+    .bind(&trip.planned_trip_id)
+    .bind(stop_id)
+    .bind(&trip.dated_trip_id)
+    .bind(kind_str(kind))
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(found) = free {
+        return Ok(Ok(found));
+    }
+    let on_trip: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM stop_times WHERE planned_trip_id = $1 AND stop_id = $2)",
+    )
+    .bind(&trip.planned_trip_id)
+    .bind(stop_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(Err(if on_trip {
+        "stop_already_recorded"
+    } else {
+        "unknown_stop"
+    }))
+}
+
+pub async fn last_stop_position(
+    conn: &mut PgConnection,
+    planned_trip_id: &str,
+) -> Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar("SELECT max(position) FROM stop_times WHERE planned_trip_id = $1")
+        .bind(planned_trip_id)
+        .fetch_one(conn)
+        .await
+}
+
+/// One entry of the delay feed for 005 (contracts/delay-feed.md). The caller holds the trip's
+/// row lock, so `seq` is drawn under it and follows commit order for this trip.
+pub async fn insert_log(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+    change: &str,
+    delay_seconds: Option<i32>,
+    ended_reason: Option<TripEndReason>,
+    cause_event_id: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO trip_delay_log (dated_trip_id, change, delay_seconds, ended_reason, cause_event_id)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(dated_trip_id)
+    .bind(change)
+    .bind(delay_seconds)
+    .bind(ended_reason.map(TripEndReason::as_str))
+    .bind(cause_event_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+type LiveTripRow = (
+    String,
+    String,
+    String,
+    Option<i32>,
+    Option<DateTime<Utc>>,
+    DateTime<Utc>,
+    String,
+    Option<String>,
+);
+
+/// `(stop_id, stop_position, kind, recorded_at, scheduled_at, delay_seconds)`.
+type ObservedRow = (String, i32, String, DateTime<Utc>, DateTime<Utc>, i32);
+
+const LIVE_TRIP_COLUMNS: &str = "SELECT dated_trip_id, line_id, vehicle_id, delay_seconds,
+    delay_recorded_at, activated_at, state, ended_reason FROM live_trips";
+
+fn live_trip(
+    (dated_trip_id, line_id, vehicle_id, delay, delay_recorded_at, activated_at, _, _): LiveTripRow,
+) -> LiveTrip {
+    LiveTrip {
+        dated_trip_id,
+        line_id,
+        vehicle_id,
+        delay_seconds: delay.map(i64::from),
+        delay_recorded_at,
+        activated_at,
+    }
+}
+
+/// Active trips ordered by id (`GET /api/v1/live/trips`).
+pub async fn list_live_trips(conn: &mut PgConnection) -> Result<Vec<LiveTrip>, sqlx::Error> {
+    let rows: Vec<LiveTripRow> = sqlx::query_as(&format!(
+        "{LIVE_TRIP_COLUMNS} WHERE state = 'active' ORDER BY dated_trip_id"
+    ))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(live_trip).collect())
+}
+
+/// One trip, active or ended, with its matched stop events in stop order, arrival first.
+pub async fn live_trip_detail(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+) -> Result<Option<LiveTripDetail>, sqlx::Error> {
+    let row: Option<LiveTripRow> =
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+            .bind(dated_trip_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let state = if row.6 == "active" {
+        LiveTripState::Active
+    } else {
+        LiveTripState::Ended
+    };
+    let ended_reason = row.7.as_deref().and_then(TripEndReason::parse);
+    let events: Vec<ObservedRow> = sqlx::query_as(
+        "SELECT stop_id, stop_position, kind, recorded_at, scheduled_at, delay_seconds
+         FROM stop_events WHERE dated_trip_id = $1 AND unmatched_reason IS NULL
+         ORDER BY stop_position, kind",
+    )
+    .bind(dated_trip_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(Some(LiveTripDetail {
+        trip: live_trip(row),
+        state,
+        ended_reason,
+        stop_events: events
+            .into_iter()
+            .map(
+                |(stop_id, stop_position, kind, recorded_at, scheduled_at, delay)| {
+                    ObservedStopEvent {
+                        stop_id,
+                        stop_position,
+                        kind: if kind == "arrival" {
+                            StopEventKind::Arrival
+                        } else {
+                            StopEventKind::Departure
+                        },
+                        recorded_at,
+                        scheduled_at,
+                        delay_seconds: i64::from(delay),
+                    }
+                },
+            )
+            .collect(),
+    }))
 }
