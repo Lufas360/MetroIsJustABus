@@ -1,0 +1,35 @@
+--- a/scripts/provision_e2e.py
++++ b/scripts/provision_e2e.py
+@@ -12,12 +12,16 @@
+                     'postgres:17-alpine'], check=True, capture_output=True)
+     try:
+         for _ in range(120):
+-            result = subprocess.run(['docker', 'exec', name, 'pg_isready', '-U', 'metro', '-d', 'core'], capture_output=True)
++            # The image's temporary init server listens only on a Unix socket.
++            # Probe SQL over TCP so initialization has finished before provisioning.
++            result = subprocess.run(['docker', 'exec', name, 'psql', '-h', '127.0.0.1',
++                                     '-U', 'metro', '-d', 'postgres', '-tAc', 'SELECT 1'],
++                                    capture_output=True, text=True)
+             if result.returncode == 0:
+                 break
+             time.sleep(.25)
+         else:
+-            raise AssertionError('isolated PostgreSQL did not start')
++            raise AssertionError(f'isolated PostgreSQL did not start: {result.stderr}')
+ 
+         def sql(text, database='postgres', check=True):
+             return subprocess.run(['docker', 'exec', '-i', name, 'psql', '-U', 'metro', '-d', database,
+@@ -25,8 +29,11 @@
+ 
+         def provision(check=True):
+             content = (Path(__file__).resolve().parents[1] / 'deploy/postgres/provision.sql').read_text()
+-            return subprocess.run(['docker', 'exec', '-i', name, 'psql', '-U', 'metro', '-d', 'postgres',
+-                                   '-v', 'ON_ERROR_STOP=1'], input=content, capture_output=True, text=True, check=check)
++            result = subprocess.run(['docker', 'exec', '-i', name, 'psql', '-U', 'metro', '-d', 'postgres',
++                                    '-v', 'ON_ERROR_STOP=1'], input=content, capture_output=True, text=True)
++            if check and result.returncode:
++                raise AssertionError(f'provisioning failed ({result.returncode}): {result.stderr}')
++            return result
+ 
+         provision()
+         sql('CREATE TABLE retained(value integer); INSERT INTO retained VALUES (42)', 'simulator')
