@@ -1,7 +1,7 @@
 //! 004 T013: matching a dated trip to the active timetable (research R4 steps 1 and 2,
 //! LIV-008, LIV-009).
 
-mod common;
+use crate::common;
 
 use chrono::NaiveDate;
 use common::live::*;

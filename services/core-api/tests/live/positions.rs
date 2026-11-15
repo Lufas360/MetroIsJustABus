@@ -1,6 +1,6 @@
 //! 004 T014: positions and the persisted watermark (LIV-001, US1 scenarios 1 and 4 to 6).
 
-mod common;
+use crate::common;
 
 use common::live::*;
 use core_api::{

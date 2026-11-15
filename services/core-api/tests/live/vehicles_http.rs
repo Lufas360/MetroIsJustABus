@@ -1,7 +1,7 @@
 //! 004 T016: `GET /api/v1/vehicles` (LIV-002, US1 scenarios 1 to 3 and 7) and the proposed
 //! live routes, which answer 501 until their access rows are approved (LIV-012).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use chrono::{TimeDelta, Utc};

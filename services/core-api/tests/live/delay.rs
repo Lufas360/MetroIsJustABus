@@ -1,7 +1,7 @@
 //! 004 T019: stop events matched to the schedule, stored with the scheduled time they were
 //! compared with (LIV-003, LIV-004, LIV-005, LIV-008, LIV-009, LIV-018; quickstart 3, 4, 6, 7).
 
-mod common;
+use crate::common;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use common::{

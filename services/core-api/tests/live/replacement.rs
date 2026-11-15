@@ -1,6 +1,6 @@
 //! 004 T021: a replacement bus (LIV-019 b, spec edge case "Replacement bus"; quickstart 8b).
 
-mod common;
+use crate::common;
 
 use common::live::{run::*, *};
 use contracts::telemetry::StopEventKind::Departure;

@@ -100,7 +100,7 @@ services/core-api/
 ├── src/routes.rs                    # list_vehicles moves to live::handlers
 ├── src/access.rs                    # new route entries (served; rows approved on #65)
 ├── src/main.rs                      # spawn consumers, sweeper and hub
-└── tests/live_*.rs                  # sqlx tests per quickstart scenario
+└── tests/live/                      # one test binary: main.rs, one sqlx module per scenario group
 tests/test_services.py               # SSE route and browsing without NATS
 scripts/live_e2e.py                  # Compose: gateway -> core -> SSE, kill/restart backlog
 specs/002-auth-roles-devices/contracts/access-matrix.md   # three new rows, Miguel's review

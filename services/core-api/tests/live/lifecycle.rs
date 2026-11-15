@@ -1,7 +1,7 @@
 //! 004 T020: when a dated trip is active (LIV-019, research R5, data-model "State transitions"
 //! and `vehicle_live`; quickstart 8).
 
-mod common;
+use crate::common;
 
 use common::{
     count,

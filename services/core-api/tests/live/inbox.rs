@@ -1,6 +1,6 @@
 //! 004 T012: identity deduplication and anomalies (LIV-006, LIV-007, research R3).
 
-mod common;
+use crate::common;
 
 use common::{count, live::*};
 use contracts::telemetry::{StopEventKind, VehicleStatus};

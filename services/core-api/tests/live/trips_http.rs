@@ -2,7 +2,7 @@
 //! await Miguel's review and `access.rs` keeps them at 501; and the trip fields of
 //! `/api/v1/vehicles`, which all describe the vehicle's current trip (quickstart 2b).
 
-mod common;
+use crate::common;
 
 use axum::{Router, http::StatusCode, routing::get};
 use chrono::{TimeDelta, Utc};

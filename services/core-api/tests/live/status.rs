@@ -1,6 +1,6 @@
 //! 004 T015: vehicle status (LIV-010, US1 scenario 7, research R9).
 
-mod common;
+use crate::common;
 
 use common::{Api, count, live::*, state};
 use contracts::telemetry::VehicleStatus;

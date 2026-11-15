@@ -1,7 +1,7 @@
 //! 004 T030: the live hub (research R7, LIV-011, SC-002; quickstart 9 and 9b). Time is
 //! injected through `Hub::tick(now)` (research R10); NOTIFY goes through a real listener.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

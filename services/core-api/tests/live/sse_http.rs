@@ -1,7 +1,7 @@
 //! 004 T031: `GET /api/v1/live` through a router built here, because its access row awaits
 //! Miguel's review and `access.rs` keeps it at 501 (LIV-011, LIV-012, contracts/http-api.md).
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

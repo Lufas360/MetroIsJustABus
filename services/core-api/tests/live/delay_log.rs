@@ -1,6 +1,6 @@
 //! 004 T023: the delay feed for 005 (LIV-014, SC-006, contracts/delay-feed.md).
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 
