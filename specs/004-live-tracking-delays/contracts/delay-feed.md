@@ -26,10 +26,14 @@ Columns are in [data-model.md](../data-model.md#trip_delay_log--feed-for-005-app
    trip holds that trip's `live_trips` row lock before inserting into the log and keeps it until
    commit, so a later transaction on the same trip draws a higher `seq` and commits after
    ([data-model.md](../data-model.md#trip_delay_log--feed-for-005-append-only-liv-014)).
-   **Across trips there is no such order**: two transactions on different trips may commit in the
-   opposite order of their `seq`, and gaps occur (rolled-back transactions). 005 must not assume a
-   gap-free global order; for example, process `seq > cursor` in `seq` order only for rows older than
-   a short settle time, or keep a cursor per trip. 005's plan chooses and tests its rule.
+   **Across trips there is no such order**: transaction A can draw `seq` 10 for trip X and stay open
+   while transaction B draws 11 for trip Y and commits; a reader that keeps one global cursor moves
+   to 11 and never sees 10 when A commits. No waiting time makes a global cursor safe, because no
+   maximum commit delay exists. Gaps also occur (rolled-back transactions).
+   **005 must keep one cursor per dated trip** and read each trip with
+   `live::store::delay_log_after(conn, dated_trip_id, cursor, limit)`, which returns that trip's
+   entries with `seq > cursor` in `seq` order. This is safe because, per trip, `seq` follows commit
+   order. An index on `(dated_trip_id, seq)` serves these reads.
 5. Rows are never updated or deleted.
 
 ## After a core outage

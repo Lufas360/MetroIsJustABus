@@ -4,16 +4,15 @@ Consumers: passenger web 009 (map, delay display), admin console 010 (fleet map)
 `crates/contracts/src/api.rs` with serialisation tests; changes there need review by every affected
 owner (team plan 1.2). Times are RFC 3339 UTC; display in Europe/Lisbon belongs to the client (NFR-11).
 
-## Access (needs new 002 access-matrix rows, reviewed by Miguel)
+## Access (002 access-matrix rows, reviewed by Miguel)
 
-| Route | Proposed access | Status |
+| Route | Access | Status |
 | --- | --- | --- |
 | `GET /api/v1/vehicles` | P | already in the matrix; response extended additively |
-| `GET /api/v1/live` | P | **new row** |
-| `GET /api/v1/live/trips` | P | **new row** |
-| `GET /api/v1/live/trips/{dated_trip_id}` | P | **new row** |
+| `GET /api/v1/live` | P | **proposed**; answers `501` naming FR-15 until Miguel approves the row |
+| `GET /api/v1/live/trips` | P | approved by Miguel on #65 (2026-11-14) |
+| `GET /api/v1/live/trips/{dated_trip_id}` | P | approved by Miguel on #65 (2026-11-14) |
 
-Until Miguel approves the rows, the three new routes are declared and answer `501` naming FR-15.
 No route accepts or returns device credentials (LIV-012).
 
 ## `GET /api/v1/vehicles` (extended, backward compatible)
@@ -99,6 +98,10 @@ Rules:
 - A `vehicle` event with `stale: true` is sent no later than 40 seconds after that vehicle's
   `recorded_at` (SC-002); never at exactly 30 seconds.
 - A slow client that falls behind receives a new `snapshot` instead of the missed events.
+- At most **50 open streams per client address**. The address is the one the 002 sign-in limiter
+  uses (`client_address`: the last `X-Forwarded-For` entry, which passenger-web's nginx sets). A
+  51st stream from the same address answers `429 rate_limited` with `Retry-After: 3`, and core logs
+  one line with the address. A client over the limit can poll `GET /api/v1/vehicles` instead.
 - `503 live_unavailable` with `Retry-After: 3` when the live state is not loaded yet (database not
   reachable since start) or the instance's stream limit (1000) is reached. Browsing routes are not
   affected (LIV-016).
@@ -106,3 +109,4 @@ Rules:
 ## Errors
 
 The existing error body and codes of the platform apply. New code: `live_unavailable` (503).
+`GET /api/v1/live` also uses the existing `rate_limited` (429) for the per-address stream limit.

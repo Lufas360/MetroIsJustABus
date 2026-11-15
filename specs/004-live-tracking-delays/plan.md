@@ -26,7 +26,7 @@ compatible. 004 creates no disruptions (spec Q1, revised). Decisions are in [res
 `sha2`, `chrono`, `chrono-tz`, `uuid`, `futures`, `contracts`, `platform`. No new crate expected; if
 `tokio-stream` turns out to be needed for the SSE body, it is added pinned and noted in the PR
 
-**Storage**: PostgreSQL `core` database, new migration `0006_live_tracking.sql`
+**Storage**: PostgreSQL `core` database, new migration `0007_live_tracking.sql`
 ([data-model.md](data-model.md)); no new store
 
 **Testing**: `cargo test` for pure rules; `#[sqlx::test]` for handlers, concurrency, restart and
@@ -86,7 +86,7 @@ specs/004-live-tracking-delays/
 crates/contracts/src/api.rs          # VehicleSnapshot (+status, trip_known, delay_seconds),
                                      # LiveTrip, LiveTripDetail, ObservedStopEvent, LiveSnapshot, LiveEvent
 services/core-api/
-├── migrations/0006_live_tracking.sql
+├── migrations/0007_live_tracking.sql
 ├── src/live/
 │   ├── mod.rs                       # wiring: consumers, sweeper, hub
 │   ├── rules.rs                     # pure: staleness, dated trip split, delay, lifecycle decisions

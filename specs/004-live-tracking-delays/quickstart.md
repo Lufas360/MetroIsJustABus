@@ -34,9 +34,10 @@ python3 -m unittest discover -s tests -v
 | 8b | Replacement bus: A and B alternate naming trip T; A then reports no trip while it is T's current vehicle, and again while B is; A's late message naming T after T ended; B's next message | `#[sqlx::test]` with injected `now` | T ends only when A was its current vehicle; A's late message does not revive it; B's message reactivates it; log shows one `trip_ended(vehicle_moved_on)` and one `trip_activated`, delay kept | LIV-019, spec edge case "Replacement bus" |
 | 9 | Live stream: snapshot first, position push, unknown transition with no telemetry, delay change, trip end, reconnect | hub tests with paused time, then Compose with `curl -N /api/v1/live` | events in that order; unknown sent within 40 s | US3, SC-002 |
 | 9b | Open `/live`; change trip T's delay with a stop event while bus A, whose current trip is T, sends no new position; then end T | hub tests with paused time | after the `trip` event, a `vehicle` event for A with the new `delay_seconds`; after `trip_ended`, a `vehicle` event for A with `delay_seconds` null | http-api SSE rules |
+| 9c | 50 streams from one client address, then a 51st; one from another address; close one and retry | hub and HTTP tests | the 51st answers `429 rate_limited` with `Retry-After: 3` and core logs the address; the other address is served; after a close the address is served again | http-api SSE rules |
 | 10 | Stop gateway, simulator and NATS; browse lines, stops, trips | Compose | browsing answers; all buses unknown after 30 s; restart restores live data | US3 6, SC-007, LIV-016 |
 | 11 | Core killed while the simulator emits stop events; restart | Compose | backlog processed, stop-event count equals emitted count, no duplicates | LIV-017, SC-007 |
-| 12 | Access: new routes are public, `501` until the access rows are approved | `tests/access_matrix.rs`, `tests/test_services.py` | matrix test matches the reviewed rows | LIV-012 |
+| 12 | Access: the two trip routes are served (approved); `/api/v1/live` answers `501` until its row is approved | `tests/access_matrix.rs`, `tests/test_services.py` | matrix test matches the reviewed rows | LIV-012 |
 
 Scenarios 10 and 11 depend on 003 code (#54 to #57) and on retained operational events (#57). If they
 cannot run, they are reported as unverified, not as passed. NFR-12 load figures (SC-001) are measured

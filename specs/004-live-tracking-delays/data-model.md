@@ -1,6 +1,6 @@
 # Data model: Live Tracking and Delays
 
-Migration `services/core-api/migrations/0006_live_tracking.sql`, `core` database (research R1). All
+Migration `services/core-api/migrations/0007_live_tracking.sql`, `core` database (research R1). All
 times are `timestamptz` in UTC (NFR-11). Identifiers follow 001's
 [identifiers contract](../001-network-and-schedules/contracts/identifiers.md); they are stored as text
 and never parsed, except the dated trip id split in research R4.
@@ -115,6 +115,8 @@ event has `delay_seconds` null. Matched events of an ended trip are stored but d
 | `ended_reason` | text, nullable | with `trip_ended` |
 | `cause_event_id` | uuid, nullable | stop event or message that caused it; null for `silence` |
 | `created_at` | timestamptz | |
+
+Index on `(dated_trip_id, seq)`: 005 reads each trip after its own cursor (contracts/delay-feed.md).
 
 Written only when the state or the current delay actually changes, in the same transaction. Every
 transaction that writes an entry for a trip first holds that trip's `live_trips` row lock (taken by the
