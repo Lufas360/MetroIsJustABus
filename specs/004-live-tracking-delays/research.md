@@ -183,7 +183,17 @@ modules of one service and would need a U3 agreement the spec removed from 004's
   existing `/api/` location (default 60-second read timeout) neither buffers nor closes the stream. No
   change to `web/nginx.conf`.
 - Limits: at most 1000 concurrent streams per instance; beyond that `503 live_unavailable` with
-  `Retry-After`. The hub is not ready until its first load succeeds; until then the stream answers
+  `Retry-After`. 1000 is ten times NFR-12's target of 100 concurrent passengers. At most 50 open
+  streams per client address; beyond that `429 rate_limited` with `Retry-After: 3` and a log line
+  with the address. Why a per-address limit: without it one client could take all 1000 slots and
+  every other passenger would get `503`. Why per address: the route is public, so there is no
+  identity to limit by; the address is the one the 002 sign-in limiter already uses. Why 50: above
+  a classroom of passengers behind one shared Wi-Fi, far below 1000, and within the per-address
+  connection limits used in practice (about 20 to 64). A client over the limit falls back to polling
+  `GET /api/v1/vehicles`. Accepted limits: many users behind one shared NAT count as one address,
+  and the address is trustworthy only because core is reachable only through passenger-web's nginx,
+  which overwrites `X-Forwarded-For`. A limit in nginx was not chosen because `web/nginx.conf` is not
+  004's. The hub is not ready until its first load succeeds; until then the stream answers
   `503 live_unavailable`, and browsing is unaffected (LIV-016). `/vehicles` and `/live/trips` read
   the database directly and do not depend on the hub.
 
