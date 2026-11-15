@@ -67,15 +67,21 @@ async fn vehicles_are_listed_live_or_unknown_with_their_last_position(pool: PgPo
 }
 
 #[sqlx::test]
-async fn the_proposed_live_routes_answer_501_naming_fr_15(pool: PgPool) {
+async fn the_trip_routes_are_served_and_the_stream_still_answers_501(pool: PgPool) {
     let api = Api::new(state(pool));
-    for path in [
-        "/api/v1/live",
-        "/api/v1/live/trips",
-        "/api/v1/live/trips/S1-out.wd.1@2026-11-16",
-    ] {
-        let reply = api.get(path, &[]).await;
-        assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED, "{path}");
-        assert_eq!(reply.json["requirement"], "FR-15", "{path}");
-    }
+    let list = api.get("/api/v1/live/trips", &[]).await;
+    assert_eq!(
+        (list.status, list.json.clone()),
+        (StatusCode::OK, serde_json::json!([]))
+    );
+    let missing = api
+        .get("/api/v1/live/trips/S1-out.wd.1@2026-11-16", &[])
+        .await;
+    assert_eq!(
+        (missing.status, missing.json["error"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found"))
+    );
+    let stream = api.get("/api/v1/live", &[]).await;
+    assert_eq!(stream.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(stream.json["requirement"], "FR-15");
 }

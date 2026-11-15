@@ -66,12 +66,12 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/trips/{id}", Access::Public, || get(network::handlers::get_trip)),
     entry("GET", "/api/v1/network/sources", Access::Public, || get(network::handlers::get_sources)),
     entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
-    // Live data (FR-13, FR-15, FR-29). The three /live routes are proposed rows awaiting
-    // Miguel's review (004 tasks T008); they stay 501 until approved.
+    // Live data (FR-13, FR-15, FR-29). Miguel approved the two trip routes (#65, 2026-11-14);
+    // /api/v1/live stays 501 until he approves its row (004 tasks T034).
     entry("GET", "/api/v1/vehicles", Access::Public, || get(live::handlers::list_vehicles)),
     entry("GET", "/api/v1/live", Access::Public, todo_route!(get, "FR-15")),
-    entry("GET", "/api/v1/live/trips", Access::Public, todo_route!(get, "FR-15")),
-    entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, todo_route!(get, "FR-15")),
+    entry("GET", "/api/v1/live/trips", Access::Public, || get(live::handlers::list_live_trips)),
+    entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, || get(live::handlers::live_trip_detail)),
     entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
     // Accounts (FR-42)
     entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
@@ -200,7 +200,7 @@ mod tests {
         ("GET", "/api/v1/network/sources", "P"),
         ("GET", "/api/v1/disruptions", "P"),
         ("GET", "/api/v1/vehicles", "P"),
-        // Proposed by 004, pending Miguel's review (access-matrix.md).
+        // 004 (access-matrix.md): the trip routes are approved, /api/v1/live is proposed.
         ("GET", "/api/v1/live", "P"),
         ("GET", "/api/v1/live/trips", "P"),
         ("GET", "/api/v1/live/trips/{dated_trip_id}", "P"),

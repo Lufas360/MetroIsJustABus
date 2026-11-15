@@ -376,9 +376,10 @@ async fn a_backlog_after_a_long_outage_logs_silence_then_activation(pool: PgPool
     );
 }
 
-/// T036: the read helper for 005 returns entries after a cursor, in `seq` order, up to a limit.
+/// T036: the read helper for 005 returns one trip's entries after that trip's cursor, in `seq`
+/// order, up to a limit.
 #[sqlx::test]
-async fn the_log_is_read_after_a_cursor_in_seq_order(pool: PgPool) {
+async fn a_trip_is_read_after_its_own_cursor_in_seq_order(pool: PgPool) {
     load_network(&pool).await;
     let now = at("2026-11-16T09:20:00Z");
     stop(
@@ -416,30 +417,100 @@ async fn the_log_is_read_after_a_cursor_in_seq_order(pool: PgPool) {
     .await;
 
     let mut conn = pool.acquire().await.unwrap();
-    let all = delay_log_after(&mut conn, 0, 100).await.unwrap();
-    let seqs: Vec<i64> = all.iter().map(|e| e.seq).collect();
+    let first = delay_log_after(&mut conn, S1_TRIP, 0, 100).await.unwrap();
+    assert!(first.iter().all(|e| e.dated_trip_id == S1_TRIP));
+    let seqs: Vec<i64> = first.iter().map(|e| e.seq).collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
-    assert_eq!(all.len(), 6);
+    assert_eq!(first.len(), 4);
     assert_eq!(
         (
-            all[5].dated_trip_id.as_str(),
-            all[5].change.as_str(),
-            all[5].delay_seconds,
-            all[5].ended_reason
+            first[3].change.as_str(),
+            first[3].delay_seconds,
+            first[3].ended_reason
         ),
-        (
-            S1_TRIP,
-            "trip_ended",
-            Some(180),
-            Some(TripEndReason::LastStop)
-        )
+        ("trip_ended", Some(180), Some(TripEndReason::LastStop))
     );
-    let page = delay_log_after(&mut conn, seqs[1], 2).await.unwrap();
-    assert_eq!(page.iter().map(|e| e.seq).collect::<Vec<_>>(), &seqs[2..4]);
+    let page = delay_log_after(&mut conn, S1_TRIP, seqs[0], 2)
+        .await
+        .unwrap();
+    assert_eq!(page.iter().map(|e| e.seq).collect::<Vec<_>>(), &seqs[1..3]);
     assert!(
-        delay_log_after(&mut conn, seqs[5], 10)
+        delay_log_after(&mut conn, S1_TRIP, seqs[3], 10)
             .await
             .unwrap()
             .is_empty()
     );
+    assert_eq!(
+        delay_log_after(&mut conn, S1_TRIP_2, 0, 10)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+/// Delay-feed guarantee 4 (Luís's review): trip X draws a lower `seq` than trip Y but commits
+/// after it. A global cursor would already be past it; X's own cursor still reads it.
+#[sqlx::test]
+async fn a_late_commit_on_one_trip_is_still_read_through_its_cursor(pool: PgPool) {
+    load_network(&pool).await;
+    let now = at("2026-11-16T09:20:00Z");
+    send_position(
+        &pool,
+        "bus-01",
+        1,
+        Some(S1_TRIP),
+        at("2026-11-16T08:00:00Z"),
+        now,
+    )
+    .await;
+    let mut conn = pool.acquire().await.unwrap();
+    let x_cursor = delay_log_after(&mut conn, S1_TRIP, 0, 100)
+        .await
+        .unwrap()
+        .last()
+        .unwrap()
+        .seq;
+
+    // Transaction A on trip X draws its seq and stays open.
+    let mut a = pool.begin().await.unwrap();
+    let late = stop_bytes(stop_event(
+        "bus-01",
+        2,
+        S1_TRIP,
+        "s1-a",
+        Departure,
+        at("2026-11-16T08:01:00Z"),
+    ));
+    apply_in(&mut a, ACTIVE, &late, now).await.unwrap();
+    // Transaction B on trip Y draws a higher seq and commits first.
+    stop(
+        &pool,
+        "bus-02",
+        1,
+        S1_TRIP_2,
+        "s1-a",
+        Departure,
+        at("2026-11-16T09:02:00Z"),
+        now,
+    )
+    .await;
+    let y_last = delay_log_after(&mut conn, S1_TRIP_2, 0, 100)
+        .await
+        .unwrap()
+        .last()
+        .unwrap()
+        .seq;
+    a.commit().await.unwrap();
+
+    let x_entries = delay_log_after(&mut conn, S1_TRIP, x_cursor, 100)
+        .await
+        .unwrap();
+    assert_eq!(x_entries.len(), 1, "A's entry is read through X's cursor");
+    assert!(
+        x_entries[0].seq < y_last,
+        "A drew the lower seq ({} < {y_last})",
+        x_entries[0].seq
+    );
+    assert_eq!(x_entries[0].change, "delay_changed");
 }

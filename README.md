@@ -92,12 +92,13 @@ signed delay (negative when early). Routes:
 - `GET /api/v1/vehicles`: each bus with its last position, `stale` ("position unknown" after more
   than 30 s), `status`, and `trip_id`, `trip_known` and `delay_seconds` of its current trip.
 - `GET /api/v1/live`: Server-Sent Events. Events: `snapshot` (first, and again after any resync),
-  `vehicle`, `trip` and `trip_ended`.
+  `vehicle`, `trip` and `trip_ended`. At most 50 open streams per client address (`429` beyond
+  that) and 1000 per instance (`503`).
 - `GET /api/v1/live/trips` and `GET /api/v1/live/trips/{dated_trip_id}`: active trips, and one
   trip with its observed stop events.
 
-The three `/live` routes answer `501` naming FR-15 until their access-matrix rows are approved
-(`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
+The two trip routes are approved and served. `GET /api/v1/live` answers `501` naming FR-15 until
+its access-matrix row is approved (`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
 stack; checks that need `/api/v1/live` are printed as "not verified" while it answers `501`:
 
 ```sh

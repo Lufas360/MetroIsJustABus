@@ -5,10 +5,10 @@
 //! unknown" when no telemetry arrives. Time is passed in (research R10).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
@@ -28,8 +28,10 @@ pub const CHANNEL: &str = "live_changes";
 pub const TICK: Duration = Duration::from_secs(1);
 /// Broadcast buffer per instance; a subscriber further behind gets a new snapshot.
 pub const BUFFER: usize = 1024;
-/// Concurrent streams per instance (contracts/http-api.md).
+/// Concurrent streams per instance (contracts/http-api.md): ten times NFR-12's 100 passengers.
 pub const STREAM_LIMIT: usize = 1000;
+/// Concurrent streams per client address, so one client cannot take every slot (research R7).
+pub const PER_ADDRESS_LIMIT: usize = 50;
 
 /// One message of the live stream (contracts/http-api.md, SSE events).
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +70,15 @@ impl LiveEvent {
 pub enum Refused {
     NotLoaded,
     Full,
+    /// The client address already holds its maximum of open streams (`429`).
+    TooManyFromAddress,
+}
+
+/// Open streams, in total and per client address.
+#[derive(Default)]
+struct Slots {
+    total: usize,
+    per_address: HashMap<String, usize>,
 }
 
 #[derive(Default)]
@@ -90,8 +101,9 @@ struct Inner {
     sender: broadcast::Sender<LiveEvent>,
     loaded: AtomicBool,
     listening: AtomicBool,
-    streams: AtomicUsize,
+    slots: Mutex<Slots>,
     stream_limit: usize,
+    per_address_limit: usize,
 }
 
 /// Shared by the routes, the listener and the tick; cheap to clone.
@@ -118,9 +130,27 @@ impl Hub {
             sender,
             loaded: AtomicBool::new(false),
             listening: AtomicBool::new(false),
-            streams: AtomicUsize::new(0),
+            slots: Mutex::default(),
             stream_limit,
+            per_address_limit: PER_ADDRESS_LIMIT,
         }))
+    }
+
+    /// The same hub with another per-address limit (tests).
+    pub fn with_per_address_limit(self, limit: usize) -> Self {
+        let inner =
+            Arc::try_unwrap(self.0).unwrap_or_else(|_| panic!("set before sharing the hub"));
+        Self(Arc::new(Inner {
+            per_address_limit: limit,
+            ..inner
+        }))
+    }
+
+    fn slots(&self) -> MutexGuard<'_, Slots> {
+        self.0
+            .slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn is_loaded(&self) -> bool {
@@ -245,23 +275,34 @@ impl Hub {
         }
     }
 
-    /// A new stream: its first event is the current snapshot.
-    pub fn subscribe(&self) -> Result<Subscription, Refused> {
+    /// A new stream for `address`: its first event is the current snapshot. Refused when the
+    /// state is not loaded, when the address holds its maximum of streams (logged with the
+    /// address), or when the instance is full.
+    pub fn subscribe(&self, address: &str) -> Result<Subscription, Refused> {
         if !self.is_loaded() {
             return Err(Refused::NotLoaded);
         }
-        let taken = self
-            .0
-            .streams
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < self.0.stream_limit).then_some(n + 1)
-            });
-        if taken.is_err() {
-            return Err(Refused::Full);
+        {
+            let mut slots = self.slots();
+            let held = slots.per_address.get(address).copied().unwrap_or(0);
+            if held >= self.0.per_address_limit {
+                tracing::warn!(
+                    address,
+                    open = held,
+                    "live stream refused: too many from this address"
+                );
+                return Err(Refused::TooManyFromAddress);
+            }
+            if slots.total >= self.0.stream_limit {
+                return Err(Refused::Full);
+            }
+            slots.total += 1;
+            *slots.per_address.entry(address.to_owned()).or_default() += 1;
         }
         let (receiver, snapshot) = self.receiver_and_snapshot();
         Ok(Subscription {
             hub: self.clone(),
+            address: address.to_owned(),
             receiver,
             pending: Some(LiveEvent::Snapshot(snapshot)),
         })
@@ -334,6 +375,7 @@ impl Hub {
 /// One stream's view of the hub. Releases its slot when dropped.
 pub struct Subscription {
     hub: Hub,
+    address: String,
     receiver: broadcast::Receiver<LiveEvent>,
     pending: Option<LiveEvent>,
 }
@@ -359,6 +401,13 @@ impl Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.hub.0.streams.fetch_sub(1, Ordering::SeqCst);
+        let mut slots = self.hub.slots();
+        slots.total = slots.total.saturating_sub(1);
+        if let Some(held) = slots.per_address.get_mut(&self.address) {
+            *held -= 1;
+            if *held == 0 {
+                slots.per_address.remove(&self.address);
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@ use contracts::{
 };
 use core_api::live::{
     consumer::apply_position_in,
-    hub::{Hub, LiveEvent, Subscription, TICK},
+    hub::{Hub, LiveEvent, Refused, Subscription, TICK},
 };
 use sqlx::PgPool;
 
@@ -100,9 +100,9 @@ async fn the_first_message_is_the_snapshot_of_vehicles_and_active_trips(pool: Pg
     )
     .await;
     let hub = Hub::default();
-    assert!(hub.subscribe().is_err(), "not loaded yet");
+    assert!(hub.subscribe("203.0.113.1").is_err(), "not loaded yet");
     hub.reload(&pool, now).await.unwrap();
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     let first = snapshot(next(&mut subscription).await);
     assert_eq!(first.vehicles.len(), 1);
     assert_eq!(first.vehicles[0].delay_seconds, Some(90));
@@ -113,7 +113,7 @@ async fn the_first_message_is_the_snapshot_of_vehicles_and_active_trips(pool: Pg
 #[sqlx::test]
 async fn only_committed_changes_reach_subscribers(pool: PgPool) {
     let hub = listening_hub(&pool).await;
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     snapshot(next(&mut subscription).await);
     let now = Utc::now();
 
@@ -141,7 +141,7 @@ async fn a_silent_vehicle_turns_unknown_after_more_than_thirty_seconds(pool: PgP
     send_position(&pool, "bus-01", 1, None, recorded, recorded).await;
     let hub = Hub::default();
     hub.reload(&pool, Utc::now()).await.unwrap();
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     assert!(!snapshot(next(&mut subscription).await).vehicles[0].stale);
 
     hub.tick(recorded + TimeDelta::seconds(30));
@@ -166,7 +166,7 @@ async fn a_silent_vehicle_turns_unknown_after_more_than_thirty_seconds(pool: PgP
 async fn trip_changes_are_also_sent_as_vehicles_on_that_trip(pool: PgPool) {
     load_network(&pool).await;
     let hub = listening_hub(&pool).await;
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     snapshot(next(&mut subscription).await);
     let now = at("2026-11-16T08:20:00Z");
     let trip = |delay: &str| format!("trip {S1_TRIP} {delay}");
@@ -237,7 +237,7 @@ async fn a_lagging_subscriber_gets_a_new_snapshot(pool: PgPool) {
     }
     let hub = Hub::new(10, 2);
     hub.reload(&pool, Utc::now()).await.unwrap();
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     snapshot(next(&mut subscription).await);
     // Five unknown transitions overflow a buffer of two.
     hub.tick(recorded + TimeDelta::seconds(31));
@@ -252,7 +252,7 @@ async fn a_lagging_subscriber_gets_a_new_snapshot(pool: PgPool) {
 #[sqlx::test]
 async fn a_lost_listener_connection_reloads_and_sends_a_snapshot(pool: PgPool) {
     let hub = listening_hub(&pool).await;
-    let mut subscription = hub.subscribe().unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
     snapshot(next(&mut subscription).await);
     let now = Utc::now();
     send_position(&pool, "bus-01", 1, None, now, now).await;
@@ -285,5 +285,24 @@ async fn a_lost_listener_connection_reloads_and_sends_a_snapshot(pool: PgPool) {
     assert!(
         after.iter().any(|l| l == "vehicle bus-02 None"),
         "{after:?}"
+    );
+}
+
+/// At most `per_address` open streams per client address (Miguel's review, contracts/http-api.md).
+#[sqlx::test]
+async fn streams_are_limited_per_client_address(pool: PgPool) {
+    let hub = Hub::new(10, 1024).with_per_address_limit(2);
+    hub.reload(&pool, Utc::now()).await.unwrap();
+    let first = hub.subscribe("203.0.113.1").unwrap();
+    let _second = hub.subscribe("203.0.113.1").unwrap();
+    assert_eq!(
+        hub.subscribe("203.0.113.1").err(),
+        Some(Refused::TooManyFromAddress)
+    );
+    let _other = hub.subscribe("198.51.100.7").unwrap();
+    drop(first);
+    assert!(
+        hub.subscribe("203.0.113.1").is_ok(),
+        "a closed stream frees its address slot"
     );
 }

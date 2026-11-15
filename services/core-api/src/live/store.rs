@@ -1,5 +1,5 @@
 //! SQL of live tracking (`specs/004-live-tracking-delays/data-model.md`, migration
-//! `0006_live_tracking.sql`). Functions take a connection so callers decide the transaction.
+//! `0007_live_tracking.sql`). Functions take a connection so callers decide the transaction.
 //! Lock order everywhere: the `vehicle_live` row first, then `live_trips` rows in
 //! `dated_trip_id` order (data-model "Lock order").
 
@@ -753,23 +753,25 @@ type DelayLogRow = (
     DateTime<Utc>,
 );
 
-/// Up to `limit` entries with `seq > cursor`, in `seq` order, for feature 005 to build on.
+/// Up to `limit` entries of one dated trip with `seq > cursor`, in `seq` order, for feature
+/// 005 to build on.
 ///
 /// Guarantee 4 of `contracts/delay-feed.md`: **per dated trip**, `seq` order equals commit
-/// order, because every writer holds the trip's row lock while it draws `seq`. **Across trips
-/// it does not**: two transactions on different trips may commit in the opposite order of their
-/// `seq`, and rolled-back transactions leave gaps. A reader that stores only the highest `seq`
-/// it has seen can therefore skip an entry that commits later with a lower `seq`; read only
-/// entries older than a short settle time, or keep a cursor per trip.
+/// order, because every writer holds the trip's row lock while it draws `seq`. **Across trips it
+/// does not**: a transaction can draw a lower `seq` for one trip and commit after a higher `seq`
+/// of another trip, so a single global cursor can skip it for good. Keep one cursor per trip and
+/// read each trip with this function.
 pub async fn delay_log_after(
     conn: &mut PgConnection,
+    dated_trip_id: &str,
     cursor: i64,
     limit: i64,
 ) -> Result<Vec<DelayLogEntry>, sqlx::Error> {
     let rows: Vec<DelayLogRow> = sqlx::query_as(
         "SELECT seq, dated_trip_id, change, delay_seconds, ended_reason, cause_event_id, created_at
-         FROM trip_delay_log WHERE seq > $1 ORDER BY seq LIMIT $2",
+         FROM trip_delay_log WHERE dated_trip_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
     )
+    .bind(dated_trip_id)
     .bind(cursor)
     .bind(limit)
     .fetch_all(conn)

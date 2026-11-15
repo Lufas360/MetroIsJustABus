@@ -6,7 +6,7 @@ Nothing here is a stakeholder decision; owner answers are in the spec's Clarific
 ## R1: Everything stays inside `core-api`, in the `core` database
 
 **Decision**: a new `live` module in `core-api` consumes telemetry, stores state in the `core`
-database (migration `0006_live_tracking.sql`) and serves the routes. No new service, no new store.
+database (migration `0007_live_tracking.sql`) and serves the routes. No new service, no new store.
 
 **Rationale**: delay matching needs 001's `planned_trips` and `stop_times` in the same transaction
 (LIV-004: the scheduled time in effect when the event is processed). 005 also lives in `core-api` and
@@ -16,11 +16,11 @@ reads the delay log in its own transactions (LIV-014). ADR 0002 places the telem
 every stop event, losing the single transaction between schedule read and history write, and would
 add a deployable for no requirement.
 
-**Migration number**: `0005` is taken by PR #45 (006 ticket purchase). `0006` avoids a clash whichever
-merges first. Checked on 2026-11-13 (T005) with `sqlx` 0.8.6 against PostgreSQL 17: after applying
+**Migration number**: `0005` belongs to 006 (merged) and `0006` to 013 (#68, `0006_audit_log.sql`),
+so 004 uses `0007` (renamed on 2026-11-15). Checked on 2026-11-13 (T005) with `sqlx` 0.8.6 against PostgreSQL 17: after applying
 `0001`-`0004` and a stub `0006`, adding a stub `0005` and running the migrator again applied it
 (applied order 1, 2, 3, 4, 6, 5) without an error. `Migrator::run` only refuses an applied version
-missing from the source (`VersionMissing`) or a changed checksum, so `0006` is kept.
+missing from the source (`VersionMissing`) or a changed checksum, so a lower number merged later is safe.
 
 ## R2: Two durable consumers, both robust to delivery order
 

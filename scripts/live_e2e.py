@@ -324,6 +324,13 @@ def core_restart(trip, sequence):
     ended = psql(f"SELECT state || ':' || coalesce(ended_reason, '') FROM live_trips "
                  f"WHERE dated_trip_id = '{trip['dated_trip_id']}'")
     check("the trip ended at its last stop", ended == "ended:last_stop", ended)
+    status, _, detail = request("GET", f"{WEB}/api/v1/live/trips/{trip['dated_trip_id']}")
+    check(
+        "/api/v1/live/trips/{id} through passenger-web shows the ended trip and every stop event",
+        status == 200 and detail["state"] == "ended" and detail["ended_reason"] == "last_stop"
+        and len(detail["stop_events"]) == len(messages),
+        f"status {status}",
+    )
 
 
 def exit_status(failed, skipped):

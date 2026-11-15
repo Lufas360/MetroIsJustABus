@@ -150,11 +150,9 @@ class ServicesTest(unittest.TestCase):
             urllib.request.urlopen(request, timeout=3)
         self.assertEqual(error.exception.code, 501)
         self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
-        # Proposed by 004, pending Miguel's review of the access-matrix rows (LIV-012).
-        for path in ("/api/v1/live", "/api/v1/live/trips", "/api/v1/live/trips/x"):
-            with self.subTest(path=path):
-                status, _, body = call("GET", self.urls["core-api"] + path)
-                self.assertEqual((status, body["requirement"]), (501, "FR-15"))
+        # 004: /api/v1/live stays 501 until Miguel approves its access row (LIV-012).
+        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/live")
+        self.assertEqual((status, body["requirement"]), (501, "FR-15"))
 
     def test_protected_routes_are_401_without_credentials_and_never_200(self):
         # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
@@ -220,8 +218,10 @@ class ServicesTest(unittest.TestCase):
             "/api/v1/trips?line=S1&date=2026-11-10",
             "/api/v1/trips/x?date=2026-11-10",
             "/api/v1/network/sources",
-            # 004: vehicles are read from stored state now (LIV-001), no longer from memory.
+            # 004: vehicles and trips are read from stored state (LIV-001, LIV-013).
             "/api/v1/vehicles",
+            "/api/v1/live/trips",
+            "/api/v1/live/trips/x",
         ):
             with self.subTest(path=path):
                 status, _, body = call("GET", self.urls["core-api"] + path)
@@ -281,8 +281,8 @@ class ServicesTest(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("DATABASE_URL"), "needs a PostgreSQL DATABASE_URL")
     def test_live_routes_answer_without_nats(self):
-        # 004 (LIV-016): with PostgreSQL but no NATS, browsing and the vehicle list answer, and
-        # the live stream answers 501 until its access row is approved (then 200 or 503).
+        # 004 (LIV-016): with PostgreSQL but no NATS, browsing, the vehicle list and the trip list
+        # answer, and the live stream answers 501 until its access row is approved (then 200 or 503).
         root = Path(__file__).resolve().parents[1]
         target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
         with socket.socket() as listener:
@@ -310,8 +310,9 @@ class ServicesTest(unittest.TestCase):
         status, _, body = call("GET", base + "/vehicles")
         self.assertEqual(status, 200)
         self.assertIsInstance(body, list)
-        status, headers, body = call("GET", base + "/live/trips")
-        self.assertEqual((status, body["requirement"]), (501, "FR-15"))
+        status, _, body = call("GET", base + "/live/trips")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(body, list)
         request = urllib.request.Request(base + "/live")
         try:
             with urllib.request.urlopen(request, timeout=5) as response:

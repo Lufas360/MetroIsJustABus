@@ -5,7 +5,7 @@ use std::{convert::Infallible, time::Duration};
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
@@ -89,14 +89,26 @@ fn sse_event(event: &LiveEvent) -> Event {
 
 /// `GET /api/v1/live` (FR-15, LIV-011): Server-Sent Events, a `snapshot` first and then
 /// changes. Its access row awaits review, so [`crate::access`] still answers 501 for this path.
-pub async fn live_stream(State(state): State<AppState>) -> Response {
-    let subscription = match state.live.subscribe() {
+pub async fn live_stream(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let address = http::client_address(&headers);
+    let subscription = match state.live.subscribe(&address) {
         Ok(subscription) => subscription,
         Err(super::hub::Refused::NotLoaded) => {
             return live_unavailable("the live state is not loaded yet");
         }
         Err(super::hub::Refused::Full) => {
             return live_unavailable("too many live streams on this instance");
+        }
+        Err(super::hub::Refused::TooManyFromAddress) => {
+            let mut response = platform::error(
+                StatusCode::TOO_MANY_REQUESTS,
+                contracts::auth::error::RATE_LIMITED,
+                "too many live streams from this address",
+            );
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static("3"));
+            return response;
         }
     };
     let events = stream::unfold(

@@ -27,8 +27,13 @@ fn app(state: core_api::AppState) -> Router {
 }
 
 async fn open(app: &Router) -> Response {
+    open_from(app, "203.0.113.1").await
+}
+
+async fn open_from(app: &Router, address: &str) -> Response {
     let request = Request::builder()
         .uri("/api/v1/live")
+        .header("x-forwarded-for", address)
         .body(Body::empty())
         .unwrap();
     app.clone().oneshot(request).await.unwrap()
@@ -100,4 +105,31 @@ async fn the_stream_is_unavailable_beyond_the_instance_limit(pool: PgPool) {
     drop(first);
     // The slot is released when the first client goes away.
     assert_eq!(open(&app).await.status(), StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn one_address_beyond_its_limit_gets_429(pool: PgPool) {
+    let mut state = state(pool.clone());
+    state.live = Hub::new(10, 1024).with_per_address_limit(1);
+    state.live.reload(&pool, Utc::now()).await.unwrap();
+    let app = app(state);
+    let held = open_from(&app, "203.0.113.1").await;
+    assert_eq!(held.status(), StatusCode::OK);
+
+    let refused = open_from(&app, "203.0.113.1").await;
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.headers()["retry-after"], "3");
+    let bytes = refused.into_body().collect().await.unwrap().to_bytes();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"], "rate_limited");
+
+    assert_eq!(
+        open_from(&app, "198.51.100.7").await.status(),
+        StatusCode::OK
+    );
+    drop(held);
+    assert_eq!(
+        open_from(&app, "203.0.113.1").await.status(),
+        StatusCode::OK
+    );
 }

@@ -1,6 +1,6 @@
 -- Live tracking and delays (feature 004): specs/004-live-tracking-delays/data-model.md.
--- Numbered 0006 because 0005 belongs to feature 006 (PR #45); sqlx applies a lower version
--- merged later (research R1). No foreign keys to feature 001's tables: a new snapshot may
+-- Numbered 0007: 0005 belongs to feature 006 and 0006 to feature 013 (#68). sqlx applies a
+-- lower version merged later (research R1). No foreign keys to feature 001's tables: a new snapshot may
 -- retire planned trips, and history must keep its rows (LIV-004).
 
 CREATE TABLE vehicle_live (
@@ -107,6 +107,9 @@ CREATE TABLE trip_delay_log (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK ((change = 'trip_ended') = (ended_reason IS NOT NULL))
 );
+
+-- 005 reads each trip after its own cursor (contracts/delay-feed.md, guarantee 4).
+CREATE INDEX trip_delay_log_by_trip ON trip_delay_log (dated_trip_id, seq);
 
 COMMENT ON TABLE trip_delay_log IS
     'LIV-014: append-only feed for feature 005 (contracts/delay-feed.md)';
