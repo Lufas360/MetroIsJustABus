@@ -14,8 +14,10 @@ pub mod network;
 pub mod outbox;
 pub mod passwords;
 pub mod purchase;
+pub mod qr;
 pub mod ratelimit;
 pub mod security_events;
+pub mod validation;
 
 use std::sync::Arc;
 

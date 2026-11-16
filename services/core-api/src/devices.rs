@@ -104,6 +104,9 @@ fn admin_id(caller: &Caller) -> Option<Uuid> {
     caller.0.account_id()
 }
 
+/// The bus a validator was to be linked to is not a registered, enabled bus.
+struct BusLinkRefused;
+
 /// `POST /api/v1/admin/devices`
 pub async fn register_device(
     State(state): State<AppState>,
@@ -121,25 +124,54 @@ pub async fn register_device(
     if !valid_name(name) {
         return invalid_request("device name must be 1 to 100 characters");
     }
+    // QRV-008: only a validator is linked to a bus, and the bus is named by a valid device id.
+    if let Some(bus_id) = body.bus_id.as_deref() {
+        if body.device_type != DeviceType::Validator {
+            return invalid_request("bus_id is only for a validator");
+        }
+        if !valid_device_id(bus_id) {
+            return invalid_request("bus_id must be the id of a registered, enabled bus");
+        }
+    }
     let result = async {
         let mut tx = state.db.begin().await?;
+        if let Some(bus_id) = body.bus_id.as_deref() {
+            // The bus row is locked for the transaction, so it cannot be disabled between this
+            // check and the insert (research R10).
+            let usable: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM devices
+                 WHERE id = $1 AND device_type = 'bus' AND disabled_at IS NULL FOR SHARE",
+            )
+            .bind(bus_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if usable.is_none() {
+                return Ok(Err(BusLinkRefused));
+            }
+        }
         sqlx::query(
-            "INSERT INTO devices (id, device_type, name, created_by) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO devices (id, device_type, name, created_by, bus_device_id)
+             VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(&body.id)
         .bind(device_type_name(body.device_type))
         .bind(name)
         .bind(admin)
+        .bind(body.bus_id.as_deref())
         .execute(&mut *tx)
         .await?;
         let event = SecurityEvent::device_registered(admin, &body.id, body.device_type, name)
             .with_address(&client_address(&headers));
         emit_event(state.events.as_ref(), &mut tx, event).await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(Ok(()))
     }
     .await;
     match result {
-        Ok(()) => (
+        Ok(Err(BusLinkRefused)) => {
+            invalid_request("bus_id must be the id of a registered, enabled bus")
+        }
+        Ok(Ok(())) => (
             StatusCode::CREATED,
             Json(DeviceItem {
                 id: body.id,
@@ -147,7 +179,7 @@ pub async fn register_device(
                 device_type: body.device_type,
                 disabled: false,
                 keys: Vec::new(),
-                bus_id: None,
+                bus_id: body.bus_id,
             }),
         )
             .into_response(),
@@ -160,8 +192,17 @@ pub async fn register_device(
 
 /// `GET /api/v1/admin/devices`: devices with their keys' hints and states, never a key.
 pub async fn list_devices(State(state): State<AppState>) -> Response {
-    let devices = sqlx::query_as::<_, (String, String, String, Option<DateTime<Utc>>)>(
-        "SELECT id, name, device_type, disabled_at FROM devices ORDER BY id",
+    let devices = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<DateTime<Utc>>,
+            Option<String>,
+        ),
+    >(
+        "SELECT id, name, device_type, disabled_at, bus_device_id FROM devices ORDER BY id",
     )
     .fetch_all(&state.db)
     .await;
@@ -177,9 +218,9 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
     };
     let items: Vec<DeviceItem> = devices
         .into_iter()
-        .filter_map(|(id, name, device_type, disabled_at)| {
+        .filter_map(|(id, name, device_type, disabled_at, bus_id)| {
             Some(DeviceItem {
-                bus_id: None,
+                bus_id,
                 keys: keys
                     .iter()
                     .filter(|(device_id, ..)| *device_id == id)

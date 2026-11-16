@@ -269,3 +269,188 @@ async fn disabling_a_device_is_idempotent_and_unknown_ids_are_not_found(pool: Pg
         .count();
     assert_eq!(disabled_events, 1, "the repeat is not a second event");
 }
+
+// Feature 007 (QRV-008): an administrator links a validator to a bus when registering it.
+
+impl Admin {
+    async fn register_validator(&self, id: &str, bus_id: Option<&str>) -> common::Reply {
+        let mut body =
+            json!({"id": id, "name": format!("Device {id}"), "device_type": "validator"});
+        if let Some(bus_id) = bus_id {
+            body["bus_id"] = json!(bus_id);
+        }
+        self.api
+            .post(
+                "/api/v1/admin/devices",
+                &[("authorization", &self.auth)],
+                body,
+            )
+            .await
+    }
+
+    async fn disable(&self, id: &str) {
+        let reply = self
+            .api
+            .post(
+                &format!("/api/v1/admin/devices/{id}/disable"),
+                &[("authorization", &self.auth)],
+                json!(null),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    }
+}
+
+#[sqlx::test]
+async fn a_validator_is_linked_to_a_bus_and_the_link_is_shown(pool: PgPool) {
+    let admin = admin(&pool).await;
+    assert_eq!(
+        admin.register("bus-02", "bus").await.status,
+        StatusCode::CREATED
+    );
+    let created = admin
+        .register_validator("validator-02", Some("bus-02"))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(
+        created.json,
+        json!({
+            "id": "validator-02", "name": "Device validator-02", "device_type": "validator",
+            "disabled": false, "keys": [], "bus_id": "bus-02"
+        })
+    );
+    let listed = admin.list().await;
+    let by_id = |id: &str| {
+        listed
+            .json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(by_id("validator-02")["bus_id"], "bus-02");
+    assert!(
+        by_id("bus-02").get("bus_id").is_none(),
+        "a bus shows no link"
+    );
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT bus_device_id FROM devices WHERE id = 'validator-02'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.as_deref(), Some("bus-02"));
+}
+
+#[sqlx::test]
+async fn a_validator_can_still_be_registered_without_a_bus_link(pool: PgPool) {
+    let admin = admin(&pool).await;
+    let created = admin.register_validator("validator-03", None).await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert!(created.json.get("bus_id").is_none());
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT bus_device_id FROM devices WHERE id = 'validator-03'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, None);
+}
+
+#[sqlx::test]
+async fn a_bus_link_that_cannot_be_right_is_refused_and_registers_nothing(pool: PgPool) {
+    let admin = admin(&pool).await;
+    assert_eq!(
+        admin.register("bus-02", "bus").await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        admin.register("bus-off", "bus").await.status,
+        StatusCode::CREATED
+    );
+    admin.disable("bus-off").await;
+    assert_eq!(
+        admin.register_validator("validator-04", None).await.status,
+        StatusCode::CREATED
+    );
+    let devices_before = count(&pool, "SELECT count(*) FROM devices").await;
+    let events_before = admin.recorder.0.lock().unwrap().len();
+
+    // a link on a bus, to a validator, to an unknown or a disabled device, and a malformed id
+    let bus_with_link = admin
+        .api
+        .post(
+            "/api/v1/admin/devices",
+            &[("authorization", &admin.auth)],
+            json!({"id": "bus-04", "name": "Bus 04", "device_type": "bus", "bus_id": "bus-02"}),
+        )
+        .await;
+    let attempts = [
+        ("bus with a link", bus_with_link),
+        (
+            "link to a validator",
+            admin
+                .register_validator("validator-05", Some("validator-04"))
+                .await,
+        ),
+        (
+            "link to an unknown device",
+            admin
+                .register_validator("validator-06", Some("bus-99"))
+                .await,
+        ),
+        (
+            "link to a disabled bus",
+            admin
+                .register_validator("validator-07", Some("bus-off"))
+                .await,
+        ),
+        (
+            "empty link",
+            admin.register_validator("validator-08", Some("")).await,
+        ),
+        (
+            "malformed link",
+            admin
+                .register_validator("validator-09", Some("Bus 02"))
+                .await,
+        ),
+    ];
+    for (name, reply) in attempts {
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+        assert_eq!(reply.json["error"], "invalid_request", "{name}");
+    }
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM devices").await,
+        devices_before,
+        "nothing was registered"
+    );
+    assert_eq!(
+        admin.recorder.0.lock().unwrap().len(),
+        events_before,
+        "no audit event for a refused registration"
+    );
+}
+
+#[sqlx::test]
+async fn the_database_itself_refuses_a_link_on_a_bus_or_to_itself(pool: PgPool) {
+    let admin = admin(&pool).await;
+    assert_eq!(
+        admin.register("bus-02", "bus").await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        admin.register_validator("validator-02", None).await.status,
+        StatusCode::CREATED
+    );
+    for statement in [
+        "UPDATE devices SET bus_device_id = 'bus-02' WHERE id = 'bus-02'",
+        "UPDATE devices SET bus_device_id = 'validator-02' WHERE id = 'validator-02'",
+        "UPDATE devices SET bus_device_id = 'no-such-device' WHERE id = 'validator-02'",
+    ] {
+        assert!(
+            sqlx::query(statement).execute(&pool).await.is_err(),
+            "{statement}"
+        );
+    }
+}

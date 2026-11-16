@@ -89,7 +89,7 @@ A rejection never says which part of an `invalid` token failed (QRV-015).
 
 | Status | `error` | When |
 | --- | --- | --- |
-| `400` | `invalid_request` | `Idempotency-Key` missing, not a UUID, or the body has no string `token` |
+| `422` | `invalid_request` | `Idempotency-Key` missing, not a UUID, or the body has no string `token` |
 | `403` | `validator_not_linked` | the validator has no bus link |
 | `409` | `idempotency_conflict` | the key was already used by this validator with a different token |
 | `503` | `database_unavailable` | the database cannot decide; nothing is recorded and no result is implied |
@@ -162,7 +162,7 @@ Query: `from` and `to` as above (both required; at most 31 days apart, `422` oth
 ```
 
 Rules: `bus_id` is allowed only when `device_type` is `validator` and must name an existing, not
-disabled device of type `bus`; otherwise `400 invalid_request` and nothing is registered. `DeviceItem`
+disabled device of type `bus`; otherwise `422 invalid_request` and nothing is registered. `DeviceItem`
 gains an optional `bus_id` (absent for buses and for unlinked validators). A request without `bus_id`
 still registers a validator, which then cannot validate (`403 validator_not_linked`) until
 re-registered with a link. Both fields are additive and optional, so `AUTH_CONTRACT_VERSION` stays

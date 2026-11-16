@@ -394,3 +394,57 @@ async fn two_instances_starting_together_audit_the_one_administrator_once(pool: 
     assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 1);
     assert_eq!(common::audit_rows(&pool).await.len(), 1);
 }
+
+// Feature 007 (QRV-008): the development validator is linked to a bus.
+
+#[sqlx::test]
+async fn the_seed_links_the_development_validator_to_its_bus(pool: PgPool) {
+    run(&pool, &config(SEED)).await;
+    let link: Option<String> =
+        sqlx::query_scalar("SELECT bus_device_id FROM devices WHERE id = 'validator-01'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(link.as_deref(), Some("bus-01"));
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM devices WHERE bus_device_id IS NOT NULL"
+        )
+        .await,
+        1,
+        "only the validator is linked"
+    );
+}
+
+#[sqlx::test]
+async fn the_seed_repairs_a_missing_link_but_keeps_one_an_administrator_chose(pool: PgPool) {
+    run(&pool, &config(SEED)).await;
+    sqlx::query("UPDATE devices SET bus_device_id = NULL WHERE id = 'validator-01'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(&pool, &config(SEED)).await;
+    let repaired: Option<String> =
+        sqlx::query_scalar("SELECT bus_device_id FROM devices WHERE id = 'validator-01'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(repaired.as_deref(), Some("bus-01"));
+
+    sqlx::query("UPDATE devices SET bus_device_id = 'bus-02' WHERE id = 'validator-01'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(&pool, &config(SEED)).await;
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT bus_device_id FROM devices WHERE id = 'validator-01'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        kept.as_deref(),
+        Some("bus-02"),
+        "an administrator's choice stays"
+    );
+}
