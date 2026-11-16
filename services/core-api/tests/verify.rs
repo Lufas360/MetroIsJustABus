@@ -149,7 +149,7 @@ async fn a_device_key_works_only_on_the_device_routes_of_its_type(pool: PgPool) 
     };
     assert_eq!(
         validations("dev-validator-key-01").await,
-        StatusCode::NOT_IMPLEMENTED
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(validations("dev-key-01").await, StatusCode::FORBIDDEN);
     assert_eq!(validations("unknown-key").await, StatusCode::UNAUTHORIZED);
