@@ -46,6 +46,18 @@ history. Completed local tasks are not complete feature Built/Dev approvals.
 
 ## Review and later work
 
+### PR #69 review corrections (2026-11-16)
+
+- [x] Follow Simao's suggestion: render server-owned stale from polls and SSE;
+  remove browser wall-clock aging. Tests cover fast/slow clocks, clock changes,
+  stale-only events and failed polling followed by recovery.
+- [x] Address Miguel's ambiguity feedback with an explicit duplicate-name message
+  asking for another uniquely named stop. DOM tests cover both inputs, no trip
+  request on ambiguity and recovery. Choosing between duplicate names by ID remains
+  outside this correction; the frontend never chooses an arbitrary match.
+- [ ] T026/T029 remain pending real owner-delivered arrival/live routes. Review of
+  projected DTO shapes is not runtime integration evidence.
+
 - [ ] Independent review of the implementation and extended 009 scope; do not reuse
   #63's initial document approvals as blanket approval of this PR.
 - [ ] Complete the applicable 004 contract/access review before calling live

@@ -79,8 +79,11 @@ atraso. Até chegar um snapshot, e após falha da ligação, continuamos a consu
 /vehicles. O painel indica qual o modo em uso.
 
 O atraso vem do backend: positivo significa atraso, negativo adiantamento, zero
-“a horas” e null/desconhecido não é zero. Depois de mais de 30 segundos sem posição
-recente, o autocarro fica cinzento e dizemos “posição desconhecida”.
+“a horas” e null/desconhecido não é zero. O servidor aplica a regra dos 30 segundos
+e envia stale=true para indicar “posição desconhecida”; o autocarro fica cinzento.
+Não comparamos a data da posição com o relógio do computador, que pode estar errado.
+Se a ligação falhar, mantemos o último estado recebido e mostramos o erro de atualização;
+a atualização seguinte pode recuperar o estado. A frescura depende dos dados do servidor.
 O backend real de #65/#66 e a ativação das rotas pertencem aos colegas; os testes
 com um stream de exemplo não provam que esse backend já está ativo.
 

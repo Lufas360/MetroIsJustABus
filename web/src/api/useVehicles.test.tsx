@@ -80,15 +80,38 @@ describe('vehicle transport (FR-13, FR-15, NFR-03)', () => {
     expect(poll).toHaveBeenCalledTimes(calls)
   })
 
-  it('marks old positions unknown strictly after 30 seconds without a new event', async () => {
-    vi.spyOn(api, 'vehicles').mockResolvedValue([])
+  it.each([-3600000, 3600000])('uses server freshness despite browser clock offset %s', async (offset) => {
+    vi.setSystemTime(new Date(Date.parse('2026-11-14T12:00:00Z') + offset))
+    vi.spyOn(api, 'vehicles').mockResolvedValue([vehicle()])
     const { result } = renderHook(useVehicles)
-    act(() => Stream.instances[0].emit('snapshot', { vehicles: [vehicle()] }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+    await flush()
     expect(result.current.vehicles[0].stale).toBe(false)
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    const stream = Stream.instances[0]
+    act(() => stream.emit('snapshot', { vehicles: [vehicle()] }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(40000) })
+    expect(result.current.vehicles[0].stale).toBe(false)
+    // A stale-only event can retain the same position timestamp.
+    act(() => stream.emit('vehicle', vehicle('bus', { stale: true })))
     expect(result.current.vehicles[0].stale).toBe(true)
-    act(() => Stream.instances[0].emit('vehicle', vehicle('bus', { recorded_at: new Date().toISOString() })))
+    act(() => stream.emit('vehicle', vehicle()))
+    expect(result.current.vehicles[0].stale).toBe(false)
+    vi.setSystemTime(new Date('2030-01-01T00:00:00Z'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(result.current.vehicles[0].stale).toBe(false)
+  })
+
+  it('preserves server stale during failed fallback and accepts polling recovery', async () => {
+    const poll = vi.spyOn(api, 'vehicles').mockResolvedValue([])
+    const { result } = renderHook(useVehicles)
+    await flush()
+    act(() => Stream.instances[0].emit('snapshot', { vehicles: [vehicle('bus', { stale: true })] }))
+    poll.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => Stream.instances[0].onerror!())
+    expect(result.current.error).toBeTruthy()
+    expect(result.current.vehicles[0].stale).toBe(true)
+    poll.mockResolvedValue([vehicle()])
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(result.current.error).toBeNull()
     expect(result.current.vehicles[0].stale).toBe(false)
   })
 

@@ -17,7 +17,6 @@ export function useVehicles() {
   const [vehicles, setVehicles] = useState<VehicleSnapshot[]>([])
   const [mode, setMode] = useState<'connecting' | 'live' | 'polling'>(() => typeof EventSource === 'undefined' ? 'polling' : 'connecting')
   const [error, setError] = useState<string | null>(null)
-  const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
     let active = true
@@ -28,7 +27,6 @@ export function useVehicles() {
     let pollTimer: ReturnType<typeof setTimeout> | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let connectTimer: ReturnType<typeof setTimeout> | undefined
-    const ageTimer = setInterval(() => setNow(Date.now()), 1000)
 
     async function poll() {
       if (!active || live) return
@@ -121,9 +119,9 @@ export function useVehicles() {
       clearTimeout(pollTimer)
       clearTimeout(retryTimer)
       clearTimeout(connectTimer)
-      clearInterval(ageTimer)
     }
   }, [])
 
-  return { vehicles: vehicles.map((v) => ({ ...v, stale: v.stale || now - Date.parse(v.recorded_at) > 30000 })), mode, error }
+  // The server evaluates position age; the browser clock may be skewed.
+  return { vehicles, mode, error }
 }

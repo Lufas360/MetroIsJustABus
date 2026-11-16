@@ -5,7 +5,7 @@ import { useRequest } from '../api/useRequest'
 import type { LineSummary, StopSummary } from '../api/types'
 import NetworkSources from '../components/NetworkSources'
 import Failure from '../components/RequestFailure'
-import { directJourneys, findStop, sharedLines } from './directJourneys'
+import { directJourneys, findStop, matchingStops, sharedLines } from './directJourneys'
 
 const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const localTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
@@ -58,6 +58,11 @@ function JourneySearch({ stops, lines }: { stops: StopSummary[]; lines: LineSumm
   const clear = () => { setQuery(null); setError('') }
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (matchingStops(stops, originText).length > 1 || matchingStops(stops, destinationText).length > 1) {
+      setQuery(null)
+      setError('Há várias paragens com esse nome. Escolhe outra paragem de origem ou destino com um nome único.')
+      return
+    }
     const origin = findStop(stops, originText)
     const destination = findStop(stops, destinationText)
     if (!origin || !destination) { setQuery(null); setError('Escolhe os nomes completos de duas paragens da lista.'); return }

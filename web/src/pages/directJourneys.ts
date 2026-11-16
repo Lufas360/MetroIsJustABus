@@ -36,8 +36,12 @@ export function directJourneys(answers: { line: LineSummary; answer: TripsAnswer
     || a.line.code.localeCompare(b.line.code))
 }
 
-export function findStop(stops: StopSummary[], text: string) {
+export function matchingStops(stops: StopSummary[], text: string) {
   const normalize = (value: string) => value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT')
-  const matches = stops.filter((stop) => normalize(stop.name) === normalize(text))
+  return stops.filter((stop) => normalize(stop.name) === normalize(text))
+}
+
+export function findStop(stops: StopSummary[], text: string) {
+  const matches = matchingStops(stops, text)
   return matches.length === 1 ? matches[0] : undefined
 }

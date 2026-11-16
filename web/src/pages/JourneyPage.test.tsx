@@ -15,11 +15,11 @@ function answer(lineId: string) {
   }] }
 }
 const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
-function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response> = (url) => reply(answer(url.searchParams.get('line')!))) {
+function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response> = (url) => reply(answer(url.searchParams.get('line')!)), catalog = stops) {
   const mock = vi.fn((path: string, init: RequestInit) => {
     const url = new URL(path, 'http://localhost')
     if (url.pathname.endsWith('/sources')) return Promise.resolve(reply({ snapshot_date: '2026-11-13', attributions: ['AGIT'] }))
-    if (url.pathname.endsWith('/stops')) return Promise.resolve(reply(stops))
+    if (url.pathname.endsWith('/stops')) return Promise.resolve(reply(catalog))
     if (url.pathname.endsWith('/lines')) return Promise.resolve(reply(lines))
     return Promise.resolve(handle(url, init.signal as AbortSignal))
   })
@@ -75,6 +75,20 @@ describe('direct journey search UI (FR-01, NFR-11)', () => {
     await choose(origin, destination)
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
+  })
+
+  it.each(['origin', 'destination'])('explains ambiguous %s names without requesting trips and recovers', async (field) => {
+    const original = field === 'origin' ? stops[0] : stops[1]
+    const duplicate = { ...original, id: 'duplicate', name: `  ${original.name.toUpperCase()}  ` }
+    const mock = server(undefined, [...stops, duplicate])
+    await choose()
+    expect(screen.getByRole('alert').textContent).toContain('Há várias paragens com esse nome')
+    expect(screen.getByRole('alert').textContent).toContain('Escolhe outra paragem')
+    expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
+    fireEvent.change(screen.getByLabelText(field === 'origin' ? 'Paragem de origem' : 'Paragem de destino'), { target: { value: 'Isolada' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Pesquisar viagens diretas' }))
+    expect(await screen.findByText('Não há viagens diretas entre estas paragens na data selecionada.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('reports no direct connection without querying unrelated lines', async () => {

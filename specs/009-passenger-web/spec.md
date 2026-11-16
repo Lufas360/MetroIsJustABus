@@ -91,8 +91,10 @@ Acceptance criteria:
    trip_known and nullable signed delay_seconds follow the 004 contract in
    #65/#66. Zero is on time, negative is early, missing/null is unknown.
 2. Use a local yellow SVG bus for recent positions and gray for last-known ones.
-   Strictly more than 30 seconds since recorded_at, or server stale=true, means
-   position unknown. Update this state locally even without new telemetry.
+   Use the server's stale flag for position unknown. The backend owns the
+   30-second age rule; never compare recorded_at with the browser wall clock.
+   Preserve the last server state on transport failure and display the update
+   error separately. A later snapshot, vehicle event or poll can restore freshness.
 3. Connect EventSource to /api/v1/live. Replace all vehicles on every snapshot
    and upsert vehicle events by id, including delay-only changes. 004 promises
    to resend affected vehicles on trip delay/lifecycle changes; this map does

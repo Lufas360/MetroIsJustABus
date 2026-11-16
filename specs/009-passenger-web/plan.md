@@ -34,7 +34,7 @@ No shared Rust DTO, backend route, migration, import or source data changes.
 | api/client.ts, types.ts | Encode HTTP parameters; preserve response status/error and consumed DTO fields |
 | api/useRequest.ts | Shared loading/error/retry, 10-second fetch cancellation and obsolete-result guard |
 | api/stopTimes.ts | Choose supplied destination arrival, otherwise existing expected departure |
-| api/useVehicles.ts | SSE lifecycle, snapshot replacement, vehicle upsert, bounded polling fallback, local stale aging |
+| api/useVehicles.ts | SSE lifecycle, snapshot replacement, vehicle upsert, bounded polling fallback, server-owned freshness |
 | pages/networkGeometry.ts | API colors, directional platforms, GeoJSON, bounds, safe encoded schedule links |
 | components/NetworkMap.tsx | MapLibre lifetime/readiness, bundled worker, static layers and local SVG bus symbols |
 | pages/MapPage.tsx, components/MapStopBrowser.tsx | Desktop map-left/right-panel layout; line, route, stop and date selections |
