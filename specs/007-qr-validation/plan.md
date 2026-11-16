@@ -151,7 +151,8 @@ These are choices made while planning that the reviewers may overrule:
    (R5): at most 2 minutes past the window, same bus only.
 4. **A new `GET /api/v1/admin/validations/stats` route** (R11), which is not in the access matrix.
 5. **A never-validated single ride does not expire** (R4). The requirements do not say how long an
-   unused ticket stays valid; owner to confirm or give a limit.
+   unused ticket stays valid. The spec's Assumptions state this as pending a stakeholder answer, and T013
+   tests it; a time limit would be a new decision.
 6. **`voided_at` is added by this migration** (R9) and only read here; feature 010 writes it.
 7. **Rescans and rejections are stored** (R6, R7, R13), with no retention rule and no per-device rate
    limit. A runaway validator is disabled by an administrator.

@@ -87,7 +87,7 @@ Several validators submit the same unused single ride at the same moment; exactl
 
 **Acceptance Scenarios**:
 
-1. **Given** one unused single ride, **When** N validators submit it concurrently with different keys, **Then** exactly one first validation is recorded and the others are answered as transfers (QRV-009), recorded and not moving the window.
+1. **Given** one unused single ride, **When** N validators submit it concurrently with different keys, **Then** exactly one first validation is recorded and the others are answered by the ordinary rules, none moving the window: a loser on a different bus is a transfer and a loser on the same bus as another accepted scan, less than 2 minutes apart, is a rescan (QRV-009, QRV-010).
 2. **Given** concurrent submissions that share a key, **When** they are processed, **Then** they all get the same result and one validation exists.
 3. **Given** the service stops after the winner is decided and before the response is sent, **When** the validator retries with the same key, **Then** it gets the original accepted result and the window has not moved.
 
@@ -115,7 +115,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 - A token for a ticket that was voided by staff (FR-38, feature 010) is rejected as `used` once such a state exists; voiding itself belongs to 010.
 - A validator whose key is revoked mid-service is refused on its next call.
 - A validator with no linked bus is refused (QRV-008).
-- A malformed, oversized or non-UTF-8 token is rejected as invalid before any lookup, and rejected attempts do not flood the history (a bound on rejected-attempt records is a plan decision).
+- A malformed, oversized or non-UTF-8 token is rejected as invalid before any lookup, and every rejection is recorded. There is no bound or retention rule on rejected records in this release; a validator that floods the history is disabled by an administrator (002), which is a stated limit, not a solved risk.
 - A signing secret rotation: tokens signed under a retired secret are rejected as invalid; rotation is out of scope for the first release.
 - Clock differences between validator and server: only the server clock decides validity.
 
@@ -131,7 +131,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 - **QRV-006** (FR-28): Every validation answer MUST be an accepted or rejected result; a rejection MUST carry one reason: `expired`, `used`, `invalid` or `unknown`.
 - **QRV-007** (FR-25): Validation MUST be online only; when the backend or its database cannot decide, the caller MUST get a failure that is distinct from any accepted or rejected result, and nothing MUST be recorded.
 - **QRV-008** (FR-24): Each validation MUST be attributed to the bus its validator is linked to. An administrator links a validator to a bus when registering it, so the bus comes from the device key and never from the request; a validator with no bus MUST be refused. This adds a bus link to the 002 device registry, which needs the 002 contract owners' review.
-- **QRV-009** (FR-18, FR-27): Exactly one of any number of concurrent first validations of an unused single ride MUST be accepted and start its window. Every other scan of that ticket on a different bus inside the 60 minutes MUST be accepted as a transfer and recorded as one, without moving the window; the others of a concurrent race are answered the same way. FR-27 is therefore read as exactly one first validation. The reason `used` is for a ticket staff voided (feature 010).
+- **QRV-009** (FR-18, FR-27): Exactly one of any number of concurrent first validations of an unused single ride MUST be accepted and start its window. Every other scan of that ticket on a different bus inside the 60 minutes MUST be accepted as a transfer and recorded as one, without moving the window. The others of a concurrent race are answered by the same rules, so one on the same bus as an accepted scan less than 2 minutes earlier is a rescan (QRV-010), not a transfer. FR-27 is therefore read as exactly one first validation. The reason `used` is for a ticket staff voided (feature 010).
 - **QRV-010** (FR-26): A rescan of the same ticket on the same bus less than 2 minutes after its last accepted `first` or `transfer` validation MUST be treated as the same validation: the same result, no new journey and no new record of a journey, even when the 60 minute window ended in between (the first answer was accepted; the extra time is at most 2 minutes and only on the same bus).
 - **QRV-011** (FR-25, NFR-03): Every validation request MUST carry an idempotency key; repeating a request with the same key and identical content MUST return the original result, and reusing a key with different content MUST be rejected as a conflict.
 - **QRV-012** (NFR-03): Concurrent requests that share a key MUST produce one result and at most one recorded validation.
@@ -163,6 +163,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 
 ## Assumptions and Scope
 
+- An issued single ride that has never been validated stays valid until it is used; the requirements give no time limit between purchase and first use. This is an assumption pending a stakeholder answer, not a decision, and it is covered by a test so the behaviour is stated rather than accidental.
 - Single ride only; the 3-day and monthly passes (feature 011) validate under their own rules and are not specified here. The token and result shapes are not single-ride specific so passes can reuse them.
 - Rotating, short-lived tokens (anti-screenshot) are a stretch goal in `requirements.md`, not in this feature; a screenshot of a QR can be shown by someone else, which the 2-minute and used-ticket rules mitigate but do not stop.
 - The validator web application (camera, bus registration screen, result display), the passenger QR display and the admin validation pages are features owned by Luís (validator UI, admin console 010) and André (009b); this spec defines the API they use.
