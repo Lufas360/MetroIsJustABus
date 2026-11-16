@@ -1,11 +1,10 @@
-//! Security events (AUTH-019). Handlers emit them through a [`SecurityEventSink`] inside
-//! their own transaction; feature 013 will add a sink that persists them. Until then
-//! [`LogSink`] writes one structured line per event with ids only.
+//! Security events (AUTH-019, AUD-012). Handlers record them through a
+//! [`SecurityEventSink`] inside their own transaction. The sink `core-api` runs with is
+//! `audit::PgAuditSink`, which stores each event in the audit log; [`LogSink`] only writes a
+//! structured line and is kept for tests and for running without a database.
 
-use chrono::Utc;
 use contracts::auth::{SecurityEvent, SecurityEventKind};
 use futures::future::BoxFuture;
-use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
 pub trait SecurityEventSink: Send + Sync + 'static {
@@ -18,28 +17,17 @@ pub trait SecurityEventSink: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), sqlx::Error>>;
 }
 
-/// Stamps and records an event; `actor` and `subject` are ids, or the attempted email for
-/// a failed sign-in.
-pub async fn emit(
+/// Records an event built with one of the `SecurityEvent` constructors, inside the caller's
+/// transaction (AUD-003): the entry commits or rolls back with the change it describes.
+pub async fn emit_event(
     sink: &dyn SecurityEventSink,
     conn: &mut PgConnection,
-    kind: SecurityEventKind,
-    actor: Option<String>,
-    subject: Option<String>,
+    event: SecurityEvent,
 ) -> Result<(), sqlx::Error> {
-    sink.record(
-        conn,
-        SecurityEvent {
-            occurred_at: Utc::now(),
-            kind,
-            actor,
-            subject,
-        },
-    )
-    .await
+    sink.record(conn, event).await
 }
 
-/// Writes one `tracing` line per event. Attempted emails are replaced by a short hash.
+/// Writes one `tracing` line per event and stores nothing.
 pub struct LogSink;
 
 impl SecurityEventSink for LogSink {
@@ -55,10 +43,11 @@ impl SecurityEventSink for LogSink {
     }
 }
 
-fn kind_name(kind: SecurityEventKind) -> &'static str {
+pub fn kind_name(kind: SecurityEventKind) -> &'static str {
     match kind {
         SecurityEventKind::SignIn => "sign_in",
         SecurityEventKind::SignInFailed => "sign_in_failed",
+        SecurityEventKind::SignInThrottled => "sign_in_throttled",
         SecurityEventKind::PasswordChanged => "password_changed",
         SecurityEventKind::AccountCreated => "account_created",
         SecurityEventKind::AccountDisabled => "account_disabled",
@@ -70,92 +59,105 @@ fn kind_name(kind: SecurityEventKind) -> &'static str {
     }
 }
 
-/// The log line for an event. Anything that looks like an email is hashed.
+/// The log line for an event: the kind and the ids, plus a failed sign-in's keyed fingerprint
+/// (`email#...`), which is not reversible. Anything that still looks like an email is withheld,
+/// so a typed email cannot reach a log line even through a mistake at an emit site.
 pub fn format_line(event: &SecurityEvent) -> String {
     format!(
         "security_event kind={} actor={} subject={}",
         kind_name(event.kind),
-        redact(event.actor.as_deref()),
-        redact(event.subject.as_deref()),
+        printable(event.actor.as_deref()),
+        printable(event.subject.as_deref()),
     )
 }
 
-fn redact(value: Option<&str>) -> String {
+fn printable(value: Option<&str>) -> &str {
     match value {
-        None => "-".to_owned(),
-        Some(text) if text.contains('@') => {
-            let digest = Sha256::digest(text.trim().to_lowercase().as_bytes());
-            let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
-            format!("email#{hex}")
-        }
-        Some(text) => text.to_owned(),
+        None => "-",
+        Some(text) if text.contains('@') => "withheld",
+        Some(text) => text,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use contracts::auth::Role;
+    use uuid::Uuid;
 
-    fn event(kind: SecurityEventKind, actor: Option<&str>, subject: Option<&str>) -> SecurityEvent {
-        SecurityEvent {
-            occurred_at: Utc::now(),
-            kind,
-            actor: actor.map(str::to_owned),
-            subject: subject.map(str::to_owned),
-        }
+    const FINGERPRINT: &str = "email#0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn a_failed_sign_in_logs_the_fingerprint_and_nothing_typed() {
+        let line = format_line(&SecurityEvent::sign_in_failed(FINGERPRINT, None));
+        assert_eq!(
+            line,
+            format!("security_event kind=sign_in_failed actor={FINGERPRINT} subject=-")
+        );
     }
 
     #[test]
-    fn a_failed_sign_in_never_logs_the_attempted_email() {
-        let line = format_line(&event(
-            SecurityEventKind::SignInFailed,
-            Some("Someone@Example.com"),
-            None,
-        ));
-        assert!(line.contains("kind=sign_in_failed"));
-        assert!(line.contains("actor=email#"));
+    fn a_raw_email_in_an_event_is_withheld_from_the_line() {
+        // `sign_in_failed` takes the fingerprint; this is the guard against a call site that
+        // passes the email by mistake.
+        let line = format_line(&SecurityEvent::sign_in_failed("Someone@Example.com", None));
+        assert!(line.contains("actor=withheld"));
         assert!(!line.to_lowercase().contains("someone"));
         assert!(!line.contains("example.com"));
     }
 
     #[test]
-    fn the_same_email_hashes_the_same_whatever_its_case() {
-        let a = format_line(&event(SecurityEventKind::SignInFailed, Some("A@b.c"), None));
-        let b = format_line(&event(
-            SecurityEventKind::SignInFailed,
-            Some(" a@B.C "),
-            None,
-        ));
-        assert_eq!(a, b);
-    }
-
-    #[test]
     fn ids_are_logged_as_they_are() {
-        let line = format_line(&event(
-            SecurityEventKind::DeviceKeyRevoked,
-            Some("6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11"),
-            Some("bus-01"),
-        ));
+        let admin = Uuid::parse_str("6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11").unwrap();
+        let line = format_line(&SecurityEvent::device_disabled(admin, "bus-01"));
         assert_eq!(
             line,
-            "security_event kind=device_key_revoked actor=6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11 subject=bus-01"
+            "security_event kind=device_disabled actor=6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11 subject=bus-01"
         );
     }
 
     #[test]
-    fn the_line_holds_only_the_kind_and_the_ids_passed_in() {
-        // Events carry only ids; nothing is derived from request bodies. The kind name
-        // itself may contain words such as "password", so compare the whole line.
+    fn the_line_holds_only_the_kind_and_the_ids() {
+        // Values and the network address are never part of the line. The kind name itself
+        // may contain words such as "password", so compare the whole line.
+        let account = Uuid::from_u128(1);
+        let target = Uuid::from_u128(2);
+        for event in [
+            SecurityEvent::sign_in(account, Role::Admin).with_address("203.0.113.7"),
+            SecurityEvent::password_changed(account, Role::Operator),
+            SecurityEvent::staff_password_set(account, target),
+            SecurityEvent::account_disabled(account, target).with_address("203.0.113.7"),
+            SecurityEvent::device_key_issued(account, "bus-01", target, "mk_AbCdEf"),
+        ] {
+            let line = format_line(&event);
+            let rest = line.split_once(' ').unwrap().1;
+            let rest = rest.split_once(' ').unwrap().1;
+            assert!(rest.starts_with("actor="), "{line}");
+            assert!(!line.contains("203.0.113"), "{line}");
+            assert!(!line.contains("mk_AbCdEf"), "{line}");
+            assert!(!line.contains("disabled\":"), "{line}");
+        }
+    }
+
+    #[test]
+    fn every_kind_has_the_name_the_contract_serialises() {
         for kind in [
             SecurityEventKind::SignIn,
+            SecurityEventKind::SignInFailed,
+            SecurityEventKind::SignInThrottled,
             SecurityEventKind::PasswordChanged,
+            SecurityEventKind::AccountCreated,
+            SecurityEventKind::AccountDisabled,
             SecurityEventKind::StaffPasswordSet,
+            SecurityEventKind::DeviceRegistered,
+            SecurityEventKind::DeviceDisabled,
             SecurityEventKind::DeviceKeyIssued,
+            SecurityEventKind::DeviceKeyRevoked,
         ] {
-            let line = format_line(&event(kind, Some("acct-id"), Some("subject-id")));
-            let fields = line.split_once(' ').unwrap().1;
-            let rest = fields.split_once(' ').unwrap().1;
-            assert_eq!(rest, "actor=acct-id subject=subject-id");
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                serde_json::json!(kind_name(kind))
+            );
         }
     }
 }

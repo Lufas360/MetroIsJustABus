@@ -10,7 +10,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use contracts::auth::{
     ChangePasswordRequest, CreateStaffRequest, LoginRequest, LoginResponse, MeResponse, Principal,
-    RegisterRequest, Role, SESSION_LIFETIME_SECONDS, SecurityEventKind, SessionClaims,
+    RegisterRequest, Role, SESSION_LIFETIME_SECONDS, SecurityEvent, SessionClaims,
     SetStaffPasswordRequest, StaffItem, error,
 };
 use platform::auth::{Caller, PrincipalExt, Unavailable, issue_session};
@@ -19,13 +19,14 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    audit::email_fingerprint,
     http::{
         ApiJson, client_address, conflict, database_unavailable, invalid_credentials,
         invalid_request, is_unique_violation, no_content, not_found, rate_limited, unauthenticated,
         weak_password,
     },
     passwords::check_rules,
-    security_events::emit,
+    security_events::emit_event,
 };
 
 /// Advisory lock taken by every transaction that counts or changes the active administrators
@@ -112,38 +113,47 @@ pub async fn resolve_account(
     })
 }
 
-/// Inserts an account and emits `account_created` in one transaction. A unique violation
+/// An account about to be inserted by [`insert_account`].
+pub struct NewAccount<'a> {
+    pub id: Uuid,
+    pub email: &'a str,
+    pub email_key: &'a str,
+    pub password_hash: &'a str,
+    pub role: Role,
+}
+
+/// Inserts an account and records `account_created` in one transaction. A unique violation
 /// on `email_key` (not a prior lookup) is what reports `email_taken` (AUTH-005).
+///
+/// `created_by` is the administrator creating a staff account; `None` is a passenger
+/// registering themselves. `address` is the request's network address, kept on the entry
+/// only when an administrator made it (AUD-015).
 pub async fn insert_account(
     state: &AppState,
-    id: Uuid,
-    email: &str,
-    email_key: &str,
-    password_hash: &str,
-    role: Role,
+    account: &NewAccount<'_>,
     created_by: Option<Uuid>,
+    address: &str,
 ) -> Result<DateTime<Utc>, sqlx::Error> {
     let mut tx = state.db.begin().await?;
     let created_at = sqlx::query_scalar::<_, DateTime<Utc>>(
         "INSERT INTO accounts (id, email, email_key, password_hash, role, created_by)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",
     )
-    .bind(id)
-    .bind(email)
-    .bind(email_key)
-    .bind(password_hash)
-    .bind(role_name(role))
+    .bind(account.id)
+    .bind(account.email)
+    .bind(account.email_key)
+    .bind(account.password_hash)
+    .bind(role_name(account.role))
     .bind(created_by)
     .fetch_one(&mut *tx)
     .await?;
-    emit(
-        state.events.as_ref(),
-        &mut tx,
-        SecurityEventKind::AccountCreated,
-        Some(created_by.unwrap_or(id).to_string()),
-        Some(id.to_string()),
-    )
-    .await?;
+    let actor = match created_by {
+        Some(admin) => (admin, Role::Admin),
+        None => (account.id, Role::Passenger),
+    };
+    let event =
+        SecurityEvent::account_created(Some(actor), account.id, account.role).with_address(address);
+    emit_event(state.events.as_ref(), &mut tx, event).await?;
     tx.commit().await?;
     Ok(created_at)
 }
@@ -151,6 +161,7 @@ pub async fn insert_account(
 /// `POST /api/v1/auth/register`: always a passenger; a `role` in the body is ignored.
 pub async fn register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<RegisterRequest>,
 ) -> Response {
     let Some((email, email_key)) = normalize_email(&body.email) else {
@@ -163,7 +174,14 @@ pub async fn register(
         return internal_error();
     };
     let id = Uuid::new_v4();
-    match insert_account(&state, id, &email, &email_key, &hash, Role::Passenger, None).await {
+    let account = NewAccount {
+        id,
+        email: &email,
+        email_key: &email_key,
+        password_hash: &hash,
+        role: Role::Passenger,
+    };
+    match insert_account(&state, &account, None, &client_address(&headers)).await {
         Ok(_) => (
             StatusCode::CREATED,
             Json(MeResponse {
@@ -200,6 +218,7 @@ pub async fn login(
     let key = limiter_key(&body.email);
     let address = client_address(&headers);
     if let Err(retry_after) = state.limiter.check(&key, &address) {
+        record_throttled(&state, &key, None).await;
         return rate_limited(retry_after);
     }
 
@@ -222,7 +241,10 @@ pub async fn login(
 
     let account = active.and_then(|(id, role, _, _)| Some((*id, parse_role(role)?)));
     let (Some((id, role)), true) = (account, verified) else {
-        return sign_in_failed(&state, &key, &address).await;
+        // The account is named even when it is disabled; it was already loaded above, so a
+        // failed attempt on an unknown email does no extra work (AUTH-004).
+        let known = row.as_ref().map(|(id, _, _, _)| *id);
+        return sign_in_failed(&state, &key, &address, known).await;
     };
     state.limiter.clear_email(&key);
     let Ok(token) = issue_session(
@@ -233,7 +255,7 @@ pub async fn login(
     ) else {
         return internal_error();
     };
-    if let Err(response) = record_event(&state, SecurityEventKind::SignIn, id, Some(id)).await {
+    if let Err(response) = record_sign_in(&state, id, role, &address).await {
         return response;
     }
     Json(LoginResponse {
@@ -244,48 +266,57 @@ pub async fn login(
     .into_response()
 }
 
-async fn sign_in_failed(state: &AppState, key: &str, address: &str) -> Response {
+/// Fingerprint of the attempted email, keyed with the audit secret (AUD-013). The typed
+/// text is never recorded.
+fn attempted_email(state: &AppState, key: &str) -> String {
+    email_fingerprint(state.config.audit_secret.as_bytes(), key)
+}
+
+/// Counts the failure and records `sign_in_failed` in a short transaction of its own, then
+/// answers with the uniform refusal. `account` is the account the email belongs to, if any.
+async fn sign_in_failed(
+    state: &AppState,
+    key: &str,
+    address: &str,
+    account: Option<Uuid>,
+) -> Response {
     state.limiter.record_failure(key, address);
-    let result = async {
-        let mut tx = state.db.begin().await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::SignInFailed,
-            Some(key.to_owned()),
-            None,
-        )
-        .await?;
-        tx.commit().await
-    }
-    .await;
-    match result {
+    let event = SecurityEvent::sign_in_failed(&attempted_email(state, key), account);
+    match record_in_own_transaction(state, event).await {
         Ok(()) => invalid_credentials(),
         Err(cause) => database_unavailable(&cause),
     }
 }
 
-/// Emits one event in a short transaction of its own (sign-in paths).
-async fn record_event(
+/// Records `sign_in_throttled` the first time a fingerprint is refused by the rate limit in
+/// a window (AUD-014). The refusal is the answer either way: a failure to store the entry is
+/// logged, never turned into a different response (research R7).
+async fn record_throttled(state: &AppState, key: &str, account: Option<Uuid>) {
+    let fingerprint = attempted_email(state, key);
+    crate::audit::record_throttled(state, &fingerprint, account).await;
+}
+
+/// Records a successful sign-in. Entries made by staff carry the network address (AUD-015).
+async fn record_sign_in(
     state: &AppState,
-    kind: SecurityEventKind,
-    actor: Uuid,
-    subject: Option<Uuid>,
+    account: Uuid,
+    role: Role,
+    address: &str,
 ) -> Result<(), Response> {
-    let result = async {
-        let mut tx = state.db.begin().await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            kind,
-            Some(actor.to_string()),
-            subject.map(|id| id.to_string()),
-        )
-        .await?;
-        tx.commit().await
-    }
-    .await;
-    result.map_err(|cause| database_unavailable(&cause))
+    let event = SecurityEvent::sign_in(account, role).with_address(address);
+    record_in_own_transaction(state, event)
+        .await
+        .map_err(|cause| database_unavailable(&cause))
+}
+
+/// Records one event in a short transaction of its own (sign-in paths).
+async fn record_in_own_transaction(
+    state: &AppState,
+    event: SecurityEvent,
+) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    emit_event(state.events.as_ref(), &mut tx, event).await?;
+    tx.commit().await
 }
 
 /// `GET /api/v1/auth/me`: the identity comes from the verified principal only.
@@ -317,7 +348,7 @@ pub async fn change_password(
     Caller(principal): Caller,
     ApiJson(body): ApiJson<ChangePasswordRequest>,
 ) -> Response {
-    let Some(id) = principal.account_id() else {
+    let (Some(id), Some(role)) = (principal.account_id(), principal.role()) else {
         return unauthenticated();
     };
     let row = sqlx::query_as::<_, (String, String, String)>(
@@ -335,6 +366,7 @@ pub async fn change_password(
 
     let address = client_address(&headers);
     if let Err(retry_after) = state.limiter.check(&email_key, &address) {
+        record_throttled(&state, &email_key, Some(id)).await;
         return rate_limited(retry_after);
     }
     let verified = body.current_password.len() <= MAX_SIGN_IN_PASSWORD_BYTES
@@ -343,7 +375,7 @@ pub async fn change_password(
             .verify(body.current_password, Some(stored_hash))
             .await;
     if !verified {
-        return sign_in_failed(&state, &email_key, &address).await;
+        return sign_in_failed(&state, &email_key, &address, Some(id)).await;
     }
     state.limiter.clear_email(&email_key);
 
@@ -362,14 +394,8 @@ pub async fn change_password(
         .bind(&new_hash)
         .execute(&mut *tx)
         .await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::PasswordChanged,
-            Some(id.to_string()),
-            Some(id.to_string()),
-        )
-        .await?;
+        let event = SecurityEvent::password_changed(id, role).with_address(&address);
+        emit_event(state.events.as_ref(), &mut tx, event).await?;
         tx.commit().await
     }
     .await;
@@ -410,6 +436,7 @@ pub async fn list_staff(State(state): State<AppState>) -> Response {
 /// `POST /api/v1/admin/staff`: an operator or an administrator with an initial password.
 pub async fn create_staff(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Caller(principal): Caller,
     ApiJson(body): ApiJson<CreateStaffRequest>,
 ) -> Response {
@@ -429,17 +456,14 @@ pub async fn create_staff(
         return internal_error();
     };
     let id = Uuid::new_v4();
-    match insert_account(
-        &state,
+    let account = NewAccount {
         id,
-        &email,
-        &email_key,
-        &hash,
-        body.role,
-        Some(admin),
-    )
-    .await
-    {
+        email: &email,
+        email_key: &email_key,
+        password_hash: &hash,
+        role: body.role,
+    };
+    match insert_account(&state, &account, Some(admin), &client_address(&headers)).await {
         Ok(created_at) => (
             StatusCode::CREATED,
             Json(StaffItem {
@@ -464,6 +488,7 @@ pub async fn create_staff(
 /// result when it counts (AUTH-021). Repeating it is `204`.
 pub async fn disable_staff(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Caller(principal): Caller,
     Path(target): Path<String>,
 ) -> Response {
@@ -473,6 +498,7 @@ pub async fn disable_staff(
     let Ok(target) = Uuid::parse_str(&target) else {
         return not_found("no such staff account");
     };
+    let address = client_address(&headers);
     enum Outcome {
         Done,
         Missing,
@@ -511,14 +537,8 @@ pub async fn disable_staff(
             .bind(target)
             .execute(&mut *tx)
             .await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::AccountDisabled,
-            Some(admin.to_string()),
-            Some(target.to_string()),
-        )
-        .await?;
+        let event = SecurityEvent::account_disabled(admin, target).with_address(&address);
+        emit_event(state.events.as_ref(), &mut tx, event).await?;
         tx.commit().await?;
         Ok::<_, sqlx::Error>(Outcome::Done)
     }
@@ -537,6 +557,7 @@ pub async fn disable_staff(
 /// `POST /api/v1/admin/staff/{id}/password`: for a holder who forgot theirs.
 pub async fn set_staff_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Caller(principal): Caller,
     Path(target): Path<String>,
     ApiJson(body): ApiJson<SetStaffPasswordRequest>,
@@ -547,6 +568,7 @@ pub async fn set_staff_password(
     let Ok(target) = Uuid::parse_str(&target) else {
         return not_found("no such staff account");
     };
+    let address = client_address(&headers);
     let email = sqlx::query_scalar::<_, String>(
         "SELECT email FROM accounts WHERE id = $1 AND role IN ('operator', 'admin')",
     )
@@ -573,14 +595,8 @@ pub async fn set_staff_password(
         .bind(&hash)
         .execute(&mut *tx)
         .await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::StaffPasswordSet,
-            Some(admin.to_string()),
-            Some(target.to_string()),
-        )
-        .await?;
+        let event = SecurityEvent::staff_password_set(admin, target).with_address(&address);
+        emit_event(state.events.as_ref(), &mut tx, event).await?;
         tx.commit().await
     }
     .await;

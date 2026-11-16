@@ -5,14 +5,14 @@
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use contracts::auth::{
     DeviceItem, DeviceKeyItem, DeviceType, IssueKeyResponse, Principal, RegisterDeviceRequest,
-    SecurityEventKind, VerifyKeyRequest, VerifyKeyResponse, error,
+    SecurityEvent, VerifyKeyRequest, VerifyKeyResponse, error,
 };
 use platform::auth::{Caller, PrincipalExt, Unavailable};
 use rand::{TryRng, rngs::SysRng};
@@ -24,10 +24,10 @@ use crate::{
     AppState,
     accounts::internal_error,
     http::{
-        ApiJson, conflict, database_unavailable, invalid_request, is_unique_violation, no_content,
-        not_found, unauthenticated,
+        ApiJson, client_address, conflict, database_unavailable, invalid_request,
+        is_unique_violation, no_content, not_found, unauthenticated,
     },
-    security_events::emit,
+    security_events::emit_event,
 };
 
 /// Issued keys are `mk_` plus the base64url of 32 random bytes (43 characters).
@@ -107,6 +107,7 @@ fn admin_id(caller: &Caller) -> Option<Uuid> {
 /// `POST /api/v1/admin/devices`
 pub async fn register_device(
     State(state): State<AppState>,
+    headers: HeaderMap,
     caller: Caller,
     ApiJson(body): ApiJson<RegisterDeviceRequest>,
 ) -> Response {
@@ -131,14 +132,9 @@ pub async fn register_device(
         .bind(admin)
         .execute(&mut *tx)
         .await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::DeviceRegistered,
-            Some(admin.to_string()),
-            Some(body.id.clone()),
-        )
-        .await?;
+        let event = SecurityEvent::device_registered(admin, &body.id, body.device_type, name)
+            .with_address(&client_address(&headers));
+        emit_event(state.events.as_ref(), &mut tx, event).await?;
         tx.commit().await
     }
     .await;
@@ -207,6 +203,7 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
 /// `POST /api/v1/admin/devices/{id}/disable`: repeating it is `204`.
 pub async fn disable_device(
     State(state): State<AppState>,
+    headers: HeaderMap,
     caller: Caller,
     Path(id): Path<String>,
 ) -> Response {
@@ -223,14 +220,9 @@ pub async fn disable_device(
         .await?
         .rows_affected();
         let found = if changed == 1 {
-            emit(
-                state.events.as_ref(),
-                &mut tx,
-                SecurityEventKind::DeviceDisabled,
-                Some(admin.to_string()),
-                Some(id.clone()),
-            )
-            .await?;
+            let event =
+                SecurityEvent::device_disabled(admin, &id).with_address(&client_address(&headers));
+            emit_event(state.events.as_ref(), &mut tx, event).await?;
             true
         } else {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM devices WHERE id = $1")
@@ -253,6 +245,7 @@ pub async fn disable_device(
 /// `POST /api/v1/admin/devices/{id}/keys`: not idempotent; the key is returned only here.
 pub async fn issue_key(
     State(state): State<AppState>,
+    headers: HeaderMap,
     caller: Caller,
     Path(device_id): Path<String>,
 ) -> Response {
@@ -285,14 +278,9 @@ pub async fn issue_key(
         .bind(admin)
         .execute(&mut *tx)
         .await?;
-        emit(
-            state.events.as_ref(),
-            &mut tx,
-            SecurityEventKind::DeviceKeyIssued,
-            Some(admin.to_string()),
-            Some(key_id.to_string()),
-        )
-        .await?;
+        let event = SecurityEvent::device_key_issued(admin, &device_id, key_id, &hint)
+            .with_address(&client_address(&headers));
+        emit_event(state.events.as_ref(), &mut tx, event).await?;
         tx.commit().await?;
         Ok::<_, sqlx::Error>(true)
     }
@@ -321,6 +309,7 @@ pub async fn issue_key(
 /// `POST /api/v1/admin/device-keys/{key_id}/revoke`: one statement, idempotent.
 pub async fn revoke_key(
     State(state): State<AppState>,
+    headers: HeaderMap,
     caller: Caller,
     Path(key_id): Path<String>,
 ) -> Response {
@@ -342,14 +331,9 @@ pub async fn revoke_key(
         .await?
         .rows_affected();
         let found = if changed == 1 {
-            emit(
-                state.events.as_ref(),
-                &mut tx,
-                SecurityEventKind::DeviceKeyRevoked,
-                Some(admin.to_string()),
-                Some(key_id.to_string()),
-            )
-            .await?;
+            let event = SecurityEvent::device_key_revoked(admin, key_id)
+                .with_address(&client_address(&headers));
+            emit_event(state.events.as_ref(), &mut tx, event).await?;
             true
         } else {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM device_keys WHERE id = $1")

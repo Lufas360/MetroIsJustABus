@@ -328,3 +328,69 @@ async fn an_unfinished_bootstrap_is_not_ready(pool: PgPool) {
         "bootstrap has not finished"
     );
 }
+
+// Feature 013 (AUD-002): the first administrator is audited with the system as the actor;
+// seeded development identities are fixtures and are not.
+
+#[sqlx::test]
+async fn the_first_administrator_is_audited_with_the_system_as_the_actor(pool: PgPool) {
+    assert_eq!(run(&pool, &config(INITIAL)).await.check(), Ok(()));
+    let account: uuid::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let rows = common::audit_rows(&pool).await;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.kind, "account_created");
+    assert_eq!(row.actor_kind, "system");
+    assert_eq!(row.actor_id, None);
+    assert_eq!(row.actor_role, None);
+    assert_eq!(row.subject_kind.as_deref(), Some("account"));
+    assert_eq!(row.subject_id, Some(account.to_string()));
+    assert_eq!(row.after, Some(json!({"role": "admin"})));
+    assert_eq!(row.address, None);
+    let dump = common::audit_dump(&pool).await.to_lowercase();
+    assert!(
+        !dump.contains("first.admin"),
+        "the initial email is not stored in the log"
+    );
+    assert!(!dump.contains("a strong initial password"));
+}
+
+#[sqlx::test]
+async fn running_the_bootstrap_again_or_with_an_admin_present_records_nothing_more(pool: PgPool) {
+    assert_eq!(run(&pool, &config(INITIAL)).await.check(), Ok(()));
+    assert_eq!(run(&pool, &config(INITIAL)).await.check(), Ok(()));
+    assert_eq!(common::audit_rows(&pool).await.len(), 1);
+}
+
+#[sqlx::test]
+async fn an_existing_administrator_means_no_entry(pool: PgPool) {
+    common::insert_account(
+        &pool,
+        "existing@example.com",
+        contracts::auth::Role::Admin,
+        "a long password",
+    )
+    .await;
+    assert_eq!(run(&pool, &config(INITIAL)).await.check(), Ok(()));
+    assert!(common::audit_rows(&pool).await.is_empty());
+}
+
+#[sqlx::test]
+async fn seeded_development_identities_are_not_audited(pool: PgPool) {
+    assert_eq!(run(&pool, &config(SEED)).await.check(), Ok(()));
+    assert!(count(&pool, "SELECT count(*) FROM accounts").await >= 3);
+    assert!(common::audit_rows(&pool).await.is_empty());
+}
+
+#[sqlx::test]
+async fn two_instances_starting_together_audit_the_one_administrator_once(pool: PgPool) {
+    let settings = config(INITIAL);
+    let (a, b) = tokio::join!(run(&pool, &settings), run(&pool, &settings));
+    assert_eq!((a.check(), b.check()), (Ok(()), Ok(())));
+    assert_eq!(count(&pool, "SELECT count(*) FROM accounts").await, 1);
+    assert_eq!(common::audit_rows(&pool).await.len(), 1);
+}
