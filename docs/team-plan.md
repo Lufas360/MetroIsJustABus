@@ -71,7 +71,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **011 passes-renewal** [Miguel] | Start after: 006 Built, 008 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **013 audit-and-history** [Miguel] | Start after: 002 Built
-  - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 
 #### Notifications
 - **008 notifications-inbox** [Ivo] | Start after: U3 (event contracts); FR-34 disruption matching needs 005 Plan
