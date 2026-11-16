@@ -17,7 +17,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase};
+use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase, validation};
 
 pub struct Entry {
     pub method: &'static str,
@@ -89,10 +89,10 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/orders", PASSENGER, || post(purchase::create_order)),
     entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
     entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
-    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, todo_route!(get, "FR-23")),
+    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, || get(validation::ticket_qr)),
     entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
     // Validators (FR-04, FR-24..28)
-    entry("POST", "/api/v1/validations", VALIDATOR, todo_route!(post, "FR-04")),
+    entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)
     // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
     // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
