@@ -7,6 +7,7 @@
 //! signing secret and the `X-Device-Key` header are never logged (QRV-015).
 
 pub mod decide;
+pub mod read;
 pub mod store;
 
 use axum::{
@@ -19,7 +20,7 @@ use chrono::DateTime;
 use contracts::{
     api::IDEMPOTENCY_CONFLICT,
     auth::Principal,
-    validation::{QrResponse, VALIDATOR_NOT_LINKED, ValidationRequest},
+    validation::{QrResponse, VALIDATOR_NOT_LINKED, ValidationRequest, ValidationResponse},
 };
 use platform::auth::Caller;
 use uuid::Uuid;
@@ -104,6 +105,36 @@ pub async fn validate(
             IDEMPOTENCY_CONFLICT,
             "this Idempotency-Key was used with a different token",
         ),
-        Ok(store::Answer::Decided(response)) => Json(response).into_response(),
+        Ok(store::Answer::Decided(response)) => {
+            log_decision(&validator, &response);
+            Json(response).into_response()
+        }
+    }
+}
+
+/// One line per decided request. It names the validator, the kind or reason and the validation
+/// id, and nothing that could identify a passenger or reproduce a token (QRV-015).
+fn log_decision(validator: &str, response: &ValidationResponse) {
+    match response {
+        ValidationResponse::Accepted {
+            kind,
+            validation_id,
+            ..
+        } => tracing::info!(
+            validator,
+            validation_id,
+            ?kind,
+            "validation decided: accepted"
+        ),
+        ValidationResponse::Rejected {
+            reason,
+            validation_id,
+            ..
+        } => tracing::info!(
+            validator,
+            validation_id,
+            ?reason,
+            "validation decided: rejected"
+        ),
     }
 }

@@ -41,6 +41,7 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET`, `POST /api/v1/admin/disruptions` | Op | 005 (FR-37) |
 | `POST /api/v1/admin/ticket-types` | Op | 006 / 010 (FR-38) |
 | `GET /api/v1/admin/validations` | Op | 007 (FR-39) |
+| `GET /api/v1/admin/validations/stats` | Op | 007 (FR-39); added by 007, needs the matrix owners' review |
 | `GET /api/v1/admin/occupancy` | Op | 012 (FR-29 exact view) |
 | `GET /api/v1/admin/audit` | Ad | 013 (FR-46) |
 

@@ -229,7 +229,7 @@ fn identifier(name: &str, value: &str) -> Result<String, String> {
 
 /// RFC 3339 with an offset. A `+` in a query string arrives as a space, and RFC 3339 has no
 /// spaces, so a space is read as the `+` of an offset that was not percent-encoded.
-fn instant(name: &str, value: &str) -> Result<DateTime<Utc>, String> {
+pub(crate) fn instant(name: &str, value: &str) -> Result<DateTime<Utc>, String> {
     DateTime::parse_from_rfc3339(&value.replace(' ', "+"))
         .map(|at| at.with_timezone(&Utc))
         .map_err(|_| format!("{name} must be an RFC 3339 time with an offset"))

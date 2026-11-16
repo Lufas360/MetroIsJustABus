@@ -124,7 +124,8 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
     entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
-    entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
+    entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
+    entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
@@ -273,6 +274,7 @@ mod tests {
         ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
+        ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
         ("GET", "/api/v1/admin/audit", "Ad"),
     ];
