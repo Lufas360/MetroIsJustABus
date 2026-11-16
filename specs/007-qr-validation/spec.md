@@ -145,6 +145,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 
 - **QR token**: the signed value a passenger shows. Holds the ticket id, the issue time and a signature. It proves a ticket was issued by the system; it does not by itself say the ticket is currently usable.
 - **Ticket** (from 006): an issued single ride owned by one account. This feature adds its first-validation time and window.
+- **Journey**: one use of a ticket that counts: a `first` or a `transfer` validation. A rescan repeats a journey and a rejection is not one.
 - **Validation**: one decided request, with the ticket when there is one, the validator, the bus, the time, the kind (`first`, `transfer`, `rescan` or `rejected`), the outcome and the idempotency key it answered. Only `first` and `transfer` are journeys.
 - **Validator device** (from 002): a registered device of type validator, authenticated by its key and attributed to one bus.
 - **Validation outcome**: accepted, or rejected with one of `expired`, `used`, `invalid`, `unknown`.
