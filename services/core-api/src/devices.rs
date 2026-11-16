@@ -147,6 +147,7 @@ pub async fn register_device(
                 device_type: body.device_type,
                 disabled: false,
                 keys: Vec::new(),
+                bus_id: None,
             }),
         )
             .into_response(),
@@ -178,6 +179,7 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
         .into_iter()
         .filter_map(|(id, name, device_type, disabled_at)| {
             Some(DeviceItem {
+                bus_id: None,
                 keys: keys
                     .iter()
                     .filter(|(device_id, ..)| *device_id == id)

@@ -165,6 +165,9 @@ pub struct RegisterDeviceRequest {
     pub id: String,
     pub name: String,
     pub device_type: DeviceType,
+    /// The bus a validator is linked to (007, QRV-008). Only a validator may carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus_id: Option<String>,
 }
 
 /// A key as listed for a device; never carries the key itself.
@@ -184,6 +187,9 @@ pub struct DeviceItem {
     pub device_type: DeviceType,
     pub disabled: bool,
     pub keys: Vec<DeviceKeyItem>,
+    /// The bus a validator is linked to; absent for buses and unlinked validators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus_id: Option<String>,
 }
 
 /// `201` of `POST /admin/devices/{id}/keys`: the only response that carries `key`.
