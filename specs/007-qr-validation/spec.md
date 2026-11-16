@@ -34,6 +34,7 @@ This feature is the API: the token a passenger's client displays, the validation
 - Q: How does the 60 minutes in the request relate to FR-18? → A: Read as FR-18 states it, 60 minutes from the first validation of a single ride. The signed token has no short lifetime of its own.
 - Q: How is a validator tied to a bus? → A: An administrator links it to a bus when registering it (a new field in the 002 device registry); the key decides the bus, the request cannot.
 - Q: What does a later scan on a different bus inside the 60 minutes do? → A: It is accepted as a transfer and recorded, the window does not move; exactly one first validation wins a race (FR-27 read as the first validation). `used` is for a voided ticket.
+- Q: Does a rescan within 2 minutes still repeat an accepted answer after the 60 minute window ended? → A: Yes, the owner chose to keep it (analysis finding I2, option A); at most 2 minutes past the window, same bus only.
 - Q: Which ticket types are in scope? → A: The single ride that 006 issues. The token and validation outcome are not specific to it, but pass validity (3-day, monthly) belongs to 011.
 
 ## User Scenarios & Testing
@@ -50,9 +51,9 @@ A passenger shows the QR code of an issued single ride; the validator on the bus
 
 1. **Given** a passenger who owns an issued, never-validated single ride, **When** they fetch its QR token, **Then** they receive a signed token naming only the ticket id, the issue time and the signature, and no personal data.
 2. **Given** that token, **When** the registered validator submits it with an idempotency key, **Then** the result is accepted, the ticket's 60 minute window starts at that moment and the validation is recorded with the ticket, the validator, the bus and the time.
-3. **Given** a ticket validated 59 minutes and 59 seconds ago, **When** it is submitted again, **Then** it is still inside its window; at exactly 60 minutes and after, the result is rejected as expired.
-4. **Given** a token whose signature is wrong, whose ticket id or issue time was altered, or that is not a token at all, **When** it is submitted, **Then** it is rejected as invalid and nothing is recorded.
-5. **Given** a correctly signed token for a ticket that does not exist (or was removed), **When** it is submitted, **Then** it is rejected as unknown and nothing is recorded.
+3. **Given** a ticket validated 59 minutes and 59 seconds ago, **When** it is submitted again, **Then** it is still inside its window; at exactly 60 minutes and after, the result is rejected as expired, except that a rescan on the same bus less than 2 minutes after its last accepted validation repeats that accepted answer (QRV-010).
+4. **Given** a token whose signature is wrong, whose ticket id or issue time was altered, or that is not a token at all, **When** it is submitted, **Then** it is rejected as invalid and the rejection is recorded without a ticket link; no ticket changes.
+5. **Given** a correctly signed token for a ticket that does not exist (or was removed), **When** it is submitted, **Then** it is rejected as unknown and the rejection is recorded without a ticket link; no ticket changes.
 6. **Given** a request without a valid device key, from a passenger or staff session, or from a bus device, **When** it calls the validation route, **Then** it is refused as the access matrix defines and nothing is recorded.
 7. **Given** a passenger, **When** they ask for the QR token of a ticket that belongs to someone else, **Then** it is indistinguishable from a missing ticket.
 
@@ -126,12 +127,12 @@ An operator or admin lists validations and gets counts, so the admin console can
 - **QRV-002** (FR-23): The signature MUST be made with a secret held only by the backend; a token MUST be rejected as invalid when the signature does not verify, when any signed field was changed, or when it is not a well-formed token.
 - **QRV-003** (FR-24, FR-43): A validator device MUST be able to submit a token for validation, authenticating with its device key; any other caller is refused as the access matrix defines, including bus devices.
 - **QRV-004** (FR-04, FR-18): A single ride MUST be valid for 60 minutes from its first validation, with the window measured by the server clock and the boundary at exactly 60 minutes expired.
-- **QRV-005** (FR-04): Each successful validation MUST be recorded with the ticket, the validator, the bus, the time and the outcome, in the same transaction that changes the ticket's state.
+- **QRV-005** (FR-04): Each decided validation request MUST be recorded with the validator, the bus, the time, the kind and the outcome, and with the ticket when there is one, in the same transaction that changes the ticket's state. Only a `first` or `transfer` validation is a journey; a rescan and a rejection are recorded but are not journeys.
 - **QRV-006** (FR-28): Every validation answer MUST be an accepted or rejected result; a rejection MUST carry one reason: `expired`, `used`, `invalid` or `unknown`.
 - **QRV-007** (FR-25): Validation MUST be online only; when the backend or its database cannot decide, the caller MUST get a failure that is distinct from any accepted or rejected result, and nothing MUST be recorded.
 - **QRV-008** (FR-24): Each validation MUST be attributed to the bus its validator is linked to. An administrator links a validator to a bus when registering it, so the bus comes from the device key and never from the request; a validator with no bus MUST be refused. This adds a bus link to the 002 device registry, which needs the 002 contract owners' review.
 - **QRV-009** (FR-18, FR-27): Exactly one of any number of concurrent first validations of an unused single ride MUST be accepted and start its window. Every other scan of that ticket on a different bus inside the 60 minutes MUST be accepted as a transfer and recorded as one, without moving the window; the others of a concurrent race are answered the same way. FR-27 is therefore read as exactly one first validation. The reason `used` is for a ticket staff voided (feature 010).
-- **QRV-010** (FR-26): A rescan of the same ticket on the same bus within 2 minutes MUST be treated as the same validation: the same result, no new journey and no new record of a journey.
+- **QRV-010** (FR-26): A rescan of the same ticket on the same bus less than 2 minutes after its last accepted `first` or `transfer` validation MUST be treated as the same validation: the same result, no new journey and no new record of a journey, even when the 60 minute window ended in between (the first answer was accepted; the extra time is at most 2 minutes and only on the same bus).
 - **QRV-011** (FR-25, NFR-03): Every validation request MUST carry an idempotency key; repeating a request with the same key and identical content MUST return the original result, and reusing a key with different content MUST be rejected as a conflict.
 - **QRV-012** (NFR-03): Concurrent requests that share a key MUST produce one result and at most one recorded validation.
 - **QRV-013** (FR-04, FR-39, FR-43): Staff MUST be able to list recorded validations newest first in pages, and read counts of accepted validations and of each rejection reason for a period; other roles are refused.
@@ -144,7 +145,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 
 - **QR token**: the signed value a passenger shows. Holds the ticket id, the issue time and a signature. It proves a ticket was issued by the system; it does not by itself say the ticket is currently usable.
 - **Ticket** (from 006): an issued single ride owned by one account. This feature adds its first-validation time and window.
-- **Validation**: one recorded successful use of a ticket, with the ticket, the validator, the bus, the time, the outcome and the idempotency key it answered.
+- **Validation**: one decided request, with the ticket when there is one, the validator, the bus, the time, the kind (`first`, `transfer`, `rescan` or `rejected`), the outcome and the idempotency key it answered. Only `first` and `transfer` are journeys.
 - **Validator device** (from 002): a registered device of type validator, authenticated by its key and attributed to one bus.
 - **Validation outcome**: accepted, or rejected with one of `expired`, `used`, `invalid`, `unknown`.
 
@@ -153,9 +154,9 @@ An operator or admin lists validations and gets counts, so the admin console can
 ### Measurable Outcomes
 
 - **SC-001**: A passenger with an issued single ride can be validated once and the validation appears in staff history with the right ticket, validator and bus.
-- **SC-002**: At the boundaries, a ticket is accepted at 59 min 59 s after its first validation and rejected as expired at 60 min 0 s, and a rescan on the same bus is the same validation at 1 min 59 s and an ordinary in-window scan at 2 min 0 s.
+- **SC-002**: At the boundaries, a ticket is accepted at 59 min 59 s after its first validation and rejected as expired at 60 min 0 s, and a rescan on the same bus is the same validation at 1 min 59 s and an ordinary scan at 2 min 0 s; a rescan within 2 minutes of an accepted validation repeats that accepted answer even if the 60 minutes ended in between.
 - **SC-003**: Across at least 20 concurrent submissions of one unused single ride, exactly one first validation is recorded; across repeated requests with one key, exactly one validation exists.
-- **SC-004**: Every tampered, truncated, wrongly signed or unsigned token in a test set of at least 20 variants is rejected as invalid and none produces a record.
+- **SC-004**: Every tampered, truncated, wrongly signed or unsigned token in a test set of at least 20 variants is rejected as invalid, each rejection is recorded without a ticket link, and none changes any ticket.
 - **SC-005**: After the service is stopped between the decision and the response and restarted, a same-key retry returns the original result and the window is unchanged; with the database stopped, no validation is accepted or recorded.
 - **SC-006**: No role other than the validator device can validate, and no passenger can obtain the QR token of another account's ticket; the access matrix rows for 007 are met.
 - **SC-007**: In the normal case, 95% of validations complete within 1 s (illustrative target; verified by feature 015, otherwise `not measured`).
