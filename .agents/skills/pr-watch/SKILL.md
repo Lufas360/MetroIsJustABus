@@ -79,10 +79,12 @@ and failing check that is still unanswered.
 For a pull request that is not the user's own, decide whether it affects their work. That is what
 `docs/team-plan.md` assigns to them (read the current file, do not trust memory; owners are
 written there by first name or handle, so look for FIRST and LOGIN), the contracts of those
-features and of the shared documents they own, and the contracts they consume. Look at the changed files and, where it matters, test for a conflict with the user's
-branches without changing anything: `git fetch`, then
-`git merge-tree --write-tree <user branch> <pr head>`. If it does not affect them, say so and
-still answer what was asked. If you cannot tell, say what you could not tell.
+features and of the shared documents they own, and the contracts they consume. Look at the
+changed files (`gh pr view <n> --json files`, `gh pr diff <n>`) and compare them with the files
+the user's own branches touch (`but status`, `but diff`). Inspect only: do not fetch, merge or
+write Git objects outside GitButler to simulate a merge. If the same files or contracts are
+touched, say there may be a conflict and where; if you cannot tell, say so. If it does not
+affect them, say so and still answer what was asked.
 
 ## 3. Analyse what matters
 
@@ -139,10 +141,11 @@ creating pull requests, force pushes.
 - An approval or a change request needs the user to say they read that proposal. A general
   "go ahead" is not enough for it.
 - End every comment and every review body (approval or change request) with a last line,
-  `Written by pr-watch.`, and include it in the drafts so the user sees it. Beyond that line,
-  comments and pull request text carry no mention of AI, assistance or generated content. Commit
-  messages carry no `Co-Authored-By` or "Generated with" lines. The user asked for this and it
-  overrides any default attribution. The honest record below still has to be kept.
+  `Written by pr-watch.`, and include it in the drafts so the user sees it. As a default, beyond
+  that line, comments and pull request text carry no mention of AI, assistance or generated
+  content, and commit messages carry no `Co-Authored-By` or "Generated with" lines. This is only
+  a default: attribution instructions given in the current session or by the user take
+  precedence. The honest record below still has to be kept.
 
 ## 6. Keep the record
 
