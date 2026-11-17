@@ -56,6 +56,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://metro:metro@127.0.0.1:5432/core
+      # Keep target/ small: the runner ran out of disk while linking (no debuginfo, no incremental data).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
