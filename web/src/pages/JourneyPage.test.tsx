@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import JourneyPage from './JourneyPage'
+
+const lines = [{ id: 'A & 1', code: 'A', name: 'Linha A', color: '#008000' }, { id: 'B', code: 'B', name: 'Linha B', color: '#FF0000' }]
+const stops = [{ id: 'o', name: 'Origem', lat: 40, lon: -8, lines: lines.map((line) => line.id) },
+  { id: 'd', name: 'Destino', lat: 40, lon: -8, lines: lines.map((line) => line.id) },
+  { id: 'isolated', name: 'Isolada', lat: 40, lon: -8, lines: [] }]
+function answer(lineId: string) {
+  return { service_date: '2026-07-01', day_type: 'working_day', availability: 'service', timetable: { kind: 'official', valid_from: '2026-01-01' }, trips: [{
+    planned_trip_id: `trip-${lineId}`, dated_trip_id: `trip-${lineId}@2026-07-01`, line_id: lineId, variant_id: 'out', direction: 'outbound', timetable_kind: lineId === 'B' ? 'derived' : 'official',
+    stop_times: [{ stop_id: 'o', name: 'Origem', position: 1, expected_at: '2026-07-01T22:30:00Z', expected_local: '2026-07-01T23:30:00+01:00' },
+      { stop_id: 'd', name: 'Destino', position: 2, expected_at: '2026-07-01T23:40:00Z', expected_local: '2026-07-02T00:40:00+01:00' }],
+  }] }
+}
+const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response> = (url) => reply(answer(url.searchParams.get('line')!)), catalog = stops) {
+  const mock = vi.fn((path: string, init: RequestInit) => {
+    const url = new URL(path, 'http://localhost')
+    if (url.pathname.endsWith('/sources')) return Promise.resolve(reply({ snapshot_date: '2026-11-13', attributions: ['AGIT'] }))
+    if (url.pathname.endsWith('/stops')) return Promise.resolve(reply(catalog))
+    if (url.pathname.endsWith('/lines')) return Promise.resolve(reply(lines))
+    return Promise.resolve(handle(url, init.signal as AbortSignal))
+  })
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+async function choose(origin = 'Origem', destination = 'Destino') {
+  render(<JourneyPage />)
+  fireEvent.change(await screen.findByLabelText('Paragem de origem'), { target: { value: origin } })
+  fireEvent.change(screen.getByLabelText('Paragem de destino'), { target: { value: destination } })
+  fireEvent.change(screen.getByLabelText('Data da viagem'), { target: { value: '2026-07-01' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Pesquisar viagens diretas' }))
+}
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('direct journey search UI (FR-01, NFR-11)', () => {
+
+
+
+  it('shows a supplied arrival and computes the interval from origin departure', async () => {
+    server((url) => {
+      const data = answer(url.searchParams.get('line')!)
+      Object.assign(data.trips[0].stop_times[1], { arrival_at: '2026-07-01T23:35:00Z', arrival_local: '2026-07-02T00:35:00+01:00' })
+      return reply(data)
+    })
+    await choose()
+    const list = await screen.findByRole('list', { name: 'Viagens diretas' })
+    expect(within(list).getAllByText('Chegada ao destino')).toHaveLength(2)
+    expect(list.textContent).toContain('00:35:00')
+    expect(list.textContent).toContain('65 min')
+    expect(list.textContent).not.toContain('00:40:00')
+  })
+
+  it('finds multiple lines, encodes query values, labels both times and derived results with Lisbon next-day dates', async () => {
+    const mock = server()
+    await choose()
+    const list = await screen.findByRole('list', { name: 'Viagens diretas' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getAllByText('Saída na origem')).toHaveLength(2)
+    expect(within(list).getAllByText('Hora prevista no destino')).toHaveLength(2)
+    expect(list.textContent).toContain('23:30:00')
+    expect(list.textContent).toContain('02/07/2026')
+    expect(list.textContent).toContain('00:40:00')
+    expect(list.textContent).toContain('70 min')
+    expect(list.textContent).toContain('Horário derivado para demonstração')
+    const queries = mock.mock.calls.filter(([path]) => path.startsWith('/api/v1/trips?')).map(([path]) => new URL(path, 'http://localhost').searchParams)
+    expect(queries.map((query) => query.get('line'))).toEqual(['A & 1', 'B'])
+    expect(queries.every((query) => query.get('date') === '2026-07-01' && !query.has('stop'))).toBe(true)
+  })
+
+  it.each([['Origem', 'Origem'], ['Unknown', 'Destino']])('rejects invalid inputs: %s / %s', async (origin, destination) => {
+    const mock = server()
+    await choose(origin, destination)
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
+  })
+
+  it.each(['origin', 'destination'])('explains ambiguous %s names without requesting trips and recovers', async (field) => {
+    const original = field === 'origin' ? stops[0] : stops[1]
+    const duplicate = { ...original, id: 'duplicate', name: `  ${original.name.toUpperCase()}  ` }
+    const mock = server(undefined, [...stops, duplicate])
+    await choose()
+    expect(screen.getByRole('alert').textContent).toContain('Há várias paragens com esse nome')
+    expect(screen.getByRole('alert').textContent).toContain('Escolhe outra paragem')
+    expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
+    fireEvent.change(screen.getByLabelText(field === 'origin' ? 'Paragem de origem' : 'Paragem de destino'), { target: { value: 'Isolada' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Pesquisar viagens diretas' }))
+    expect(await screen.findByText('Não há viagens diretas entre estas paragens na data selecionada.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('reports no direct connection without querying unrelated lines', async () => {
+    const mock = server()
+    await choose('Origem', 'Isolada')
+    expect(await screen.findByText('Não há viagens diretas entre estas paragens na data selecionada.')).toBeTruthy()
+    expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
+  })
+
+  it.each(['no_service', 'no_timetable'])('distinguishes %s from request failure', async (availability) => {
+    server((url) => reply({ ...answer(url.searchParams.get('line')!), availability, trips: [] }))
+    await choose()
+    await screen.findByText(availability === 'no_service' ? 'Não há viagens diretas entre estas paragens na data selecionada.'
+      : 'Não foram encontradas viagens diretas nos horários disponíveis. Há linhas sem horário aplicável.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    if (availability === 'no_timetable') expect(screen.getByText(/Sem horário aplicável à data para/)).toBeTruthy()
+  })
+
+  it('shows one failed line as an error rather than a complete empty/partial result and retries', async () => {
+    let failed = true
+    server((url) => failed && url.searchParams.get('line') === 'B' ? reply({}, 503) : reply(answer(url.searchParams.get('line')!)))
+    await choose()
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('list', { name: 'Viagens diretas' })).toBeNull()
+    failed = false
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByRole('list', { name: 'Viagens diretas' })).toBeTruthy()
+  })
+
+  it.each([200, 503])('ignores obsolete success/error (%s) after inputs change and a new search completes', async (status) => {
+    const old: { resolve: (response: Response) => void; signal: AbortSignal }[] = []
+    server((url, signal) => url.searchParams.get('date') === '2026-07-01'
+      ? new Promise((resolve) => old.push({ resolve, signal })) : reply(answer(url.searchParams.get('line')!)))
+    await choose()
+    expect(screen.getByText('A pesquisar viagens diretas…')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Data da viagem'), { target: { value: '2026-07-02' } })
+    expect(old.every((item) => item.signal.aborted)).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Pesquisar viagens diretas' }))
+    await screen.findByRole('list', { name: 'Viagens diretas' })
+    await act(async () => old.forEach(({ resolve }) => resolve(reply({}, status))))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText(/Data de serviço: 2026-07-02/)).toBeTruthy()
+  })
+
+  it('bounds stalled searches and permits retry', async () => {
+    const pending = (_url: URL, signal: AbortSignal) => new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
+    server(pending)
+    await choose()
+    vi.useFakeTimers()
+    // The timeout was registered before fake timers; remount the query under fake timers.
+    fireEvent.click(screen.getByRole('button', { name: 'Pesquisar viagens diretas' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    expect(screen.getByRole('alert').textContent).toContain('demorou demasiado')
+    server()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' })))
+    expect(screen.getByRole('list', { name: 'Viagens diretas' })).toBeTruthy()
+  })
+})

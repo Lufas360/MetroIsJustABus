@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render as renderView, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import NetworkPage from './NetworkPage'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactElement } from 'react'
+
+const render = (ui: ReactElement) => renderView(<MemoryRouter>{ui}</MemoryRouter>)
+
+const stop = { position: 1, stop_id: 'stop & 1', name: 'Estação', lat: 40, lon: -8 }
+const line = { id: 'S1', code: 'S1', name: 'Suburbano', color: '#008000' }
+const variant = { id: 'out', direction: 'outbound', origin_stop_id: stop.stop_id, destination_stop_id: stop.stop_id, stops: [stop], shape: [] }
+const trip = (id: string, at: string, kind = 'official', variantId = 'out', lineId = 'S1') => ({
+  planned_trip_id: id, dated_trip_id: `${id}@2026-07-01`, line_id: lineId, variant_id: variantId,
+  direction: 'outbound', timetable_kind: kind,
+  stop_times: [{ ...stop, expected_at: at, expected_local: at }],
+})
+const answer = (trips: ReturnType<typeof trip>[] = []) => ({
+  service_date: '2026-07-01', day_type: 'working_day', availability: 'service',
+  timetable: { kind: 'official', valid_from: '2026-01-01' }, trips,
+})
+const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response>) {
+  const mock = vi.fn((path: string, init: RequestInit) => {
+    const url = new URL(path, 'http://localhost')
+    if (url.pathname === '/api/v1/lines') return Promise.resolve(response([line]))
+    if (url.pathname === '/api/v1/lines/S1') return Promise.resolve(response({ ...line, variants: [variant, { ...variant, id: 'back' }] }))
+    if (url.pathname.endsWith('/sources')) return Promise.resolve(response({ snapshot_date: '2026-07-01', attributions: ['AGIT'] }))
+    return Promise.resolve(handle(url, init.signal as AbortSignal))
+  })
+  vi.stubGlobal('fetch', mock)
+  return mock
+}
+async function selectStop() {
+  render(<NetworkPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'S1 — Suburbano' }))
+  const input = await screen.findByLabelText('Data de serviço')
+  fireEvent.change(input, { target: { value: '2026-07-01' } })
+  fireEvent.change(screen.getByLabelText('Paragem'), { target: { value: stop.stop_id } })
+}
+async function passages() {
+  const summary = await screen.findByText('Ver chegadas e detalhes das passagens')
+  if (!(summary.parentElement as HTMLDetailsElement).open) fireEvent.click(summary)
+  return screen.findByRole('list', { name: 'Passagens previstas' })
+}
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
+
+  it('groups departures by local date and hour, keeping minutes and seconds exact', async () => {
+    server(() => response(answer([
+      trip('first', '2026-07-01T06:05:00Z'),
+      trip('second', '2026-07-01T06:25:15Z'),
+      trip('night', '2026-07-01T23:10:00Z'),
+    ])))
+    await selectStop()
+    const board = await screen.findByRole('table', { name: 'Horário de saídas' })
+    expect(within(board).getAllByRole('row')).toHaveLength(3)
+    expect(board.textContent).toContain('01/07/2026')
+    expect(board.textContent).toContain('02/07/2026')
+    expect(within(board).getByText('05')).toBeTruthy()
+    expect(within(board).getByText('25:15')).toBeTruthy()
+    expect(Array.from(board.querySelectorAll('time')).map((t) => t.dateTime)).toEqual([
+      '2026-07-01T06:05:00Z', '2026-07-01T06:25:15Z', '2026-07-01T23:10:00Z',
+    ])
+    expect((screen.getByText('Ver chegadas e detalhes das passagens').parentElement as HTMLDetailsElement).open).toBe(false)
+    expect((await passages()).textContent).toContain('Saída:')
+  })
+
+  it.each([null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
+    const data = trip('dwell', '2026-07-01T12:02:00Z')
+    Object.assign(data.stop_times[0], { arrival_at })
+    server(() => response(answer([data])))
+    await selectStop()
+    const list = await passages()
+    expect(list.textContent).toContain(arrival_at ? '13:00:00' : 'não disponível')
+    expect(list.textContent).toContain('Saída: 01/07/2026, 13:02:00')
+  })
+
+  it('encodes the stop, filters the current line/variant, labels derived trips and shows Lisbon next-day times', async () => {
+    const mock = server(() => response(answer([
+      trip('night', '2026-07-01T23:30:15Z', 'derived'),
+      trip('other-direction', '2026-07-01T12:00:00Z', 'official', 'back'),
+      trip('other-line', '2026-07-01T12:00:00Z', 'official', 'out', 'S2'),
+    ])))
+    await selectStop()
+    const list = await passages()
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    expect(list.textContent).toContain('02/07/2026')
+    expect(list.textContent).toContain('00:30:15')
+    expect(list.textContent).toContain('Derivado para demonstração')
+    const path = mock.mock.calls.find(([url]) => url.startsWith('/api/v1/trips'))![0]
+    const query = new URL(path, 'http://localhost').searchParams
+    expect(query.get('stop')).toBe('stop & 1')
+    expect(query.get('date')).toBe('2026-07-01')
+    expect(query.has('line')).toBe(false)
+  })
+
+  it.each(['no_service', 'no_timetable', 'other_variant'])('distinguishes %s from request errors', async (state) => {
+    server(() => response({ ...answer(state === 'other_variant' ? [trip('back', '2026-07-01T12:00:00Z', 'official', 'back')] : []),
+      availability: state === 'other_variant' ? 'service' : state,
+      timetable: state === 'no_timetable' ? null : { kind: 'derived', valid_from: '2026-01-01' },
+    }))
+    await selectStop()
+    await screen.findByText(state === 'no_timetable' ? 'Não existe horário aplicável à data selecionada.' : 'Não há viagens neste percurso e paragem para a data selecionada.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    if (state !== 'no_timetable') expect(screen.getByText(/Horário derivado para demonstração/)).toBeTruthy()
+  })
+
+  it.each([404, 503])('recovers from %s without losing the line or date', async (status) => {
+    let failed = true
+    server(() => failed ? response({}, status) : response(answer([trip('winter', '2026-11-13T08:00:00Z')])))
+    await selectStop()
+    const error = await screen.findByRole('alert')
+    if (status === 404) expect(error.textContent).toContain('paragem')
+    expect(screen.queryByText(/Não há viagens/)).toBeNull()
+    failed = false
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect((await passages()).textContent).toContain('08:00:00')
+    expect((screen.getByLabelText('Data de serviço') as HTMLInputElement).value).toBe('2026-07-01')
+    expect(screen.getByRole('heading', { name: 'S1 — Suburbano' })).toBeTruthy()
+  })
+
+  it.each([200, 503])('ignores an obsolete date response (%s) even when transport ignores abort', async (status) => {
+    let finish!: (value: Response) => void
+    let firstSignal: AbortSignal | undefined
+    server((url, signal) => {
+      if (url.searchParams.get('date') === '2026-07-01') {
+        firstSignal = signal
+        return new Promise((resolve) => { finish = resolve })
+      }
+      return response({ ...answer([trip('new', '2026-07-02T08:00:00Z')]), service_date: '2026-07-02' })
+    })
+    await selectStop()
+    fireEvent.change(screen.getByLabelText('Data de serviço'), { target: { value: '2026-07-02' } })
+    await passages()
+    expect(firstSignal?.aborted).toBe(true)
+    await act(async () => finish(response(answer([trip('old', '2026-07-01T01:00:00Z')]), status)))
+    expect(screen.getByText(/Data de serviço: 2026-07-02/)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/02:00:00/)).toBeNull()
+  })
+
+  it('clears schedule selection on variant change and avoids requests for an empty date', async () => {
+    const mock = server(() => response(answer([])))
+    await selectStop()
+    await screen.findByText(/Não há viagens/)
+    const count = mock.mock.calls.length
+    fireEvent.change(screen.getByLabelText('Data de serviço'), { target: { value: '' } })
+    expect(screen.getByRole('alert').textContent).toContain('data de serviço válida')
+    expect(screen.queryByText(/Não há viagens/)).toBeNull()
+    expect(mock.mock.calls).toHaveLength(count)
+    fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'back' } })
+    expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

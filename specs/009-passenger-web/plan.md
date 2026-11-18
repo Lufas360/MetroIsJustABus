@@ -1,97 +1,82 @@
 # Implementation Plan: Passenger Web App (009)
 
-**Branch**: `009-passenger-web` | **Date**: 2026-11-08 | **Spec**: `specs/009-passenger-web/spec.md`
+**Branch**: 009-passenger-web-impl
+**Date**: 2026-11-14
+**Spec**: spec.md
+**Dependency**: documentation PR #63 (009-passenger-web).
 
-**Input**: Feature specification from `/specs/009-passenger-web/spec.md`
+## Architecture and ownership
 
-## First increment plan (draft, 2026-11-12)
+Follow ADR 0002: React/Vite/TypeScript passenger web is independently deployable;
+nginx proxies /api to core-api. The frontend never reads PostgreSQL directly.
+Only web/, this feature's documents, explanation documents and required evidence
+are changed. Backend requests go to their owners through GitHub.
 
-Prepare only line/variant/stop browsing described in the spec's first increment.
-Contracts consumed unchanged: `../001-network-and-schedules/contracts/http-api.md`,
-`crates/contracts/src/api.rs` (`LineSummary`) and `crates/contracts/src/network.rs`
-(`LineDetail`, `Variant`, `VariantStop`, `SourcesAnswer`). ADR 0002 keeps the React
-app separately deployable and HTTP calls behind the existing `/api` proxy.
+The initial browsing review is recorded on #63. The implementation's added
+schedule/search/live-preparation scope remains a draft for affected-owner review.
+Do not infer complete 009a Plan/Built/Dev approval from those initial approvals.
 
-Proposed implementation:
+## Existing interfaces consumed
 
-- Extend `web/src/api/types.ts` with the consumed network DTOs and `client.ts` with
-  line detail and sources calls. Encode path ids; preserve status/error information.
-- Add a `NetworkPage.tsx` at `/network` and a navigation link in `App.tsx`. Keep the
-  current map route available; no new runtime dependencies are needed for browsing.
-- Keep line-list, detail and attribution loading/error/retry state independent. Derive
-  the selected variant from the selected line detail. Use request cancellation or a
-  request-generation guard to discard obsolete responses, including obsolete errors.
-- Render semantic lists, labelled selection controls and an ordered stop list. Set
-  line color markers from the API's `color` field, retaining visible code and name;
-  reuse that palette for future map layers rather than defining a separate palette.
-  Resolve origin/destination names using that variant's stops. Show direction and variant id
-  to distinguish variants even when endpoints match.
-- Add component tests with controlled HTTP responses for the actual interactions,
-  including A/B response reordering. Check installed testing tools before choosing a
-  DOM harness; the current package declares Vitest, but not React Testing Library.
+- 001: GET /lines, /lines/{id}, /stops, /trips?stop=...&date=...,
+  /trips?line=...&date=..., /network/sources under /api/v1.
+- Existing GET /vehicles for polling. Additive optional 004 vehicle fields and
+  snapshot/vehicle SSE events on /live follow #65/#66.
+- Optional nullable arrival_at/arrival_local follow Simao's #64 handover;
+  expected_* stays departure. Missing arrivals retain provisional labels.
 
-Dependencies and review: 001 contracts and implementation are merged (#41/#42), and
-U1 is ticked by #47. The team tracker still leaves 001 Plan unticked; reference the
-merged contract review when resolving that inconsistency, without inferring approval.
-009 Spec and Plan review remain pending. Static browsing uses no 004 telemetry
-contract; complete 009a still requires 004 Plan. Obtain review of this bounded scope
-through the existing team workflow before implementing it.
+No shared Rust DTO, backend route, migration, import or source data changes.
 
-Validation to perform after implementation: web lint, typecheck, tests and build;
-README-required workspace formatting, Clippy, Rust unit/doc tests, process integration
-tests and relevant Compose smoke/browser checks. Record actual results and blockers
-in the evidence log. Preparing these documents does not verify runtime behavior.
+## Frontend structure
 
-The broad technical context below is the earlier whole-feature draft. Its storage,
-authentication and performance choices are proposals for later review and are not
-decisions made for this public browsing increment.
+| Area | Responsibility |
+| --- | --- |
+| api/client.ts, types.ts | Encode HTTP parameters; preserve response status/error and consumed DTO fields |
+| api/useRequest.ts | Shared loading/error/retry, 10-second fetch cancellation and obsolete-result guard |
+| api/stopTimes.ts | Choose supplied destination arrival, otherwise existing expected departure |
+| api/useVehicles.ts | SSE lifecycle, snapshot replacement, vehicle upsert, bounded polling fallback, server-owned freshness |
+| pages/networkGeometry.ts | API colors, directional platforms, GeoJSON, bounds, safe encoded schedule links |
+| components/NetworkMap.tsx | MapLibre lifetime/readiness, bundled worker, static layers and local SVG bus symbols |
+| pages/MapPage.tsx, components/MapStopBrowser.tsx | Desktop map-left/right-panel layout; line, route, stop and date selections |
+| components/StopSchedule.tsx, DepartureBoard.tsx | Filter selected line/variant; hour/minute board and expandable arrival details |
+| pages/NetworkPage.tsx, scheduleLinks.ts | Separate network browsing and validated URL restoration |
+| pages/JourneyPage.tsx, directJourneys.ts | Direct same-trip search with explicit date and honest fallback time labels |
+| components/NetworkSources.tsx | Independently requested source attribution |
 
-## Summary
+Only development testing dependencies (Testing Library/jsdom) are added; the map
+and runtime stack remain the existing React/MapLibre/Vite stack. Keep package-lock.
 
-Deliver the complete passenger web application (React, TypeScript, Vite, MapLibre GL) covering map browsing, live bus telemetry, user accounts and authentication (consuming feature 002 contracts), single-ride ticket purchasing, QR code display, and notification inbox.
+## Data and state rules
 
-## Technical Context
+- Load all line details before showing a complete network. Filtering is local.
+  Wait for MapLibre readiness before applying data; clean up map/listeners/popups.
+- Never merge stop order across variants. Stop coordinates are [lon, lat];
+  missing route shapes are omitted with a notice.
+- Reset stop state on line/variant changes. Key schedules by variant/stop/date.
+  Validate URL values against the loaded API before querying schedules.
+- Group departure-board rows by actual Lisbon date/hour, retaining exact seconds,
+  duplicate instants and derived markers. Optional arrivals remain available in details.
+- Search every candidate line completely or fail the query. Pair within each dated
+  trip using position order; never cross-match trips/directions. No transfer search.
+- Keep vehicle transport independent from static data. Use EventSource snapshot
+  before stopping polling, guard generations, recover on errors and retry explicitly
+  because 501 can leave native EventSource permanently closed.
+- Only render API names as text/DOM nodes; never interpolate them into HTML.
 
-**Language/Version**: TypeScript 5+ / JavaScript ESNext
+## Validation and publication
 
-**Primary Dependencies**: React, Vite, MapLibre GL (or Leaflet), React Router
+Run README web lint/typecheck/tests/build and required workspace checks. Database
+tests use a disposable PostgreSQL, not Andre's existing core database. Relevant
+container checks build/restart passenger-web and smoke-test the existing local
+stack. Full service integration must name the exact environment tested.
 
-**Storage**: Browser `localStorage` for session JWT and user preferences
+DOM tests cover empty/error/retry, obsolete responses, selection reset, encoded
+links, Lisbon midnight/seconds, arrival fallback, direct matching and vehicle
+recovery. Chrome checks complement mocks with real map rendering/API comparisons.
+Native SSE fixture checks cover future 004 behavior separately from actual-backend
+fallback. The real enabled 004 integration, CI and Dev gates remain pending.
 
-**Testing**: Vitest, React Testing Library, ESLint
-
-**Target Platform**: Modern web browsers (Chrome, Firefox, Safari, Edge)
-
-**Project Type**: Single-page web application (`web/`)
-
-**Performance Goals**: Sub-200ms UI interaction response, smooth 60fps map rendering
-
-**Constraints**: Comply with NFR-04 (failure handling) and consume versioned REST APIs without direct database access (Constitution I).
-
-## Project Structure
-
-### Documentation (this feature)
-
-```text
-specs/009-passenger-web/
-├── spec.md              # Feature specification
-└── plan.md              # This implementation plan
-```
-
-### Source Code (`web/src/`)
-
-```text
-web/src/
-├── App.tsx
-├── main.tsx
-├── styles.css
-├── api/
-│   ├── client.ts        # API client with Bearer token injection
-│   └── types.ts         # TypeScript contracts matching backend contracts
-├── components/          # Reusable UI components (Navbar, Map, TicketCard, etc.)
-└── pages/
-    ├── MapPage.tsx      # Live map, routes, and vehicle tracking
-    ├── AuthPage.tsx     # Sign-in and registration
-    ├── TicketsPage.tsx  # Ticket purchase and QR code display
-    └── InboxPage.tsx    # Notifications and subscriptions
-```
+Record actual checks/failures in docs/evidence/ai-log.csv. Keep the implementation
+on a dependent branch above #63 and publish as a draft through GitButler; preserve
+unrelated local agent settings. Known local migration-history issues belong to the
+backend owners (#64), not to this frontend PR.
