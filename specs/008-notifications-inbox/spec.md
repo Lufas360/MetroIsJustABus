@@ -1,0 +1,251 @@
+# Feature Specification: Notifications Inbox
+
+**Feature Branch**: `008-notifications-inbox`
+**Created**: 2026-11-17
+**Status**: Draft; clarification decisions recorded, affected-owner review pending
+**Input**: Team plan feature 008; FR-06, FR-07, FR-32..35
+
+## Context
+
+The notifications service lets passengers subscribe to network entities and receive relevant
+in-app updates in a persisted inbox. It consumes core domain events and remains independently
+deployable; it does not read core-api's database. The inbox is the durable source of truth.
+Server-Sent Events (SSE) provide best-effort live delivery, while a client reconnects by fetching
+the persisted inbox from its cursor.
+
+## Clarifications
+
+### Session 2026-11-17
+
+- **Proposed D-19 / FR-06 preferences**: Subscriptions are the only notification preference controls.
+  In-app is the sole channel (D-08); there are no channel alternatives, quiet hours, digest
+  cadence, or per-kind mute controls. This avoids inventing controls with no alternate delivery
+  behavior to select.
+- **Feature-level extra decision / read state**: The 008 MVP
+  includes inbox read state and an owner-only mark-read API.
+  The existing `read_at` column makes this an API addition rather than a schema prerequisite.
+  Feature 009c chooses when to use the API in its UI; UI work does not gate 008.
+- **Proposed D-20 (pending 005) / disruption states**: An active `DisruptionChanged` event is eligible for matching.
+  Closed/dismissed follow-ups are conditional on 005 Plan establishing that those events are
+  emitted and passenger-visible. 008 does not invent a resolution promise.
+- **Proposed D-21 / delivery and recovery**: SSE is the live transport; the persisted inbox is
+  authoritative. After disconnect/reconnect, the client fetches the inbox with a `since` cursor.
+  The SSE server does not replay a missed event buffer.
+- **Proposed D-22 (pending 011) / renewal events**: Notify on `Renewed` and `Expired`; do not notify on intermediate
+  `RetryScheduled` outcomes during the FR-22 grace/retry period. Whether retries warrant an
+  early warning is a 011 Plan decision; 008 does not assume one.
+- **Feature-level extra decision / paths**: Keep the scaffold's
+  `/api/v1/notifications`, `/api/v1/notifications/stream`,
+  and `/api/v1/subscriptions` paths. The inbox is a concept, not a route rename.
+- **Feature-level extra decision / duplicate subscriptions**:
+  A repeated subscribe request for the same passenger and
+  target returns the existing resource (`200`); deleting a subscription returns `204` whether or
+  not it existed. Both operations are safe to retry.
+
+The rationale, rejected alternatives, and affected-owner conditions are recorded in
+[research.md](research.md). D-19, D-20, D-21, and D-22 are proposals in the shared requirements
+log, not approved decisions; D-20 is pending 005 and D-22 is pending 011. The extra decisions
+are feature-level decisions, not in the shared decision log. None of these labels indicates
+producer approval or a passed Plan gate.
+
+## User Scenarios & Testing
+
+### User Story 1 - Manage Subscriptions (Priority: P1)
+
+As a passenger, I want to subscribe to and unsubscribe from lines, stations, and trips so that
+notifications can be matched to the services I follow. Stations use the `stop` identifier kind
+in the service contract.
+
+**Why this priority**: Subscription scope is the input to disruption matching and the only
+notification preference control in 008 (proposed D-19).
+
+**Independent Test**: Using a passenger session, create, list, repeat, and delete subscriptions;
+verify no duplicate target exists and another passenger cannot see or delete them.
+
+**Acceptance Scenarios**:
+
+1. **Given** a passenger, **When** they subscribe to a line, station, or trip, **Then** the
+   subscription is persisted and returned.
+2. **Given** an existing subscription for the same passenger and target, **When** the passenger
+   repeats the subscribe request, **Then** the existing subscription is returned and no duplicate
+   is created.
+3. **Given** a passenger subscription, **When** the passenger deletes it, **Then** it is no
+   longer returned; repeating the delete remains successful.
+4. **Given** another passenger's subscription id, **When** a passenger tries to access or delete
+   it, **Then** the route does not expose or alter that passenger's data.
+
+### User Story 2 - Receive Disruption Notifications (Priority: P1)
+
+As a passenger, I want an active disruption affecting a subscription to appear in my inbox so
+that I can react to service changes.
+
+**Why this priority**: This is the MVP event-to-notification path in FR-34 and the feature plan.
+
+**Independent Test**: Persist subscriptions, publish a versioned active disruption event, and
+verify that each matching passenger receives one persisted notification while unrelated
+passengers receive none.
+
+**Acceptance Scenarios**:
+
+1. **Given** one or more subscriptions matching an active disruption's scopes, **When** the
+   event is consumed, **Then** one notification is persisted for that passenger and event.
+2. **Given** a passenger matches more than one scope or subscription in the same event, **When**
+   matching completes, **Then** that passenger still receives at most one notification for the
+   event.
+3. **Given** an event with no matching subscriptions, **When** it is consumed, **Then** it is
+   recorded as processed without creating a notification.
+4. **Given** a duplicate delivery of the same event, **When** it is consumed again, **Then** it
+   creates no additional notification.
+5. **Given** a closed or dismissed event, **When** 005 has not approved passenger-visible
+   resolution notifications, **Then** 008 does not create a resolution notification.
+
+### User Story 3 - Read and Receive Inbox Items (Priority: P1)
+
+As a passenger, I want to retrieve my persisted inbox, mark an item read, and receive new items
+live while connected.
+
+**Why this priority**: The inbox is the durable delivery surface required by FR-33; read state
+is included in the 008 API MVP (feature-level extra decision, not in the shared decision log).
+
+**Independent Test**: Read the inbox, mark an item read twice, receive a newly committed item over
+SSE, disconnect, create another item, then reconnect and retrieve it using the prior cursor.
+
+**Acceptance Scenarios**:
+
+1. **Given** notifications for a passenger, **When** they list their inbox, **Then** items are
+   ordered consistently and include persisted `read_at` state.
+2. **Given** an unread notification owned by the passenger, **When** they mark it read, **Then**
+   the service persists a read timestamp; repeating the operation does not change the result.
+3. **Given** an active SSE connection, **When** a matching notification is committed, **Then**
+   the passenger receives that notification as a live SSE event.
+4. **Given** a disconnected client, **When** a notification is committed during the disconnect
+   and the client reconnects, **Then** a cursor-based inbox fetch returns the missed item.
+5. **Given** a notifications-process restart, **When** the passenger reconnects, **Then** the
+   persisted inbox remains available and SSE does not create duplicate inbox rows.
+
+### User Story 4 - Receive Renewal and Expiry Notifications (Priority: P2)
+
+As a passenger with a renewing pass, I want a successful renewal or expiry to appear in my
+inbox so that I know whether my pass continues to be valid.
+
+**Why this priority**: FR-34 includes renewal and expiry, but the producer events belong to
+feature 011 and are not an MVP integration prerequisite.
+
+**Independent Test**: Publish `PassRenewal` events for `Renewed`, `RetryScheduled`, and `Expired`;
+verify only the owner receives notices for `Renewed` and `Expired`.
+
+**Acceptance Scenarios**:
+
+1. **Given** a `Renewed` event, **When** it is consumed, **Then** a notification is created for
+   the event's account.
+2. **Given** a `RetryScheduled` event, **When** it is consumed, **Then** no notification is
+   created during the grace period.
+3. **Given** an `Expired` event, **When** it is consumed, **Then** a notification is created for
+   the event's account.
+4. **Given** redelivery of a renewal event, **When** it is consumed again, **Then** no duplicate
+   notification is created for that account and event.
+
+## Edge Cases
+
+- A multi-scope disruption matching several subscriptions produces no more than one notification
+  per passenger and event.
+- Event processing and notification inserts commit atomically with the processed-event marker.
+  A crash before commit permits redelivery; a crash after commit cannot create duplicates.
+- A database error must not cause the consumer to acknowledge the event as successfully handled.
+- The notifications service or SSE connection being unavailable must not make core-api
+  unavailable (NFR-10); the durable event stream and inbox provide recovery.
+- A client never supplies the account id used for authorization. The account comes from the
+  verified session.
+- Line, stop, and trip identifiers are opaque and compared exactly under the 001 identifier
+  contract. A retired-trip subscription remains a valid reference.
+- Event-to-trip identifier semantics must be aligned with 005 and the 001 dated-trip contract;
+  008 does not parse or normalize trip identifiers.
+- Event descriptions are untrusted text and must be safely rendered by clients.
+- A disconnect can lose a live SSE frame; clients recover by fetching the persisted inbox from
+  their last cursor. SSE itself is not a durable queue.
+- Closed/dismissed disruption follow-ups and `RetryScheduled` renewal notices remain conditional
+  on affected-owner review, as described under Clarifications.
+
+## Requirements
+
+### Functional Requirements
+
+- **FR-008-01**: The service MUST allow a passenger to create, list, and delete subscriptions
+  whose target kind is a line, station (`stop`), or trip (FR-32).
+- **FR-008-02**: A subscription and an inbox item MUST be visible only to the passenger account
+  that owns it (FR-43, FR-46).
+- **FR-008-03**: A duplicate subscription request for the same passenger and target MUST return
+  the   existing subscription without creating a second row (feature-level extra decision, NFR-03).
+- **FR-008-04**: The service MUST create an in-app notification for each passenger whose
+  subscription matches an eligible active disruption event (FR-34).
+- **FR-008-05**: The service MUST create no more than one notification for a passenger and
+  event, including when several scopes/subscriptions match or the event is redelivered (FR-35).
+- **FR-008-06**: A processed-event marker and all notifications for that event MUST be committed
+  atomically; the consumer MUST acknowledge only after a successful commit (NFR-03, NFR-09).
+- **FR-008-07**: The service MUST persist the inbox and notification read state independently of
+  process memory (FR-33, NFR-13).
+- **FR-008-08**: The service MUST expose an owner-authorized operation to mark a notification
+  read in the 008 MVP. Repeating it MUST be idempotent (feature-level extra decision, NFR-03).
+- **FR-008-09**: The service MUST deliver newly committed inbox items over SSE to an authorized
+  passenger connection (FR-33).
+- **FR-008-10**: An authorized passenger MUST be able to retrieve inbox items after an opaque
+  cursor so a disconnected client can recover missed notifications (proposed D-21).
+- **FR-008-11**: The service MUST create notices for `PassRenewal` outcomes `Renewed` and
+  `Expired`, addressed to the event's account, and MUST NOT notify for `RetryScheduled` in this
+  draft (FR-34, proposed D-22; producer integration depends on 011).
+- **FR-008-12**: Notification channel MUST remain in-app only; no separate preference controls
+  or external delivery channel are added (D-08, proposed D-19).
+
+### Non-Goals
+
+- Email, SMS, push, quiet hours, digest cadence, per-kind mute controls, or preference screens.
+- Passenger-web UI implementation. Feature 009c owns its UI and can consume read state when
+  ready; the 008 API does not wait on it.
+- Server-side SSE replay of frames missed while disconnected. The persisted inbox and cursor
+  fetch are the recovery path.
+- Resolution notifications for closed/dismissed disruptions unless 005 Plan explicitly
+  establishes those events as passenger-visible.
+- Notices for intermediate renewal retries unless 011 Plan explicitly establishes them as
+  passenger-visible.
+- Ticket-issued notices, since FR-34 does not require them.
+- Reading or writing core-api's database, implementing disruption/renewal producers, or changing
+  the 005/011 lifecycle.
+
+## Key Entities
+
+- **Subscription**: passenger-owned opaque target reference (`line`, `stop`, or `trip`).
+- **Notification**: passenger-owned persisted message associated with one core event, with
+  creation and optional read timestamps.
+- **Processed event**: core event id recorded only in the same transaction that inserts its
+  matching notifications.
+
+## Success Criteria
+
+- **SC-001**: Subscription create/list/delete tests prove exact target persistence, duplicate
+  idempotency, and passenger isolation.
+- **SC-002**: For a matching active disruption event, each matching passenger has exactly one
+  persisted notification, regardless of multiple matching scopes or redelivery; non-matching
+  passengers have none.
+- **SC-003**: A notification committed while a passenger is connected is received over SSE, and
+  a notification committed while disconnected is returned by a cursor-based inbox fetch after
+  reconnect.
+- **SC-004**: Mark-read changes only the owning passenger's item and repeated mark-read is
+  idempotent.
+- **SC-005**: Restarting the notifications process preserves the inbox and resumes durable
+  event consumption within the NFR-13 recovery bound of 60 seconds.
+- **SC-006**: Renewal contract tests prove `Renewed` and `Expired` create one owner notice each
+  and `RetryScheduled` creates none.
+- **SC-007**: A notifications outage and recovery test proves core-api schedule browsing and
+  issued-ticket validation remain available (NFR-10).
+
+## Assumptions and Dependencies
+
+- The passenger is authenticated using the existing 002 bearer-session contract and
+  `AUTH_SESSION_SECRET`.
+- PostgreSQL 17 has a separate `notifications` database, provisioned by the existing database
+  bootstrap and persisted in the existing volume.
+- Core domain events use the current v1 shared event contracts and NATS JetStream `CORE` stream.
+- Disruption matching requires 005 Plan to confirm the event status/scope semantics and the
+  identifier used for trip scopes.
+- Renewal matching requires 011 to publish `PassRenewal` events; 008 does not own retry or pass
+  lifecycle behavior.
