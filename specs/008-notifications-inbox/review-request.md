@@ -20,7 +20,7 @@ disagreement or revisions; the feature spec restating a proposal is not approval
 | Simão / 005 | Proposed D-20 (pending 005) | Confirm active creation/edit events, closed/dismissed producer behavior and whether those are passenger-visible; confirm trip scope IDs match 001 subscription IDs. |
 | Miguel / 011 | Proposed D-22 (pending 011) | Confirm `Renewed`, `RetryScheduled`, and `Expired` event meanings and whether retry notices are user-visible. |
 | Miguel / 002 | Feature-level extra decisions | Review the mark-read route, passenger-only access and ownership behavior, canonical route families, and duplicate subscribe/delete semantics in the access matrix. |
-| André / 009c | Proposed D-19, D-21; feature-level extra decisions | Confirm subscription-only preferences, that read-state UI timing is 009c-owned, cursor/SSE reconnect behavior and browser support for bearer-authenticated SSE, existing route paths, and idempotent retry expectations. |
+| André / 009c | Proposed D-19, D-21; feature-level extra decisions | Confirm subscription-only preferences, that read-state UI timing is 009c-owned, stream-first catch-up and separate recovery checkpoint, HTTP/SSE deduplication, periodic reconciliation, commit-safe cursor ordering, bearer-authenticated SSE expiry/sign-in behavior, existing route paths, and idempotent retry expectations. |
 | Affected owners / team | Proposed D-19, D-20, D-21, D-22 | Review the recorded rationales and approve or request changes to the shared requirements proposals. |
 
 ## Contract and Plan Reviews
@@ -36,10 +36,13 @@ disagreement or revisions; the feature spec restating a proposal is not approval
    `specs/002-auth-roles-devices/contracts/access-matrix.md`, including
    `POST /api/v1/notifications/{id}/read`, passenger-only role check, verified session `sub`,
    and same `404` result for absent/non-owned items. Review the feature-level extra decisions.
-4. **André / 009c consumer**: Review the inbox response, opaque `since` cursor, SSE event id,
-   bearer-header-capable browser client, reconnect/refetch behavior, subscription-only
-   preferences, and read-state UI boundary. Review proposed D-19 and D-21 plus the feature-level
-   extra decisions.
+4. **André / 009c consumer**: Review the inbox response, account-bound `delivery_sequence`
+   cursor, stream-first catch-up, separate recovery checkpoint, HTTP/SSE deduplication, periodic
+   reconciliation, SSE expiry/401 sign-in behavior, bearer-header-capable browser client,
+   subscription-only preferences, and read-state UI boundary. Add 009c client tests for catch-up
+   during pagination, notification-id deduplication, checkpoint advancement/empty pages,
+   connected-stream dropped-frame recovery, and terminal retry/sign-in behavior on expiry.
+   Review proposed D-19 and D-21 plus the feature-level extra decisions.
 5. **Independent reviewer**: Check constitution compliance, transaction/idempotency behavior,
    outage/recovery tests, and evidence-log accuracy.
 

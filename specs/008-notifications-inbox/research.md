@@ -47,14 +47,29 @@ below are extra decisions, not entries in the shared decision log. Affected-owne
 ## R4. Delivery and recovery (proposed D-21)
 
 - **Decision**: SSE is best-effort live delivery. The persisted inbox is authoritative. A client
-  reconnects by refetching from an opaque `since` cursor; the server does not maintain or replay
-  a missed-frame buffer.
+  opens the authenticated stream before recovering the persisted inbox from its separate,
+  account-bound recovery checkpoint. It paginates until an empty page, advances the checkpoint
+  only after consuming a non-empty page, leaves it unchanged on an empty page, and deduplicates
+  HTTP and SSE items by notification id. SSE cursors are not recovery checkpoints. Cursor order
+  is a per-account sequence allocated while holding a counter-row lock through transaction
+  commit; `created_at` is display metadata only. The client reconciles after stream arrivals and
+  periodically while connected, so a dropped frame is recovered without reconnecting. The
+  server does not maintain or replay a missed-frame buffer. The stream ends at bearer-token
+  expiry; an expired reconnect returns `401`, which the client treats as terminal and hands to
+  the existing sign-in flow.
 - **Rationale**: The project plan and existing service/nginx scaffold point to SSE, which is a
   simple server-to-client stream and avoids WebSocket complexity. Persistence already provides
-  durable recovery, including after process restart, without per-client replay state.
-- **Alternatives**: Polling-only is not selected because the plan and scaffold already expose
-  SSE; server-side replay buffers are not selected because they duplicate inbox durability and
-  add connection state.
+  durable recovery, including after process restart, without per-client replay state. Opening
+  the stream first closes the catch-up/live-delivery race. A serialized per-account counter is
+  commit-safe because a later writer cannot allocate its sequence until the earlier transaction
+  holding that counter lock commits or rolls back. A timestamp (including one assigned just
+  before commit) is not commit-safe.
+- **Alternatives**: Ordering by `(created_at, id)` is rejected because `now()` is the transaction
+  start time and a transaction that commits late can sort before an already-consumed cursor.
+  Sequence values allocated without a transaction-held per-account lock are also rejected because
+  allocation order need not match commit order. Polling-only is not selected because the plan and
+  scaffold already expose SSE; server-side replay buffers are not selected because they
+  duplicate inbox durability and add connection state.
 - **Proposal owner**: Ivo, 2026-11-17; affected-owner approval pending.
 
 ## R5. Renewal outcomes (proposed D-22, pending 011)

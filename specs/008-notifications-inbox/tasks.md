@@ -30,8 +30,9 @@ evidence of implementation or approval.
   using existing project patterns; preserve the service boundary
 - [ ] T007 Apply passenger-only bearer-session verification with `platform::auth` and derive
   ownership from verified `sub` in `services/notifications/src/`
-- [ ] T008 Add append-only SQLx migration(s) under `services/notifications/migrations/` only
-  for required cursor indexes/constraints; do not edit migration 0001
+- [ ] T008 Add an append-only SQLx migration under `services/notifications/migrations/` for
+  per-account notification counters and commit-safe delivery sequences; deterministically
+  backfill existing rows and seed counters; do not edit migration 0001
 - [ ] T009 Add PostgreSQL-backed test fixtures and event-envelope fixtures under
   `services/notifications/tests/`
 
@@ -80,15 +81,31 @@ matching, no-match, redelivery, and failure-before-ack behavior.
 **Independent Test**: List/read over HTTP, receive an SSE item, disconnect, and recover it using
 `since`.
 
-- [ ] T021 [US3] Implement owner-scoped inbox listing ordered by `(created_at, id)` with an
-  opaque exclusive `since` cursor in `services/notifications/src/`
+- [ ] T021 [US3] Implement owner-scoped inbox listing ordered by commit-safe
+  `delivery_sequence` with an opaque account-bound exclusive `since` cursor in
+  `services/notifications/src/`
 - [ ] T022 [US3] Implement owner-scoped idempotent mark-read at
   `/api/v1/notifications/{id}/read`
 - [ ] T023 [US3] Implement authenticated `/api/v1/notifications/stream` over committed inbox
-  records without URL credentials; keep SSE buffering disabled through `web/nginx.conf`
-- [ ] T024 [US3] Ensure a live stream event carries a cursor usable by the inbox list endpoint
-- [ ] T025 [US3] Test equal-timestamp cursor ordering, page boundaries, mark-read retries,
-  owner isolation, SSE delivery, disconnect recovery, and process restart
+  records without URL credentials; register the listener before `: ready`, close at bearer
+  session expiry, and keep SSE buffering disabled through `web/nginx.conf`
+- [ ] T024 [US3] Ensure a live stream event carries an account-bound `delivery_sequence` cursor
+  usable by the inbox list endpoint, without treating its SSE `id` as the client's recovery
+  checkpoint
+- [ ] T025 [US3] Test the notifications server contract: verify cursor ordering uses
+  `delivery_sequence` and is unaffected by equal or reverse-ordered `created_at` timestamps;
+  cover page boundaries, mark-read retries, owner isolation, SSE delivery during catch-up,
+  dropped-frame recovery through a subsequent list request, and disconnect/restart recovery.
+  Contract-test that a transaction begun first but committed second receives a later
+  per-account `delivery_sequence` than the transaction committed first, and that pagination
+  after the first commit still returns the late-visible row. Verify the stream closes at token
+  expiry and an expired reconnect returns `401`.
+
+  Client behavior is owned by 009c, not covered by T025 server tests: André's consumer tests
+  must verify stream-first catch-up, HTTP/SSE deduplication by `notification.id`, checkpoint
+  advancement only after consuming a non-empty page (and no advancement for an empty page),
+  reconciliation of a dropped frame while connected, and stopping retries/sign-in handoff on
+  `auth_expired` or `401`.
 
 ## Phase 6: User Story 4 - Renewal and Expiry Notifications (Priority: P2)
 

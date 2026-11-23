@@ -17,7 +17,10 @@
 - [ ] 005 and 011 producer dependencies are agreed by affected owners
 - [ ] Event redelivery, concurrent matches, and transaction recovery are specified
 - [ ] Authorization and owner-isolation scenarios are testable
-- [ ] SSE reconnect recovery is testable through the persisted inbox
+- [ ] Stream-first catch-up, separate recovery checkpoint, empty-page behavior, and HTTP/SSE
+      deduplication are testable
+- [ ] Cursor ordering is safe for late-visible rows, with a reverse-commit contract test
+- [ ] Dropped-frame reconciliation and bearer-session stream expiry are testable
 - [ ] Success criteria cover read state, deduplication, and component outage
 
 ## Feature Readiness

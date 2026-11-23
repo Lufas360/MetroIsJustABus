@@ -32,21 +32,36 @@ claimed as run.
    resolution notices; verify no resolution notice is created.
 8. **Read state**: mark an owned item read; repeat and verify the same `read_at`. Verify another
    passenger cannot mark it read.
-9. **Live SSE**: open `/api/v1/notifications/stream`, commit a matching notification, and verify
-   an SSE `notification` event with an opaque cursor is received.
-10. **Disconnect recovery**: close the SSE client, commit a notification while disconnected,
-    reconnect, and fetch `/api/v1/notifications?since=<last-cursor>`; verify the missed item is
-    returned.
-11. **Restart recovery**: commit notifications, restart only the notifications process while
+9. **Live SSE and catch-up race**: open `/api/v1/notifications/stream` with the bearer header;
+   wait for `: ready`, then start paginated inbox recovery from the client's separate recovery
+   checkpoint. Commit a notification while recovery is paging; verify HTTP and SSE copies are
+   deduplicated by `notification.id`, and the checkpoint advances only from consumed non-empty
+   pages.
+10. **Empty recovery page**: complete a catch-up with an empty page; verify the stored recovery
+    checkpoint is unchanged even though the response has `next_since: null`.
+11. **Reverse commit order**: begin transaction A first and let its transaction-start
+    `created_at` be earlier, then let transaction B allocate a per-account sequence and commit.
+    Next let A allocate its sequence and commit. Verify B's sequence precedes A's and paginating
+    after B returns A, regardless of timestamp order.
+12. **Dropped frame while connected**: suppress one SSE notification frame but keep the stream
+    open; after a later event or the 30-second reconciliation, verify the inbox page recovers the
+    missing row without a reconnect and deduplicates any event also received over SSE.
+13. **Disconnect recovery**: close the SSE client, commit a notification while disconnected,
+    reconnect with a valid token, wait for `: ready`, then fetch pages from the stored recovery
+    checkpoint; verify the missed item is returned.
+14. **Restart recovery**: commit notifications, restart only the notifications process while
     retaining PostgreSQL and NATS volumes, then verify the inbox survives and queued events resume
     processing within 60 seconds. Do not use `docker compose down -v`.
-12. **Renewal outcomes**: publish `Renewed`, `RetryScheduled`, and `Expired`; verify only
+15. **Renewal outcomes**: publish `Renewed`, `RetryScheduled`, and `Expired`; verify only
     `Renewed` and `Expired` create an item, each for the event's account.
-13. **Core isolation**: stop notifications and verify schedule browsing and validation of
+16. **Core isolation**: stop notifications and verify schedule browsing and validation of
     already-issued tickets remain available through core-api; restart notifications and verify
     event/inbox recovery.
-14. **Authorization errors**: no session or an invalid session returns `401`; an operator or
-    admin token returns `403` for passenger routes; no query/body account id can widen access.
+17. **Authorization and stream expiry**: no session, invalid session, or expired-session
+    reconnect returns `401`; an operator or admin token returns `403` for passenger routes; no
+    query/body account id can widen access. Keep an authenticated stream open through token
+    expiry; verify it emits `auth_expired` and closes, then verify the client stops retrying and
+    enters the existing sign-in flow.
 
 ## Checks
 

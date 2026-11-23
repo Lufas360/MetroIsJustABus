@@ -41,7 +41,10 @@ features.
 **Testing**: Add unit tests for event-to-subscription matching and renewal outcome selection;
 PostgreSQL-backed tests for uniqueness, event deduplication, transaction recovery, ownership,
 and read state; process/API tests for `401`/`403`, route semantics and idempotent retries; SSE
-tests for live delivery and cursor recovery; Compose outage/restart tests for NFR-10/NFR-13.
+tests for live delivery, gap-free cursor recovery, commit-order safety and expiry; Compose
+outage/restart tests for NFR-10/NFR-13. The notifications service tests cover server contract
+behavior; passenger-web (009c) owns client checkpoint, HTTP/SSE deduplication, catch-up, and
+expired-session retry/sign-in tests.
 
 **Target Platform**: Linux containers via Compose (NFR-07)
 
@@ -60,7 +63,11 @@ missed items from the persisted inbox.
 - Processed-event state and generated notifications commit atomically before NATS ack (NFR-09).
 - Notification outages must not prevent core-api schedule browsing or issued-ticket validation
   (NFR-10).
-- SSE is a best-effort transport; recovery uses an opaque cursor against persisted inbox rows.
+- SSE is a best-effort transport; recovery uses a separate client checkpoint against persisted
+  inbox rows. A per-account counter row is locked through the notification transaction commit
+  to make cursor order commit-safe; `created_at` is display-only.
+- The authenticated SSE stream ends at the bearer token's `exp`; expired reconnects return
+  `401`, and the client stops retrying into the existing sign-in flow.
 - Existing `/api/v1/notifications*` and `/api/v1/subscriptions*` proxy paths stay canonical.
 - 005 and 011 producer semantics and affected-owner approvals remain integration gates.
 
@@ -93,15 +100,16 @@ transaction. The durable inbox, not SSE state, is the source of truth.
    insert `processed_events` with conflict handling, match eligible subscriptions or the direct
    renewal account, insert notifications with conflict handling, and commit before returning
    success to the consumer.
-4. Implement inbox reads ordered by `(created_at, id)` and an opaque cursor representing that
-   order. Implement mark-read as an owner-scoped, idempotent write.
-5. Implement authenticated SSE as a projection of committed inbox rows. Any wake-up mechanism
-   is an optimization; the route must not be the durable queue, and reconnect correctness comes
-   from cursor-based inbox fetch.
-6. Add migration(s) only if query indexes or constraints are required; never edit the existing
-   migration.
+4. Add an append-only migration for per-account delivery counters and notification sequences;
+   backfill existing rows and initialize counters without editing the existing migration.
+5. Implement inbox reads ordered by `delivery_sequence` and an opaque account-bound cursor.
+   Implement mark-read as an owner-scoped, idempotent write.
+6. Implement authenticated SSE as a projection of committed inbox rows. Register the live
+   listener before the `: ready` marker, stop at token expiry, and leave the recovery checkpoint
+   to the client. Reconnect correctness comes from paged inbox fetch, not server-side frame replay.
 7. Verify independent start/readiness, Compose routing, SSE proxy settings, outage isolation,
-   redelivery and restart behavior; record only actual checks in the evidence log.
+   redelivery, reverse-commit cursor ordering, concurrent SSE/page deduplication, token expiry
+   and restart behavior; record only actual checks in the evidence log.
 
 ## Project Structure
 

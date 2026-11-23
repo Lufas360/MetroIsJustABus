@@ -28,9 +28,15 @@ the persisted inbox from its cursor.
 - **Proposed D-20 (pending 005) / disruption states**: An active `DisruptionChanged` event is eligible for matching.
   Closed/dismissed follow-ups are conditional on 005 Plan establishing that those events are
   emitted and passenger-visible. 008 does not invent a resolution promise.
-- **Proposed D-21 / delivery and recovery**: SSE is the live transport; the persisted inbox is
-  authoritative. After disconnect/reconnect, the client fetches the inbox with a `since` cursor.
-  The SSE server does not replay a missed event buffer.
+- **Proposed D-21 / delivery and recovery**: SSE is best-effort live delivery; the persisted
+  inbox is authoritative. The client opens the authenticated stream before paginating from a
+  separate persisted recovery checkpoint, deduplicates HTTP/SSE items by notification id, and
+  advances the checkpoint only after consuming a non-empty persisted page. Empty pages leave it
+  unchanged. Cursor order is a per-account sequence allocated under a counter-row lock held
+  through commit; `created_at` is display-only. The client reconciles after SSE arrivals and
+  periodically while connected. The server does not replay missed frames. The stream ends at
+  bearer-token expiry; an expired reconnect returns `401`, stops client retries, and returns the
+  passenger to the existing sign-in flow.
 - **Proposed D-22 (pending 011) / renewal events**: Notify on `Renewed` and `Expired`; do not notify on intermediate
   `RetryScheduled` outcomes during the FR-22 grace/retry period. Whether retries warrant an
   early warning is a 011 Plan decision; 008 does not assume one.
@@ -118,9 +124,16 @@ SSE, disconnect, create another item, then reconnect and retrieve it using the p
    the service persists a read timestamp; repeating the operation does not change the result.
 3. **Given** an active SSE connection, **When** a matching notification is committed, **Then**
    the passenger receives that notification as a live SSE event.
-4. **Given** a disconnected client, **When** a notification is committed during the disconnect
-   and the client reconnects, **Then** a cursor-based inbox fetch returns the missed item.
-5. **Given** a notifications-process restart, **When** the passenger reconnects, **Then** the
+4. **Given** a client with a persisted recovery checkpoint, **When** it opens the stream and
+   paginates the inbox, **Then** items arriving over SSE during pagination are deduplicated
+   against HTTP results and the checkpoint advances only from consumed non-empty pages.
+5. **Given** a disconnected client, **When** a notification is committed during the disconnect
+   and the client reconnects, **Then** it opens the stream before paginating from its recovery
+   checkpoint and recovers the missed item without a gap.
+6. **Given** a live stream with a dropped SSE frame, **When** another event arrives or the
+   periodic reconciliation runs, **Then** the persisted page fetch recovers the missing item
+   while the stream remains open.
+7. **Given** a notifications-process restart, **When** the passenger reconnects, **Then** the
    persisted inbox remains available and SSE does not create duplicate inbox rows.
 
 ### User Story 4 - Receive Renewal and Expiry Notifications (Priority: P2)
@@ -161,8 +174,16 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - Event-to-trip identifier semantics must be aligned with 005 and the 001 dated-trip contract;
   008 does not parse or normalize trip identifiers.
 - Event descriptions are untrusted text and must be safely rendered by clients.
-- A disconnect can lose a live SSE frame; clients recover by fetching the persisted inbox from
-  their last cursor. SSE itself is not a durable queue.
+- A disconnect or dropped SSE frame can lose live delivery; clients recover by opening the
+  stream first and fetching persisted pages from their separate recovery checkpoint. They
+  deduplicate HTTP/SSE results by notification id, never advance the checkpoint from an SSE
+  cursor, and periodically reconcile while connected. SSE itself is not a durable queue.
+- Cursor order is a per-account sequence allocated under a counter-row lock held until the
+  writing transaction commits or rolls back. `created_at` is display metadata only; transaction
+  start timestamps and timestamps assigned before commit are not safe cursor orders.
+- The stream is bounded by the verified bearer token's `exp`: it emits an `auth_expired` event
+  and closes at expiry. Reconnecting with that expired token returns `401`; the client stops
+  retrying and invokes the existing sign-in flow.
 - Closed/dismissed disruption follow-ups and `RetryScheduled` renewal notices remain conditional
   on affected-owner review, as described under Clarifications.
 
@@ -188,13 +209,25 @@ verify only the owner receives notices for `Renewed` and `Expired`.
   read in the 008 MVP. Repeating it MUST be idempotent (feature-level extra decision, NFR-03).
 - **FR-008-09**: The service MUST deliver newly committed inbox items over SSE to an authorized
   passenger connection (FR-33).
-- **FR-008-10**: An authorized passenger MUST be able to retrieve inbox items after an opaque
-  cursor so a disconnected client can recover missed notifications (proposed D-21).
+- **FR-008-10**: An authorized passenger MUST be able to retrieve inbox items after an opaque,
+  account-bound cursor ordered by a commit-safe per-account sequence, so a client can recover
+  missed notifications without gaps (proposed D-21).
 - **FR-008-11**: The service MUST create notices for `PassRenewal` outcomes `Renewed` and
   `Expired`, addressed to the event's account, and MUST NOT notify for `RetryScheduled` in this
   draft (FR-34, proposed D-22; producer integration depends on 011).
 - **FR-008-12**: Notification channel MUST remain in-app only; no separate preference controls
   or external delivery channel are added (D-08, proposed D-19).
+- **FR-008-13**: The service MUST assign each notification a per-account sequence by updating a
+  counter row under a lock held until the notification transaction commits or rolls back.
+  Cursor order MUST NOT depend on `created_at` or an unlocked sequence allocator (proposed D-21,
+  NFR-03).
+- **FR-008-14**: A client MUST open the authorized SSE stream before catch-up, keep a separate
+  recovery checkpoint, deduplicate HTTP and SSE items by notification id, advance the checkpoint
+  only after consuming a non-empty persisted page, leave it unchanged for an empty page, and
+  reconcile periodically while connected (proposed D-21, NFR-03).
+- **FR-008-15**: An SSE stream MUST close at the verified bearer session's expiry; a reconnect
+  with an expired token MUST return `401`. The client MUST stop retrying and hand off to the
+  existing sign-in flow (proposed D-21, FR-43).
 
 ### Non-Goals
 
@@ -226,9 +259,10 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - **SC-002**: For a matching active disruption event, each matching passenger has exactly one
   persisted notification, regardless of multiple matching scopes or redelivery; non-matching
   passengers have none.
-- **SC-003**: A notification committed while a passenger is connected is received over SSE, and
-  a notification committed while disconnected is returned by a cursor-based inbox fetch after
-  reconnect.
+- **SC-003**: A client opens the authenticated stream before paginating from its recovery
+  checkpoint; items committed during pagination are received by at least one path, HTTP/SSE
+  duplicates are merged by notification id, and only consumed non-empty pages advance the
+  checkpoint.
 - **SC-004**: Mark-read changes only the owning passenger's item and repeated mark-read is
   idempotent.
 - **SC-005**: Restarting the notifications process preserves the inbox and resumes durable
@@ -237,6 +271,10 @@ verify only the owner receives notices for `Renewed` and `Expired`.
   and `RetryScheduled` creates none.
 - **SC-007**: A notifications outage and recovery test proves core-api schedule browsing and
   issued-ticket validation remain available (NFR-10).
+- **SC-008**: Two writes committed in reverse transaction-start order paginate in commit-safe
+  sequence order, so the late-visible row remains retrievable after the earlier commit's cursor.
+- **SC-009**: A dropped SSE frame is recovered while the stream remains open; token expiry closes
+  the stream and an expired reconnect returns `401` without client retries.
 
 ## Assumptions and Dependencies
 
