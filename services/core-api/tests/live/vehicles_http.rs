@@ -1,9 +1,12 @@
-//! 004 T016: `GET /api/v1/vehicles` (LIV-002, US1 scenarios 1 to 3 and 7) and the proposed
-//! live routes, which answer 501 until their access rows are approved (LIV-012).
+//! 004 T016: `GET /api/v1/vehicles` (LIV-002, US1 scenarios 1 to 3 and 7) and the three live
+//! routes, served through the access router since Miguel approved their rows on #65 (LIV-012).
 
 use crate::common;
 
-use axum::http::StatusCode;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
 use chrono::{TimeDelta, Utc};
 use common::{Api, live::*, network::assert_contract, state};
 use contracts::{api::VehicleSnapshot, telemetry::VehicleStatus};
@@ -12,6 +15,7 @@ use core_api::{
     network::ActiveTimetable,
 };
 use sqlx::PgPool;
+use tower::ServiceExt;
 
 const ACTIVE: ActiveTimetable = ActiveTimetable::Official;
 
@@ -67,8 +71,9 @@ async fn vehicles_are_listed_live_or_unknown_with_their_last_position(pool: PgPo
 }
 
 #[sqlx::test]
-async fn the_trip_routes_are_served_and_the_stream_still_answers_501(pool: PgPool) {
-    let api = Api::new(state(pool));
+async fn the_trip_routes_and_the_stream_are_served(pool: PgPool) {
+    let state = state(pool.clone());
+    let api = Api::new(state.clone());
     let list = api.get("/api/v1/live/trips", &[]).await;
     assert_eq!(
         (list.status, list.json.clone()),
@@ -81,7 +86,24 @@ async fn the_trip_routes_are_served_and_the_stream_still_answers_501(pool: PgPoo
         (missing.status, missing.json["error"].as_str()),
         (StatusCode::NOT_FOUND, Some("not_found"))
     );
-    let stream = api.get("/api/v1/live", &[]).await;
-    assert_eq!(stream.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(stream.json["requirement"], "FR-15");
+    // Before the hub has loaded, the stream answers 503, never the 501 scaffold (T034).
+    let unloaded = api.get("/api/v1/live", &[]).await;
+    assert_eq!(
+        (unloaded.status, unloaded.json["error"].as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("live_unavailable"))
+    );
+    state.live.reload(&pool, Utc::now()).await.unwrap();
+    let request = Request::builder()
+        .uri("/api/v1/live")
+        .header("x-forwarded-for", "203.0.113.1")
+        .body(Body::empty())
+        .unwrap();
+    let stream = api.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(stream.status(), StatusCode::OK);
+    assert!(
+        stream.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
 }

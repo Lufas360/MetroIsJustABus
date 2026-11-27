@@ -97,17 +97,18 @@ signed delay (negative when early). Routes:
 - `GET /api/v1/live/trips` and `GET /api/v1/live/trips/{dated_trip_id}`: active trips, and one
   trip with its observed stop events.
 
-The two trip routes are approved and served. `GET /api/v1/live` answers `501` naming FR-15 until
-its access-matrix row is approved (`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
-stack; checks that need `/api/v1/live` are printed as "not verified" while it answers `501`:
+The three routes are served; their access-matrix rows are approved
+(`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
+stack, with the stream read through passenger-web (nginx):
 
 ```sh
 python3 scripts/live_e2e.py
 ```
 
 It exits 0 only when every check ran and passed, 1 when a check failed, and 2 when none failed
-but some were not verified, so a run that skipped checks is never reported as a pass. While the
-`/live` routes answer `501` the expected result is therefore 2.
+but some were not verified, so a run that skipped checks is never reported as a pass. A `501`
+from `/api/v1/live` is a failure. Until #55 lands, "simulator positions live again within 60 s"
+stays not verified, so the expected exit code is 2.
 
 ## Development credentials
 

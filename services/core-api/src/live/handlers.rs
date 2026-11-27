@@ -42,8 +42,7 @@ pub async fn list_vehicles(State(state): State<AppState>) -> Response {
     )
 }
 
-/// `GET /api/v1/live/trips` (LIV-013): active trips with their current delay. Its access row
-/// awaits review, so [`crate::access`] still answers 501 for this path.
+/// `GET /api/v1/live/trips` (LIV-013): active trips with their current delay.
 pub async fn list_live_trips(State(state): State<AppState>) -> Response {
     reply(
         async {
@@ -88,7 +87,7 @@ fn sse_event(event: &LiveEvent) -> Event {
 }
 
 /// `GET /api/v1/live` (FR-15, LIV-011): Server-Sent Events, a `snapshot` first and then
-/// changes. Its access row awaits review, so [`crate::access`] still answers 501 for this path.
+/// changes.
 pub async fn live_stream(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let address = http::client_address(&headers);
     let subscription = match state.live.subscribe(&address) {

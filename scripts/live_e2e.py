@@ -195,17 +195,8 @@ def delay_through_the_pipeline(trip, sequence):
 
 def live_stream():
     print("-- live stream through passenger-web")
-    try:
-        response = urllib.request.urlopen(f"{WEB}/api/v1/live", timeout=15)
-    except urllib.error.HTTPError as error:
-        if error.code == 501:
-            reason = "/api/v1/live answers 501 until its access-matrix row is approved"
-            for label in ("stream starts with a snapshot", "position pushed without polling",
-                          "position unknown within 40 s on the stream",
-                          "position freshness at the subscriber"):
-                not_verified(label, reason)
-            return
-        check("/api/v1/live answers", False, f"status {error.code}")
+    response = open_stream()
+    if response is None:
         return
     with response:
         check("text/event-stream", response.headers["content-type"].startswith("text/event-stream"))
@@ -219,9 +210,22 @@ def live_stream():
               f"median {statistics.median(ages):.1f} s, max {max(ages):.1f} s (not the NFR-12 claim)")
 
 
-def read_events(response, seconds):
-    """(event, data, received_at) for each SSE event received within `seconds`."""
-    events, name, deadline = [], None, time.monotonic() + seconds
+def open_stream():
+    """/api/v1/live through passenger-web, or None after recording a failure. A 501 is a failure:
+    the route is served since its access-matrix row was approved."""
+    try:
+        return urllib.request.urlopen(f"{WEB}/api/v1/live", timeout=20)
+    except urllib.error.HTTPError as error:
+        check("/api/v1/live answers through passenger-web", False, f"status {error.code}")
+    except OSError as error:
+        check("/api/v1/live answers through passenger-web", False, str(error))
+    return None
+
+
+def read_events(response, seconds, events=None):
+    """(event, data, received_at) for each SSE event received within `seconds`, appended to
+    `events` as they arrive when a list is given."""
+    events, name, deadline = [] if events is None else events, None, time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
             line = response.readline().decode().rstrip("\n")
@@ -255,6 +259,11 @@ def api_freshness():
 
 def outage(sequence):
     print("-- telemetry, simulator and NATS stopped")
+    stream, events, reader = open_stream(), [], None
+    if stream is not None:
+        reader = threading.Thread(target=read_events, args=(stream, 70, events), daemon=True)
+        reader.start()
+        time.sleep(2)  # the snapshot arrives before the simulator stops
     compose("stop", "telemetry-gateway", "bus-simulator", "nats")
     try:
         status, _, _ = request("GET", f"{CORE}/api/v1/lines")
@@ -266,6 +275,10 @@ def outage(sequence):
             lambda: all(v["stale"] for v in request("GET", f"{CORE}/api/v1/vehicles")[2]),
             45,
         )
+        if reader is not None:
+            reader.join()
+            stream.close()
+            unknown_on_the_stream(events)
     finally:
         compose("up", "-d", "--no-build", "--wait", "nats", "telemetry-gateway", "bus-simulator")
     status_message = {"kind": "status", "vehicle_id": VEHICLE, "status": "breakdown",
@@ -284,6 +297,29 @@ def outage(sequence):
     else:
         not_verified("simulator positions live again within 60 s",
                      "main's simulator restarts its sequence at 1, below the persisted watermark (PR #55)")
+
+
+def unknown_on_the_stream(events):
+    """Each bus live in the snapshot is sent as position unknown within 40 s of its last
+    position (SC-002, quickstart 9), through passenger-web."""
+    label = "position unknown within 40 s on the stream"
+    if not events or events[0][0] != "snapshot":
+        check(label, False, "the stream did not start with a snapshot")
+        return
+    live = {v["vehicle_id"] for v in events[0][1]["vehicles"] if not v["stale"]}
+    if not live:
+        not_verified(label, "no bus was live when the stream opened")
+        return
+    ages = {}
+    for name, data, received in events[1:]:
+        if name == "vehicle" and data["stale"] and data["vehicle_id"] in live:
+            ages.setdefault(data["vehicle_id"], (received - instant(data["recorded_at"])).total_seconds())
+    missing = sorted(live - ages.keys())
+    late = {vehicle: age for vehicle, age in ages.items() if age > 40}
+    check(label, not missing and not late, f"missing {missing}, late {late}")
+    if ages:
+        print(f"evidence  {len(ages)} buses sent as unknown {min(ages.values()):.1f} to "
+              f"{max(ages.values()):.1f} s after their last position")
 
 
 def core_restart(trip, sequence):

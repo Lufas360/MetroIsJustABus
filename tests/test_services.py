@@ -150,9 +150,13 @@ class ServicesTest(unittest.TestCase):
             urllib.request.urlopen(request, timeout=3)
         self.assertEqual(error.exception.code, 501)
         self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
-        # 004: /api/v1/live stays 501 until Miguel approves its access row (LIV-012).
-        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/live")
-        self.assertEqual((status, body["requirement"]), (501, "FR-15"))
+
+    def test_the_live_stream_is_served_not_scaffolded(self):
+        # 004: /api/v1/live is served since Miguel approved its row (LIV-012). Without a
+        # database its hub never loads, so it answers 503, never the 501 scaffold.
+        status, headers, body = call("GET", self.urls["core-api"] + "/api/v1/live")
+        self.assertEqual((status, body["error"]), (503, "live_unavailable"))
+        self.assertEqual(headers["Retry-After"], "3")
 
     def test_protected_routes_are_401_without_credentials_and_never_200(self):
         # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
@@ -282,7 +286,7 @@ class ServicesTest(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("DATABASE_URL"), "needs a PostgreSQL DATABASE_URL")
     def test_live_routes_answer_without_nats(self):
         # 004 (LIV-016): with PostgreSQL but no NATS, browsing, the vehicle list and the trip list
-        # answer, and the live stream answers 501 until its access row is approved (then 200 or 503).
+        # answer, and the live stream answers 200 text/event-stream, or 503 until its hub has loaded.
         root = Path(__file__).resolve().parents[1]
         target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
         with socket.socket() as listener:
@@ -319,7 +323,7 @@ class ServicesTest(unittest.TestCase):
                 status, kind = response.status, response.headers["Content-Type"]
         except urllib.error.HTTPError as error:
             status, kind = error.code, error.headers["Content-Type"]
-        self.assertIn(status, (501, 200, 503))
+        self.assertIn(status, (200, 503))
         if status == 200:
             self.assertTrue(kind.startswith("text/event-stream"))
 

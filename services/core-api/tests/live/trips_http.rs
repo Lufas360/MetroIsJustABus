@@ -1,5 +1,5 @@
-//! 004 T022: the trip routes (LIV-013) through a router built here, because their access rows
-//! await Miguel's review and `access.rs` keeps them at 501; and the trip fields of
+//! 004 T022: the trip routes (LIV-013) through a router built here (`live/vehicles_http.rs`
+//! checks that the access router serves them); and the trip fields of
 //! `/api/v1/vehicles`, which all describe the vehicle's current trip (quickstart 2b).
 
 use crate::common;
