@@ -9,7 +9,7 @@ owner (team plan 1.2). Times are RFC 3339 UTC; display in Europe/Lisbon belongs 
 | Route | Access | Status |
 | --- | --- | --- |
 | `GET /api/v1/vehicles` | P | already in the matrix; response extended additively |
-| `GET /api/v1/live` | P | **proposed**; answers `501` naming FR-15 until Miguel approves the row |
+| `GET /api/v1/live` | P | approved by Miguel on #65 (2026-11-16) |
 | `GET /api/v1/live/trips` | P | approved by Miguel on #65 (2026-11-14) |
 | `GET /api/v1/live/trips/{dated_trip_id}` | P | approved by Miguel on #65 (2026-11-14) |
 

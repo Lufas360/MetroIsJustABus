@@ -98,7 +98,7 @@ services/core-api/
 │   └── handlers.rs                  # /vehicles, /live, /live/trips, /live/trips/{id}
 ├── src/telemetry.rs                 # removed; LiveVehicles replaced by live::hub
 ├── src/routes.rs                    # list_vehicles moves to live::handlers
-├── src/access.rs                    # new route entries (501 until rows approved)
+├── src/access.rs                    # new route entries (served; rows approved on #65)
 ├── src/main.rs                      # spawn consumers, sweeper and hub
 └── tests/live_*.rs                  # sqlx tests per quickstart scenario
 tests/test_services.py               # SSE route and browsing without NATS
@@ -127,7 +127,7 @@ Step 3 precedes 4, because stop handling extends the position handler and `/vehi
 
 | Owner | What | Why |
 | --- | --- | --- |
-| Miguel | three new access-matrix rows (P); new routes stay `501` until approved; 003 contract review still pending | FR-43 matrix is his (002); 003 Plan gate |
+| Miguel | three new access-matrix rows (P), approved on #65 (trip routes 2026-11-14, `/api/v1/live` 2026-11-16); 003 contract review still pending | FR-43 matrix is his (002); 003 Plan gate |
 | Luís | [telemetry-consumer.md](contracts/telemetry-consumer.md); [http-api.md](contracts/http-api.md) | it states how core meets his producer contract; 010's fleet map consumes the HTTP contract |
 | André | additive `VehicleSnapshot` fields and the SSE events | 009 consumes them |
 | Simão (005) | [delay-feed.md](contracts/delay-feed.md) | 005 consumes it |

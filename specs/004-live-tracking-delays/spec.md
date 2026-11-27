@@ -381,7 +381,7 @@ the trip, and check the delay values and changes exposed, and that no disruption
   passenger_count events, and 012 may add occupancy to the same live subscription later.
 - ASM-06: The vehicle list is public, as the 002 access matrix lists `/vehicles` as P, and vehicle
   ids are not sensitive. The live subscription carries the same data, so public (P) is the
-  proposed rule for its new access-matrix row; it is not approved until Miguel reviews that row.
+  rule for its new access-matrix row, approved by Miguel on #65 (2026-11-16).
 - ASM-07: Delays are compared only against the active timetable of the environment (001 NET-013).
 - ASM-08: 004 publishes no disruption event. `DisruptionChanged` (a scaffold, not agreed in U3)
   belongs to 005 and is not a 004 dependency.

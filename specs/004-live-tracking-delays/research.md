@@ -215,9 +215,10 @@ the client must show "position unknown" and not the point as current (LIV-002). 
 `GET /api/v1/live` (SSE), `GET /api/v1/live/trips` (active trips) and
 `GET /api/v1/live/trips/{dated_trip_id}` (one trip with observed stop events, also after it ended).
 
-**Access**: all proposed public (P), like `/vehicles`. They are new rows for the 002 access matrix and
-need Miguel's review before the Plan box is ticked (LIV-012, ASM-06). Until approved, the routes stay
-declared in `access.rs` but answer `501` naming FR-15.
+**Access**: all public (P), like `/vehicles`. They are new rows for the 002 access matrix, reviewed by
+Miguel (LIV-012, ASM-06): he approved the two trip routes on #65 (2026-11-14) and `GET /api/v1/live` on
+#65 (2026-11-16). Until its row was approved, a route stayed declared in `access.rs` but answered `501`
+naming FR-15.
 
 ## R9: Vehicle status
 

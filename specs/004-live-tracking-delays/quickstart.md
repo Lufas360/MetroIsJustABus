@@ -37,7 +37,7 @@ python3 -m unittest discover -s tests -v
 | 9c | 50 streams from one client address, then a 51st; one from another address; close one and retry | hub and HTTP tests | the 51st answers `429 rate_limited` with `Retry-After: 3` and core logs the address; the other address is served; after a close the address is served again | http-api SSE rules |
 | 10 | Stop gateway, simulator and NATS; browse lines, stops, trips | Compose | browsing answers; all buses unknown after 30 s; restart restores live data | US3 6, SC-007, LIV-016 |
 | 11 | Core killed while the simulator emits stop events; restart | Compose | backlog processed, stop-event count equals emitted count, no duplicates | LIV-017, SC-007 |
-| 12 | Access: the two trip routes are served (approved); `/api/v1/live` answers `501` until its row is approved | `tests/access_matrix.rs`, `tests/test_services.py` | matrix test matches the reviewed rows | LIV-012 |
+| 12 | Access: the three routes are served (rows approved); `/api/v1/live` answers `200 text/event-stream` or `503 live_unavailable`, never `501` | `tests/access_matrix.rs`, `tests/test_services.py` | matrix test matches the reviewed rows | LIV-012 |
 
 Scenarios 10 and 11 depend on 003 code (#54 to #57) and on retained operational events (#57). If they
 cannot run, they are reported as unverified, not as passed. NFR-12 load figures (SC-001) are measured
