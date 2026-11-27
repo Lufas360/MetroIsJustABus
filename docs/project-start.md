@@ -58,8 +58,9 @@ implement the domain:
 
 ## Work split for five people
 
-Each stream owns its directories and opens PRs against the contracts. Contract
-changes (`crates/contracts`, migrations) need a review from every affected owner.
+Each stream owns its directories and opens PRs against the contracts. Every PR,
+contract changes (`crates/contracts`, migrations) included, needs one approving review
+to merge (team plan H4, agreed on 2026-11-27).
 
 | Stream | Owns | First PRs |
 | --- | --- | --- |

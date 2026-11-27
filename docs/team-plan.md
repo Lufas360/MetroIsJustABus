@@ -16,7 +16,7 @@ delivers it**, so the tick merges with the work. Do not tick on intent.
 | Box | Tick when |
 | --- | --- |
 | Spec | `spec.md` is approved at the `review-spec` gate by the named reviewer |
-| Plan | `plan.md` and its contracts (`crates/contracts`, API, events) are approved by every affected owner. **Others may code against the contract from here.** |
+| Plan | `plan.md` and its contracts (`crates/contracts`, API, events) are approved by one reviewer (H4). **Others may code against the contract from here.** |
 | Built | Implementation merged to `main` with tests and CI green, and an `ai-log.csv` row exists |
 | Dev | Running on the development deployment and verified there (smoke or the feature's own check). Only after M2 deployment exists |
 
@@ -29,6 +29,7 @@ step. Starting from a *Plan* tick (contract) is allowed for consumers; starting 
 - [x] H1 Legacy `service-health` and stale scaffold wording in `AGENTS.md`/constitution III corrected (Miguel)
 - [x] H2 Constitution 1.2.0 approved by team (Miguel, Simão)
 - [x] H3 GitButler workspace and reviewer rotation agreed (all)
+- [x] H4 One approval is enough to merge any pull request, contract and migration changes included; one person reviews it (all, agreed on Discord on 2026-11-27)
 - [x] U1 Route shapes + stop coordinates seed delivered (Simão) -> unblocks 003 build, 009a
 - [x] U2 Auth contract frozen in `contracts` (Miguel) -> unblocks 003, 006, 007, 009b, 010
 - [x] U3 Core event contracts agreed (Simão, Miguel) -> unblocks 008
@@ -146,12 +147,12 @@ One Spec Kit feature per vertical slice (`specs/NNN-name/`). Each feature goes t
 | --- | --- | --- | --- |
 | 1 | `/speckit-specify` | `spec.md`, user stories, FR IDs cited | Reviewer approves spec (`review-spec` gate in `workflow.yml`) |
 | 2 | `/speckit-clarify` | Ambiguities resolved in spec | Open questions go to the team, not guessed |
-| 3 | `/speckit-plan` | `plan.md`, data model, **contracts** (API + events) | Contract owners of every affected component approve (constitution III); constitution check |
+| 3 | `/speckit-plan` | `plan.md`, data model, **contracts** (API + events) | One reviewer approves the contracts (constitution III, H4); constitution check |
 | 4 | `/speckit-tasks` | `tasks.md`, dependency ordered | |
 | 5 | `/speckit-analyze` | Consistency report across spec/plan/tasks | Fix findings before coding |
 | 6 | `/speckit-implement` | Code + tests, failure scenarios (concurrency, duplicates, timeout, recovery) | fmt, clippy, tests, process tests, container checks |
 | 7 | `/speckit-converge` | Remaining gaps appended as tasks | Repeat step 6 until empty |
-| 8 | PR via GitButler + evidence row | `docs/evidence/ai-log.csv` entry | Another stream's owner reviews |
+| 8 | PR via GitButler + evidence row | `docs/evidence/ai-log.csv` entry | One reviewer, another stream's owner, approves; one approval is enough to merge (H4) |
 
 Rules that apply to all tasks below:
 
@@ -159,7 +160,8 @@ Rules that apply to all tasks below:
   (`but`) only; Spec Kit's `create-new-feature.ps1` does not need raw Git, but the
   branch itself must be created through GitButler. Dependent work is stacked above its
   dependency.
-- Contract changes (`crates/contracts`, migrations) need review from every affected owner.
+- Every pull request, contract changes (`crates/contracts`, migrations) included, needs
+  one approving review to merge (H4).
 - Every PR cites requirement IDs and has an `ai-log.csv` row with real checks and review.
   Never invent timings (`not measured`).
 - Rotate reviewers so everyone can explain the whole system in the individual defense.
