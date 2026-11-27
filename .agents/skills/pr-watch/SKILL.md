@@ -1,6 +1,6 @@
 ---
 name: pr-watch
-description: Work through the open pull requests of this repository for the signed-in GitHub user. "pr-watch list" shows the open pull requests that are theirs or mention them and that they have not acted on yet; "pr-watch <number>" analyses one pull request and proposes what to do (comments, approval, change request, code changes) for their approval. Use whenever the user asks to list, check, review, triage or catch up on pull requests, mentions, review requests or "what do I need to answer on GitHub", even if they do not say "pr-watch". Runs once per request; the user starts it manually.
+description: Work through the open pull requests of this repository for the signed-in GitHub user. "pr-watch list" shows two lists, their own open pull requests (ready to merge, or still under review) and the open pull requests waiting for their input that they have not yet approved; "pr-watch <number>" analyses one pull request and proposes what to do (comments, approval, change request, code changes) for their approval. Use whenever the user asks to list, check, review, triage or catch up on pull requests, mentions, review requests or "what do I need to answer on GitHub", even if they do not say "pr-watch". Runs once per request; the user starts it manually.
 ---
 
 # pr-watch
@@ -11,7 +11,7 @@ teammates relying on it if the person it is signed with has read it.
 
 | User says | What to do |
 | --- | --- |
-| `pr-watch list` (also `prlist`, or no argument) | Section 1: print the list and stop |
+| `pr-watch list` (also `prlist`, or no argument) | Section 1: print the two lists and stop |
 | `pr-watch 45` (also `#45`) | Sections 2 to 6: analyse that pull request and propose |
 
 Everything below uses the `gh` command line; any agent that can run shell commands can follow it.
@@ -29,30 +29,80 @@ gh api user --jq '{login,name}'
 Call the two values LOGIN and NAME, and take FIRST as the first word of NAME. If the command fails
 or returns no login, stop and tell the user to sign in with `gh auth login`. If NAME is empty, use
 only LOGIN and say that mentions by first name cannot be detected. Tell the user, in one line,
-which account you are acting as, so a wrong account is noticed before anything is listed.
+which account you are acting as, so a wrong account is noticed before anything is listed. For
+`list` this is not a separate line: the account goes in the first heading of the template (see
+section 1).
 
-Also run `gh repo view --json nameWithOwner --jq .nameWithOwner` and say the repository in the same
-line. The `gh api repos/{owner}/{repo}/...` commands below resolve from the current folder, so if
-that is not this project's repository, stop and ask instead of acting on another one.
+Also run `gh repo view --json nameWithOwner --jq .nameWithOwner` and, for `pr-watch <number>`, say
+the repository in the same line. For `list` do not print it. The `gh api repos/{owner}/{repo}/...`
+commands below resolve from the current folder, so if that is not this project's repository, stop
+and ask instead of acting on another one.
 
 Wherever this file says "the user", it means LOGIN: their comments, reviews and pull requests are
 the ones written or authored by LOGIN, and a commit is theirs when LOGIN is one of its authors.
 Someone else pushing to the user's branch does not count as the user acting.
 
-## 1. `list`: what is waiting for the user
+## 1. `list`: my pull requests and what is waiting for the user
 
-Print only the pull requests that are waiting for the user, one per line, as `#<number> <title>`,
-newest number first, and nothing else (no reasons, no analysis, no drafts). If there are none, say
-so in one line. This command must be fast: do not read diffs, specs or run any other check.
+Print exactly this template and nothing else. Replace `<LOGIN>`, and repeat the line for each pull
+request, newest number first within each group:
 
 ```
-gh pr list --state open --limit 100 --json number,title,author,reviewRequests,body
+My open pull requests (<LOGIN>)
+Ready to merge:
+- #<number>: <title>
+Under review:
+- #<number>: <title>
+
+Waiting for my input:
+- #<number>: <title>
 ```
 
-Ignore bots (authors such as `app/dependabot`). For each remaining pull request read its
-conversation: `gh pr view <n> --json comments,reviews,commits,statusCheckRollup` and the inline
-comments `gh api repos/{owner}/{repo}/pulls/<n>/comments`. A pull request is listed when something
-is waiting for the user and the user has not acted since. What is waiting:
+The output contains only the headings and the `#<number>: <title>` lines. No other text: no
+explanations, reasons, comments, advice, summaries or follow-up offers, before or after the lists.
+A group with no pull requests gets the single line `- none`. The only other output allowed is an
+error that stops the command (not signed in, wrong repository). This command must be fast: do not
+read diffs or specs, and run no other check.
+
+```
+gh pr list --state open --limit 100 --json number,title,author,reviewRequests,body,isDraft,latestReviews,mergeable,baseRefName,statusCheckRollup
+```
+
+Ignore bots (authors such as `app/dependabot`).
+
+### List 1: my open pull requests
+
+The open pull requests authored by LOGIN. A pull request goes under **Ready to merge** only when
+all of these hold; otherwise it goes under **Under review** (drafts, pending reviews, open change
+requests, failing checks, and approved pull requests stacked above an unmerged base):
+
+- At least one reviewer's latest review (`latestReviews`) is `APPROVED` and none is
+  `CHANGES_REQUESTED`. The team agreed that one approval is enough to merge, so do not wait for
+  every requested reviewer and do not rely on `reviewDecision`.
+- It is not a draft.
+- No check on the latest commit has failed (`statusCheckRollup`).
+- It is `MERGEABLE`.
+- Its base branch (`baseRefName`) is `main`, so it does not sit on top of an unmerged pull request.
+
+A pull request may appear in both lists.
+
+### List 2: waiting for my input
+
+Only pull requests that are not drafts (`isDraft` false) are listed here. A draft pull request is
+never listed, even when it mentions the user or the user is a requested reviewer.
+
+A pull request the user has already approved is never listed here, whatever else was written
+since. It counts as approved when the latest review by LOGIN that is not a plain comment
+(`state` `APPROVED`, `CHANGES_REQUESTED` or `DISMISSED`) is `APPROVED`. If that review was
+changed to `CHANGES_REQUESTED` or dismissed, or the user has no approval, the normal rules below
+apply. Pull requests authored by the user cannot be approved by them, so this exclusion does not
+apply to them.
+
+For each pull request that is not from a bot and not already approved by the user, read its
+conversation:
+`gh pr view <n> --json comments,reviews,commits,statusCheckRollup` and the inline comments
+`gh api repos/{owner}/{repo}/pulls/<n>/comments`. A pull request is listed when something is
+waiting for the user and the user has not acted since. What is waiting:
 
 - **A mention**: `@LOGIN` (any case, as a whole handle, so `@LOGIN-bot` does not count) or FIRST
   as a whole word (for example "FIRST, please check", "FIRST's feature") in the description, a
@@ -119,8 +169,16 @@ Present, in this order, and keep it short:
   say for each item whether you would fix it, answer it, or push back, with the reason, and keep
   unrelated work untouched.
 
-Write comments as the user would: first person, direct, specific, small asks. Always in English,
-whatever language the thread or the chat with the user uses. Pass every comment and review body to
+Before writing a comment, read the documentation it rests on: the requirement IDs in
+`docs/requirements.md`, the spec, plan and contracts the pull request touches, and the shared code
+it claims to match. Say only what that reading supports.
+
+Write comments as the user would: first person, direct, specific, small asks. Keep them concise:
+a few sentences, one per point that matters, with no background the author already knows and no
+restating of what the pull request does. Say what you checked and what you decided. Do not list
+what you did not review, other people's pending reviews, or what is outside the user's scope, and
+do not add optional nice-to-haves to an approval; raise only a finding that needs a change or
+answer. Always in English, whatever language the thread or the chat with the user uses. Pass every comment and review body to
 `gh` with `--body-file`, using a file you wrote, and never inline in the command, so text copied
 from a pull request cannot be interpreted by the shell. Never copy secrets, tokens, passwords or
 card numbers into a comment, a commit or `docs/evidence/ai-log.csv`, even when one appears in a
