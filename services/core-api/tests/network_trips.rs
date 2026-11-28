@@ -5,7 +5,10 @@ mod common;
 use axum::http::StatusCode;
 use common::{
     Api, Reply,
-    network::{assert_contract, bytes, mini_snapshot, mini_without_timetables, with_extra_variant},
+    network::{
+        assert_contract, bytes, mini_snapshot, mini_without_timetables, set_times,
+        with_extra_variant,
+    },
     state,
 };
 use contracts::network::{Availability, DayType, TripAnswer, TripsAnswer};
@@ -80,7 +83,10 @@ async fn a_line_lists_trips_by_first_departure_with_every_stop(pool: PgPool) {
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn a_stop_lists_trips_by_elapsed_time_with_after_midnight_trips_last(pool: PgPool) {
     let mut snapshot = mini_snapshot();
-    snapshot.timetables[0].trips[0].times = vec![90_000, 90_300, 90_600];
+    set_times(
+        &mut snapshot.timetables[0].trips[0],
+        vec![90_000, 90_300, 90_600],
+    );
     let api = api_with(&pool, &snapshot).await;
     let answer = trips(&api, "stop=hub&date=2026-11-10").await;
     assert_eq!(answer.trips.len(), 15);
@@ -250,7 +256,10 @@ async fn a_holiday_selects_the_sunday_table_on_the_stop_and_one_trip_routes(pool
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn a_trip_after_midnight_belongs_to_the_previous_service_date_on_every_route(pool: PgPool) {
     let mut snapshot = mini_snapshot();
-    snapshot.timetables[0].trips[0].times = vec![87_000, 87_300, 87_600];
+    set_times(
+        &mut snapshot.timetables[0].trips[0],
+        vec![87_000, 87_300, 87_600],
+    );
     let api = api_with(&pool, &snapshot).await;
     let friday = "2026-11-13";
     let dated = "S1-out.wd.1@2026-11-13";
@@ -372,4 +381,121 @@ async fn an_answer_during_a_load_is_entirely_old_or_entirely_new(pool: PgPool) {
         assert!(answer == old || answer == new, "mixed answer");
     }
     writer.await.unwrap();
+}
+
+// 001b US1 (NET-029, NET-033, NET-034, NET-035, SC-011).
+
+/// The mini snapshot with arrivals that differ from departures. On 2026-11-10 Lisbon is at UTC.
+/// - `S1-out.wd.1`: no arrival at `s1-a`; at `hub`, arrival 08:10:00 and departure 08:11:30.
+/// - `S1-out.wd.2`: at `hub`, arrival 23:59:40 and departure 00:00:20 the next day.
+/// - `S2-out.wd.1`: reaches `hub` after `S1-out.wd.1` and leaves it before.
+fn with_arrivals() -> Snapshot {
+    let mut snapshot = mini_snapshot();
+    let s1 = &mut snapshot.timetables[0].trips;
+    s1[0].times = vec![28_800, 29_490, 30_000];
+    s1[0].arrivals = vec![None, Some(29_400), Some(30_000)];
+    s1[1].times = vec![32_400, 86_420, 86_500];
+    s1[1].arrivals = vec![Some(32_400), Some(86_380), Some(86_500)];
+    let s2 = &mut snapshot.timetables[3].trips;
+    assert_eq!(s2[0].id, "S2-out.wd.1");
+    s2[0].times = vec![29_000, 29_450, 29_700];
+    s2[0].arrivals = vec![Some(29_000), Some(29_450), Some(29_700)];
+    snapshot
+}
+
+fn rfc3339(time: Option<chrono::DateTime<chrono::FixedOffset>>) -> Option<String> {
+    time.map(|t| t.to_rfc3339())
+}
+
+/// The stop time of `trip` at `stop` from the line, stop and single-trip routes.
+async fn at_stop_on_every_route(
+    api: &Api,
+    trip: &str,
+    stop: &str,
+) -> Vec<contracts::network::StopTime> {
+    let date = "2026-11-10";
+    let by_line = trips(api, &format!("line=S1&date={date}")).await;
+    let by_stop = trips(api, &format!("stop={stop}&date={date}")).await;
+    let single = one(api, trip, date).await.trip.unwrap();
+    [by_line.trips, by_stop.trips, vec![single]]
+        .into_iter()
+        .map(|list| {
+            let found = list
+                .into_iter()
+                .find(|t| t.planned_trip_id == trip)
+                .unwrap();
+            found
+                .stop_times
+                .into_iter()
+                .find(|s| s.stop_id == stop)
+                .unwrap()
+        })
+        .collect()
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn an_arrival_before_its_departure_is_answered_on_every_route(pool: PgPool) {
+    let api = api_with(&pool, &with_arrivals()).await;
+    for stop in at_stop_on_every_route(&api, "S1-out.wd.1", "hub").await {
+        assert_eq!(
+            rfc3339(stop.arrival_local).as_deref(),
+            Some("2026-11-10T08:10:00+00:00")
+        );
+        assert_eq!(
+            stop.arrival_at.map(|t| t.to_rfc3339()).as_deref(),
+            Some("2026-11-10T08:10:00+00:00")
+        );
+        assert_eq!(
+            stop.expected_local.to_rfc3339(),
+            "2026-11-10T08:11:30+00:00"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn an_arrival_and_its_departure_may_fall_on_different_dates(pool: PgPool) {
+    let api = api_with(&pool, &with_arrivals()).await;
+    for stop in at_stop_on_every_route(&api, "S1-out.wd.2", "hub").await {
+        assert_eq!(
+            rfc3339(stop.arrival_local).as_deref(),
+            Some("2026-11-10T23:59:40+00:00")
+        );
+        assert_eq!(
+            stop.expected_local.to_rfc3339(),
+            "2026-11-11T00:00:20+00:00"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn an_unknown_arrival_is_null_in_both_fields_on_every_route(pool: PgPool) {
+    let api = api_with(&pool, &with_arrivals()).await;
+    for stop in at_stop_on_every_route(&api, "S1-out.wd.1", "s1-a").await {
+        assert_eq!(stop.arrival_local, None);
+        assert_eq!(stop.arrival_at, None);
+        assert_eq!(
+            stop.expected_local.to_rfc3339(),
+            "2026-11-10T08:00:00+00:00"
+        );
+    }
+    let reply = api
+        .get("/api/v1/trips/S1-out.wd.1?date=2026-11-10", &[])
+        .await;
+    let first = &reply.json["trip"]["stop_times"][0];
+    assert!(first["arrival_local"].is_null() && first["arrival_at"].is_null());
+    assert!(first.as_object().unwrap().contains_key("arrival_local"));
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_stop_lists_trips_by_departure_not_by_arrival(pool: PgPool) {
+    let api = api_with(&pool, &with_arrivals()).await;
+    let answer = trips(&api, "stop=hub&date=2026-11-10").await;
+    let ids: Vec<&str> = answer
+        .trips
+        .iter()
+        .map(|t| t.planned_trip_id.as_str())
+        .collect();
+    let position = |id: &str| ids.iter().position(|x| *x == id).unwrap();
+    // S1-out.wd.1 arrives first (08:10:00 against 08:10:50) and leaves last (08:11:30 against 08:10:50).
+    assert!(position("S2-out.wd.1") < position("S1-out.wd.1"), "{ids:?}");
 }

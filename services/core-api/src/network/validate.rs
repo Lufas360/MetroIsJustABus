@@ -8,7 +8,7 @@ use std::{
 
 use contracts::network::Area;
 
-use super::snapshot::{RouteVariant, Snapshot};
+use super::snapshot::{PlannedTrip, RouteVariant, SCHEMA_VERSION, Snapshot};
 
 const REQUIRED_LINES: [&str; 5] = ["S1", "S2", "U1", "U2", "U3"];
 const MAX_ELAPSED_SECONDS: i32 = 129_600;
@@ -42,10 +42,10 @@ fn problem(failed: String, why: &str, how_to_fix: &str) -> Problem {
 /// Every problem of the snapshot; empty means it may be loaded.
 pub fn validate(snapshot: &Snapshot) -> Vec<Problem> {
     let mut problems = Vec::new();
-    if snapshot.schema_version != 1 {
+    if snapshot.schema_version != SCHEMA_VERSION {
         problems.push(problem(
             format!(
-                "The snapshot has schema version {}, and only version 1 is supported.",
+                "The snapshot has schema version {}, and only version {SCHEMA_VERSION} is supported.",
                 snapshot.schema_version
             ),
             "The service cannot be sure of the meaning of a format it does not know.",
@@ -450,13 +450,74 @@ fn check_timetables(
                     "Check this trip in the NeTEx file and the PDF values, and rebuild the snapshot with the network tool.",
                 ));
             }
-            if trip.times.windows(2).any(|pair| pair[1] < pair[0]) {
+            check_arrivals(trip, variant, problems);
+        }
+    }
+}
+
+const CHECK_TRIP: &str = "Check this trip in the NeTEx file and the PDF values, and rebuild the snapshot with the network tool.";
+
+/// 001b NET-032, research R6: arrivals have one value per stop, are in range, and the sequence
+/// arrival, departure, arrival, departure, ... never decreases, skipping unknown arrivals.
+fn check_arrivals(trip: &PlannedTrip, variant: &RouteVariant, problems: &mut Vec<Problem>) {
+    let trip_id = &trip.id;
+    if trip.arrivals.len() != variant.stops.len() {
+        problems.push(problem(
+            format!(
+                "Trip {trip_id} has {} arrival(s) for {} stop(s).",
+                trip.arrivals.len(),
+                variant.stops.len()
+            ),
+            "A trip has one arrival, known or unknown, at every stop it serves.",
+            CHECK_TRIP,
+        ));
+    }
+    if trip.times.len() != variant.stops.len() || trip.arrivals.len() != variant.stops.len() {
+        return;
+    }
+    let stops = variant.stops.iter().enumerate();
+    for ((index, stop), arrival) in stops.clone().zip(&trip.arrivals) {
+        if let Some(arrival) = arrival
+            && !(0..=MAX_ELAPSED_SECONDS).contains(arrival)
+        {
+            problems.push(problem(
+                format!(
+                    "Trip {trip_id} has an arrival outside 0 to {MAX_ELAPSED_SECONDS} seconds at stop {} (position {}).",
+                    stop.stop_id,
+                    index + 1
+                ),
+                "Times are counted from local midnight of the service date.",
+                CHECK_TRIP,
+            ));
+        }
+    }
+    // The latest known time so far, and how to name it relative to the next time checked.
+    let mut previous: Option<(i32, &str)> = None;
+    for ((index, stop), (departure, arrival)) in stops.zip(trip.times.iter().zip(&trip.arrivals)) {
+        for (time, what, name_for_next) in [
+            (*arrival, "arrival", "its arrival there"),
+            (
+                Some(*departure),
+                "departure",
+                "the departure from the previous stop",
+            ),
+        ] {
+            let Some(time) = time else { continue };
+            if let Some((before, before_name)) = previous
+                && time < before
+            {
                 problems.push(problem(
-                    format!("The times of trip {trip_id} decrease along its stops."),
-                    "A bus cannot reach a later stop before an earlier one.",
-                    "Check this trip in the NeTEx file and the PDF values, and rebuild the snapshot with the network tool.",
+                    format!(
+                        "The {what} of trip {trip_id} at stop {} (position {}) comes before {before_name}.",
+                        stop.stop_id,
+                        index + 1
+                    ),
+                    "A bus cannot leave a stop before it reaches it, nor reach a stop before it leaves the one before.",
+                    CHECK_TRIP,
                 ));
+                return;
             }
+            previous = Some((time, name_for_next));
         }
     }
 }

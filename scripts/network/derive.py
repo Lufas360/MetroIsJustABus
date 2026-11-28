@@ -37,7 +37,14 @@ def insert_round(entries):
         result.append(earlier)
         midpoint = (earlier["times"][0] + later["times"][0]) // 2
         offset = midpoint - earlier["times"][0]
-        result.append({"official": False, "times": [t + offset for t in earlier["times"]]})
+        result.append(
+            {
+                "official": False,
+                "times": [t + offset for t in earlier["times"]],
+                # Arrivals move with the departures, and an unknown one stays unknown (001b R10).
+                "arrivals": [None if a is None else a + offset for a in earlier["arrivals"]],
+            }
+        )
     result.append(entries[-1])
     return result
 
@@ -50,7 +57,13 @@ def derive_group(trips):
     """Returns (entries by variant, whether a window is still empty)."""
     by_variant = {}
     for trip in sorted(trips, key=lambda t: (t["times"][0], t["id"])):
-        entry = {"official": True, "id": trip["id"], "source_ref": trip["source_ref"], "times": trip["times"]}
+        entry = {
+            "official": True,
+            "id": trip["id"],
+            "source_ref": trip["source_ref"],
+            "times": trip["times"],
+            "arrivals": trip["arrivals"],
+        }
         by_variant.setdefault(trip["variant"], []).append(entry)
     rounds = 0
     while True:
@@ -75,7 +88,15 @@ def numbered(by_variant):
             else:
                 count += 1
                 identifier, ref = f"{current}.d{count}", None
-            result.append({"id": identifier, "variant_id": variant, "source_ref": ref, "times": entry["times"]})
+            result.append(
+                {
+                    "id": identifier,
+                    "variant_id": variant,
+                    "source_ref": ref,
+                    "times": entry["times"],
+                    "arrivals": entry["arrivals"],
+                }
+            )
     return sorted(result, key=lambda t: (t["times"][0], t["id"]))
 
 

@@ -104,3 +104,29 @@ async fn a_load_past_its_time_limit_changes_nothing_and_can_be_retried(pool: PgP
         .unwrap();
     assert_eq!(load(&pool, &file).await.unwrap(), LoadOutcome::Loaded);
 }
+
+/// 001b: with the data store stuck, trips answer 503 and never a trip list; after recovery they
+/// carry the arrival fields again (001 NET-026).
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_stuck_trip_read_answers_unavailable_and_recovers_with_arrivals(pool: PgPool) {
+    load(&pool, &bytes(&mini_snapshot())).await.unwrap();
+    let api = Api::new(state(pool.clone()));
+    let mut blocker = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE stop_times IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    let reply = api.get("/api/v1/trips?line=S1&date=2026-11-10", &[]).await;
+    assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(reply.json["error"], "database_unavailable");
+    assert!(reply.json.get("trips").is_none());
+
+    blocker.rollback().await.unwrap();
+    let reply = api.get("/api/v1/trips?line=S1&date=2026-11-10", &[]).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    // Same format as expected_*: chrono writes a zero offset as `Z` (NET-034).
+    let first = &reply.json["trips"][0]["stop_times"][0];
+    assert_eq!(first["arrival_local"], first["expected_local"]);
+    assert_eq!(first["arrival_at"], first["expected_at"]);
+    assert_eq!(first["arrival_at"], "2026-11-10T08:00:00Z");
+}

@@ -7,6 +7,9 @@ use contracts::network::Area;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// The only snapshot format this version reads: version 2 adds `arrivals` (001b R3).
+pub const SCHEMA_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
@@ -105,8 +108,10 @@ pub struct PlannedTrip {
     pub id: String,
     pub variant_id: String,
     pub source_ref: Option<String>,
-    /// Elapsed seconds since local midnight of the service date, one per variant stop.
+    /// Departures: elapsed seconds since local midnight of the service date, one per variant stop.
     pub times: Vec<i32>,
+    /// Arrivals, parallel to `times`; null when unknown (001b NET-029).
+    pub arrivals: Vec<Option<i32>>,
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Snapshot, serde_json::Error> {

@@ -86,12 +86,20 @@ def netex_xml(data):
     for t in data["trips"]:
         keys = {} if t["id"] is None else {"gtfs:trip_id": t["id"]}
         passing = ""
-        for i, seconds in enumerate(t["times"]):
-            text, offset = clock(seconds)
+        # Without "arrivals", each arrival equals its departure, as in the real export (001b R4).
+        # None in "times" or "arrivals" writes no element for that time.
+        arrivals = t.get("arrivals", t["times"])
+        for i, (seconds, arrival) in enumerate(zip(t["times"], arrivals)):
+            elements = ""
+            if arrival is not None:
+                text, offset = clock(arrival)
+                elements += f"<ArrivalTime>{text}</ArrivalTime><ArrivalDayOffset>{offset}</ArrivalDayOffset>"
+            if seconds is not None:
+                text, offset = clock(seconds)
+                elements += f"<DepartureTime>{text}</DepartureTime><DepartureDayOffset>{offset}</DepartureDayOffset>"
             passing += (
                 f'<TimetabledPassingTime><StopPointInJourneyPatternRef ref="{t["pattern"]}-{i}"/>'
-                f"<DepartureTime>{text}</DepartureTime>"
-                f"<DepartureDayOffset>{offset}</DepartureDayOffset></TimetabledPassingTime>"
+                f"{elements}</TimetabledPassingTime>"
             )
         parts.append(
             f'<ServiceJourney id="sj-{t["id"]}">{key_list(keys)}'

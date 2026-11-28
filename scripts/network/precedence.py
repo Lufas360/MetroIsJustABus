@@ -78,8 +78,9 @@ def netex_trips(config, data, reporter):
                 "day_type": day_type,
                 "origin": pattern.stops[0],
                 "destination": pattern.stops[-1],
-                "names": [name for name, _ in trip.times],
-                "times": [time for _, time in trip.times],
+                "names": [name for name, _, _ in trip.times],
+                "times": [departure for _, departure, _ in trip.times],
+                "arrivals": [arrival for _, _, arrival in trip.times],
                 "source_ref": trip.source_ref,
                 "variant": variant_id(pattern.line, pattern.stops[0], pattern.stops[-1], config["stop_aliases"]),
             }
@@ -115,6 +116,17 @@ def pair_group(trips, pdf_trips):
     return pairs, used
 
 
+def clear_arrival(trip, index, source_id, reporter):
+    """A PDF time replaced the departure at `index`, so its NeTEx arrival is unknown (001b R5)."""
+    trip["arrivals"][index] = None
+    reporter.warn(
+        f"trip:{trip['source_ref']}:arrival:{index + 1}",
+        f"The PDF time replaced the departure of trip {trip['source_ref']} at position {index + 1}.",
+        "The arrival is unknown, because the PDF time replaced the departure (NET-031).",
+        source_id,
+    )
+
+
 def apply_pair(trip, stops, reporter):
     ref = trip["source_ref"]
     if [plain(n) for n in trip["names"]] != [plain(n) for n, _ in stops]:
@@ -129,6 +141,7 @@ def apply_pair(trip, stops, reporter):
     for index, (_, pdf_time) in enumerate(stops):
         if abs(trip["times"][index] - pdf_time) > AGREEMENT_SECONDS:
             trip["times"][index] = pdf_time
+            clear_arrival(trip, index, SUBURBAN, reporter)
             changed += 1
     if changed:
         reporter.warn(
@@ -210,6 +223,12 @@ def pdf_only_trip(config, data, position, entry, reporter):
         "Added with the PDF times.",
         SUBURBAN,
     )
+    reporter.warn(
+        f"trip:p{position}:arrivals",
+        f"The PDF trip at position {position} from {origin} to {destination} has no NeTEx arrivals.",
+        "Every arrival is unknown, because the trip comes from the PDFs only (NET-031).",
+        SUBURBAN,
+    )
     return [
         {
             "line": pattern.line,
@@ -218,6 +237,8 @@ def pdf_only_trip(config, data, position, entry, reporter):
             "destination": pattern.stops[-1],
             "names": pattern.stops,
             "times": [time for _, time in stops],
+            # The PDFs publish no arrivals (001b NET-031).
+            "arrivals": [None for _ in stops],
             "source_ref": f"p{position}",
             "variant": variant_id(pattern.line, pattern.stops[0], pattern.stops[-1], config["stop_aliases"]),
         }
@@ -257,6 +278,7 @@ def apply_urban(trips, urban, termini, reporter):
                     URBAN,
                 )
                 trip["times"][0] = published
+                clear_arrival(trip, 0, URBAN, reporter)
 
 
 def official_trips(config, data, pdf, reporter):

@@ -273,6 +273,8 @@ async fn write_timetables(
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut times_trip, mut times_position, mut times_stop, mut times_elapsed) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // 001b R8: the arrival goes in the same row and statement as its departure.
+    let mut times_arrival: Vec<Option<i32>> = Vec::new();
     for table in &snapshot.timetables {
         sqlx::query(
             "INSERT INTO timetables (id, line_id, day_type, kind, valid_from, source_record_id)
@@ -295,11 +297,17 @@ async fn write_timetables(
             trip_variants.push(trip.variant_id.clone());
             refs.push(trip.source_ref.clone());
             let stops = &variants[trip.variant_id.as_str()].stops;
-            for (index, (stop, elapsed)) in stops.iter().zip(&trip.times).enumerate() {
+            for (index, ((stop, elapsed), arrival)) in stops
+                .iter()
+                .zip(&trip.times)
+                .zip(&trip.arrivals)
+                .enumerate()
+            {
                 times_trip.push(trip.id.clone());
                 times_position.push(index as i32 + 1);
                 times_stop.push(stop.stop_id.clone());
                 times_elapsed.push(*elapsed);
+                times_arrival.push(*arrival);
             }
         }
     }
@@ -325,13 +333,15 @@ async fn write_timetables(
         .execute(&mut **tx)
         .await?;
     sqlx::query(
-        "INSERT INTO stop_times (planned_trip_id, position, stop_id, elapsed_seconds)
-         SELECT * FROM UNNEST($1::text[], $2::int[], $3::text[], $4::int[])",
+        "INSERT INTO stop_times
+             (planned_trip_id, position, stop_id, elapsed_seconds, arrival_elapsed_seconds)
+         SELECT * FROM UNNEST($1::text[], $2::int[], $3::text[], $4::int[], $5::int[])",
     )
     .bind(times_trip)
     .bind(times_position)
     .bind(times_stop)
     .bind(times_elapsed)
+    .bind(times_arrival)
     .execute(&mut **tx)
     .await?;
     Ok(())

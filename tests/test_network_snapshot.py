@@ -47,7 +47,7 @@ class GeometryTest(unittest.TestCase):
     def test_lines_stops_and_variants_are_built(self):
         build = Build(self)
         self.assertEqual(build.status, 0, build.errors)
-        self.assertEqual(build.snapshot["schema_version"], 1)
+        self.assertEqual(build.snapshot["schema_version"], 2)
         self.assertEqual([l["id"] for l in build.snapshot["lines"]], ["S1", "U1"])
         self.assertEqual(build.snapshot["lines"][0]["name"], "Suburbano 1")
         self.assertEqual(build.snapshot["timetables"], [])

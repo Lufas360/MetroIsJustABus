@@ -1,7 +1,9 @@
 //! NET-014, R10, SC-005: expected instants from a service date and elapsed seconds.
 
+mod common;
+
 use chrono::NaiveDate;
-use core_api::network::time::expected;
+use core_api::network::{time::expected, validate::validate};
 
 fn at(date: &str, hours: i32, minutes: i32) -> (String, String) {
     let date: NaiveDate = date.parse().unwrap();
@@ -32,4 +34,22 @@ fn an_ambiguous_time_uses_its_first_occurrence() {
 fn ordinary_dates_use_the_offset_of_the_season() {
     assert_eq!(at("2026-07-01", 8, 30).1, "2026-07-01T07:30:00+00:00");
     assert_eq!(at("2026-12-01", 8, 30).1, "2026-12-01T08:30:00+00:00");
+}
+
+/// 001b NET-033, spec Edge Cases: arrival and departure each follow the clock-change rule, so an
+/// arrival in the spring gap can map to a later instant than a departure just after the gap.
+/// Order is checked on elapsed seconds, so such a trip is valid.
+#[test]
+fn an_arrival_in_the_spring_gap_maps_forward_and_the_trip_stays_valid() {
+    let arrival = at("2027-03-28", 1, 30);
+    let departure = at("2027-03-28", 2, 15);
+    assert_eq!(arrival.0, "2027-03-28T02:30:00+01:00");
+    assert_eq!(departure.0, "2027-03-28T02:15:00+01:00");
+    assert!(arrival.1 > departure.1);
+
+    let mut snapshot = common::network::mini_snapshot();
+    let trip = &mut snapshot.timetables[0].trips[0];
+    trip.times = vec![8_100, 8_400, 8_700];
+    trip.arrivals = vec![Some(5_400), Some(8_400), Some(8_700)];
+    assert_eq!(validate(&snapshot), vec![]);
 }

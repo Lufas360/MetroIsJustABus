@@ -185,6 +185,7 @@ def build_timetables(config, trips):
                         "variant_id": t["variant"],
                         "source_ref": t["source_ref"],
                         "times": t["times"],
+                        "arrivals": t["arrivals"],
                     }
                     for t in sorted(group, key=lambda t: (t["times"][0], t["id"]))
                 ],
@@ -207,7 +208,7 @@ def build(args):
         timetables = build_timetables(config, trips)
         timetables += derive.derived_timetables(config, timetables, trips, reporter)
     snapshot = {
-        "schema_version": 1,
+        "schema_version": 2,
         "snapshot_date": config["snapshot_date"],
         "area": config["area"],
         "shape_tolerance_m": config["shape_tolerance_m"],
