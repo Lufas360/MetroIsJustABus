@@ -499,3 +499,56 @@ async fn a_stop_lists_trips_by_departure_not_by_arrival(pool: PgPool) {
     // S1-out.wd.1 arrives first (08:10:00 against 08:10:50) and leaves last (08:11:30 against 08:10:50).
     assert!(position("S2-out.wd.1") < position("S1-out.wd.1"), "{ids:?}");
 }
+
+// 001b US3 (NET-037, SC-015): the duration rule of the contract, applied to real answers.
+
+/// From stop `a` to a later stop `b` of the same trip: the arrival at `b`, or its departure when
+/// the arrival is unknown, minus the departure at `a`, on the UTC fields.
+fn duration(
+    a: &contracts::network::StopTime,
+    b: &contracts::network::StopTime,
+) -> chrono::Duration {
+    b.arrival_at.unwrap_or(b.expected_at) - a.expected_at
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_duration_runs_from_a_departure_to_a_later_arrival_of_the_same_trip(pool: PgPool) {
+    let mut snapshot = mini_snapshot();
+    let s1 = &mut snapshot.timetables[0].trips;
+    // 07:20:00 from s1-a; hub reached 07:40:00 and left 07:41:00; s1-b reached 08:24:00, left 08:25:00.
+    s1[0].times = vec![26_400, 27_660, 30_300];
+    s1[0].arrivals = vec![Some(26_400), Some(27_600), Some(30_240)];
+    s1[1].times = vec![30_000, 31_260, 33_900];
+    s1[1].arrivals = vec![Some(30_000), Some(31_200), None];
+    let api = api_with(&pool, &snapshot).await;
+    let known = one(&api, "S1-out.wd.1", "2026-11-10").await.trip.unwrap();
+    let stops = &known.stop_times;
+    assert_eq!(duration(&stops[0], &stops[2]).num_minutes(), 64);
+    assert_eq!(duration(&stops[0], &stops[1]).num_minutes(), 20);
+    assert_eq!(duration(&stops[1], &stops[2]).num_minutes(), 43);
+    let unknown = one(&api, "S1-out.wd.2", "2026-11-10").await.trip.unwrap();
+    assert_eq!(unknown.stop_times[2].arrival_at, None);
+    assert_eq!(
+        duration(&unknown.stop_times[0], &unknown.stop_times[2]).num_minutes(),
+        65
+    );
+}
+
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_duration_across_the_spring_change_is_measured_on_utc(pool: PgPool) {
+    let mut snapshot = mini_snapshot();
+    // 2027-03-28 is a Sunday: 00:50 from s1-a, s1-b reached at 01:10, which does not exist and is
+    // shown as 02:10+01:00. On UTC the journey still takes 20 minutes.
+    let trip = &mut snapshot.timetables[2].trips[0];
+    assert_eq!(trip.id, "S1-out.sh.1");
+    trip.times = vec![3_000, 3_600, 4_300];
+    trip.arrivals = vec![Some(3_000), Some(3_600), Some(4_200)];
+    let api = api_with(&pool, &snapshot).await;
+    let answer = one(&api, "S1-out.sh.1", "2027-03-28").await.trip.unwrap();
+    let stops = &answer.stop_times;
+    assert_eq!(
+        rfc3339(stops[2].arrival_local).as_deref(),
+        Some("2027-03-28T02:10:00+01:00")
+    );
+    assert_eq!(duration(&stops[0], &stops[2]).num_minutes(), 20);
+}

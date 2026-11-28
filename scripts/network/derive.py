@@ -8,7 +8,9 @@ METHOD = (
     "For each line and day type, every official trip is kept and one trip is inserted at the "
     "midpoint between consecutive trips of the same variant, with the running times of the "
     "earlier trip. Rounds repeat until no 10-minute window of the service period lacks a trip "
-    "under way on that line, with at least one round and at most four (R12)."
+    "under way on that line, with at least one round and at most four (R12). "
+    "An inserted trip keeps the arrival and departure at every stop of the earlier trip, shifted "
+    "together, and a trip is under way from its first departure to its last arrival."
 )
 
 
@@ -50,7 +52,13 @@ def insert_round(entries):
 
 
 def spans_of(by_variant):
-    return [(e["times"][0], e["times"][-1]) for entries in by_variant.values() for e in entries]
+    """When each trip is under way: from its first departure to its last arrival, or to its last
+    departure when that arrival is unknown (001b NET-039)."""
+    return [
+        (e["times"][0], e["times"][-1] if e["arrivals"][-1] is None else e["arrivals"][-1])
+        for entries in by_variant.values()
+        for e in entries
+    ]
 
 
 def derive_group(trips):

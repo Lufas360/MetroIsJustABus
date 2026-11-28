@@ -101,6 +101,23 @@ def after_midnight():
           towards[-1]["stop_times"][0]["expected_local"].startswith("2026-11-11"))
 
 
+
+def arrivals():
+    """001b: every stop time carries both arrival fields; the current export has them equal."""
+    answers = [
+        ok(f"{API}/trips?line=S1&date={WORKING_DAY}"),
+        ok(f"{API}/trips?stop=portagem&date={WORKING_DAY}"),
+    ]
+    first = answers[0]["trips"][0]["planned_trip_id"]
+    single = ok(f"{API}/trips/{first}?date={WORKING_DAY}")["trip"]
+    stops = [s for a in answers for t in a["trips"] for s in t["stop_times"]] + single["stop_times"]
+    check("every stop time has arrival_local and arrival_at",
+          stops and all("arrival_local" in s and "arrival_at" in s for s in stops))
+    check("on the current data each arrival equals its departure", all(
+        s["arrival_local"] == s["expected_local"] and s["arrival_at"] == s["expected_at"] for s in stops
+    ))
+
+
 def provenance():
     answer = ok(f"{API}/network/sources")
     check("every dataset has source, date, licence and author", answer["sources"] and all(
@@ -148,6 +165,7 @@ def main():
         network()
         day_types()
         after_midnight()
+        arrivals()
         provenance()
     print("all network checks passed")
 

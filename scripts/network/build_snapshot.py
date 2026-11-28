@@ -49,6 +49,8 @@ def source_records(config, data, relations):
         record = {field: source.get(field) for field in SOURCE_FIELDS}
         if source["id"] == netex.SOURCE_ID:
             record["checksum"] = f"sha1:{data.sha1}"
+            # 001b NET-042: where arrivals come from, appended to the configured method.
+            record["method"] = " ".join(part for part in (record["method"], netex.ARRIVAL_METHOD) if part)
         elif source["id"] == osm.SOURCE_ID:
             versions = ",".join(f"{r.id}@{r.version}" for r in sorted(relations.values(), key=lambda r: r.id))
             record["checksum"] = f"relation-versions:{versions}"

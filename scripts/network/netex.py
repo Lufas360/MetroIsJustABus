@@ -74,6 +74,12 @@ def seconds(clock, offset):
     return hours * 3600 + minutes * 60 + secs + 86400 * int(offset or 0)
 
 
+ARRIVAL_METHOD = (
+    "Arrivals come from ArrivalTime with ArrivalDayOffset, and departures from DepartureTime with "
+    "DepartureDayOffset. The PDFs publish one time per stop and are compared with departures only (001b)."
+)
+
+
 def passing_time(journey, ref, name, position, passing, reporter):
     """(name, departure, arrival or None) of one passing time, by the rules of 001b R4."""
     departure_text = text(passing, "DepartureTime")

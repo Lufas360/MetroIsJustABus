@@ -54,15 +54,17 @@ A trip whose last stop has an arrival before its departure, and a first stop wit
 ```json
 "stop_times": [
   { "position": 1, "stop_id": "coimbra-b", "name": "Coimbra B",
-    "expected_local": "2026-11-29T07:20:00+00:00", "expected_at": "2026-11-29T07:20:00Z",
+    "expected_local": "2026-11-29T07:20:00Z", "expected_at": "2026-11-29T07:20:00Z",
     "arrival_local": null, "arrival_at": null },
   { "position": 2, "stop_id": "serpins", "name": "Serpins",
-    "expected_local": "2026-11-29T08:25:00+00:00", "expected_at": "2026-11-29T08:25:00Z",
-    "arrival_local": "2026-11-29T08:24:00+00:00", "arrival_at": "2026-11-29T08:24:00Z" }
+    "expected_local": "2026-11-29T08:25:00Z", "expected_at": "2026-11-29T08:25:00Z",
+    "arrival_local": "2026-11-29T08:24:00Z", "arrival_at": "2026-11-29T08:24:00Z" }
 ]
 ```
 
-The values are illustrative. In the current snapshot every arrival equals its departure.
+The values are illustrative. In the current snapshot every arrival equals its departure. In winter
+Lisbon is at UTC, and a zero offset is written as `Z`, so `*_local` and `*_at` read the same; in
+summer `*_local` carries `+01:00`.
 
 ## Compatibility
 

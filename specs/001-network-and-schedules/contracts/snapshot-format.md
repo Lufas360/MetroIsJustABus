@@ -1,4 +1,4 @@
-# Snapshot format, version 1
+# Snapshot format, version 2
 
 Internal contract between the offline tool (`scripts/network/`) and the `core-api` loader. It is not
 a public interface. The file is `services/core-api/data/network/snapshot.json`, UTF-8 JSON with stable
@@ -6,7 +6,7 @@ key and item order, so that diffs are reviewable and the hash is reproducible.
 
 ```text
 {
-  schema_version: 1,
+  schema_version: 2,                                   # 001b: was 1
   snapshot_date: "YYYY-MM-DD",
   area: { min_lat, max_lat, min_lon, max_lon },
   shape_tolerance_m: 10,
@@ -18,11 +18,19 @@ key and item order, so that diffs are reviewable and the hash is reproducible.
   variants: [ { id, line_id, direction, shape: [[lon, lat], ...],
                 stops: [ { stop_id, lat, lon, relation } ] } ],
   timetables: [ { id, line_id, day_type, kind, valid_from, source_id,
-                  trips: [ { id, variant_id, source_ref, times: [ elapsed_seconds, ... ] } ] } ]
+                  trips: [ { id, variant_id, source_ref, times: [ elapsed_seconds, ... ],
+                             arrivals: [ elapsed_seconds | null, ... ] } ] } ]   # arrivals: 001b
 }
 ```
 
-- `times` has one value per stop of the variant, in travel order.
+- `times` has one value per stop of the variant, in travel order. They are the departures, and stay
+  the key the tool uses to recognise a trip whose source number changed (R7).
+- (001b) `arrivals` has one value per stop of the variant, parallel to `times`; `null` is an unknown
+  arrival. The tool reads `ArrivalTime` with `ArrivalDayOffset`; a passing time with no `ArrivalTime`
+  gives `null`; one with no `DepartureTime` takes the arrival as its departure and is recorded as a
+  gap; one with neither stops the tool. Where a PDF time replaces a departure, that arrival becomes
+  `null`, and a trip from the PDFs only has every arrival `null`, each recorded as a gap. Derived
+  trips shift arrivals with their departures. Only version 2 files are accepted.
 - `timetables` may be empty (NET-023).
 - `lat`, `lon` and `relation` in `variants[].stops`, and `lat` and `lon` in `stops`, are null when the
   sources give no position. The tool warns, and the validator refuses the snapshot (NET-003, NET-004).
