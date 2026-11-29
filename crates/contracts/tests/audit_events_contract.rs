@@ -198,3 +198,45 @@ fn an_event_round_trips_with_all_new_fields() {
     assert_eq!(value["actor_role"], json!("admin"));
     assert_eq!(value["address"], json!("203.0.113.7"));
 }
+
+#[test]
+fn disruption_audit_values_stay_under_the_4096_byte_cap_at_their_largest() {
+    use contracts::auth::DisruptionValues;
+    use contracts::core_events::{DisruptionKind, DisruptionScope, DisruptionStatus};
+    use contracts::disruptions::{MAX_DESCRIPTION_CHARS, MAX_SCOPE_ID_CHARS, MAX_SCOPES};
+    // The largest values the validation allows: 20 scopes with 64-character ids and 500
+    // four-byte characters of description.
+    let values = DisruptionValues {
+        kind: DisruptionKind::Cancellation,
+        status: DisruptionStatus::Dismissed,
+        scopes: (0..MAX_SCOPES)
+            .map(|n| DisruptionScope::Trip(format!("{n:0>width$}", width = MAX_SCOPE_ID_CHARS)))
+            .collect(),
+        starts_at: "2026-12-01T08:00:00Z".parse().unwrap(),
+        ends_at: Some("2026-12-01T20:00:00Z".parse().unwrap()),
+        description: "\u{1F68C}".repeat(MAX_DESCRIPTION_CHARS),
+    };
+    let event = SecurityEvent::disruption_edited(id(1), Role::Operator, id(2), &values, &values);
+    for value in [event.before.unwrap(), event.after.unwrap()] {
+        let bytes = value.to_string().len();
+        assert!(bytes <= 4096, "{bytes} bytes");
+    }
+}
+
+#[test]
+fn staff_audit_events_name_the_account_its_role_and_the_subject() {
+    use contracts::auth::{NetworkEditSummary, NetworkItemKind};
+    let summary = NetworkEditSummary {
+        item_kind: NetworkItemKind::Stop,
+        edit_id: 9,
+        fields: vec!["name".into()],
+        sha256: "00".repeat(32),
+    };
+    let event = SecurityEvent::network_item_edited(id(1), Role::Operator, "stop-new", &summary);
+    assert_eq!(event.kind, SecurityEventKind::NetworkItemEdited);
+    assert_eq!(event.actor.as_deref(), Some(id(1).to_string().as_str()));
+    assert_eq!(event.actor_role, Some(Role::Operator));
+    assert_eq!(event.subject.as_deref(), Some("stop-new"));
+    assert_eq!(event.before, None);
+    assert_eq!(event.after.unwrap()["item_kind"], json!("stop"));
+}

@@ -5,7 +5,7 @@
 
 use axum::{
     Router,
-    routing::{MethodRouter, delete, get, post},
+    routing::{MethodRouter, delete, get, post, put},
 };
 use contracts::auth::{Access, DeviceType, Principal, Role, SessionClaims};
 use futures::future::BoxFuture;
@@ -14,7 +14,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, live, network, purchase};
+use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase};
 
 pub struct Entry {
     pub method: &'static str,
@@ -48,6 +48,9 @@ macro_rules! todo_route {
     (delete, $requirement:literal) => {
         || delete(|| async { not_implemented($requirement) })
     };
+    (put, $requirement:literal) => {
+        || put(|| async { not_implemented($requirement) })
+    };
 }
 
 const PASSENGER: Access = Access::Roles(&[Role::Passenger]);
@@ -65,7 +68,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/trips", Access::Public, || get(network::handlers::list_trips)),
     entry("GET", "/api/v1/trips/{id}", Access::Public, || get(network::handlers::get_trip)),
     entry("GET", "/api/v1/network/sources", Access::Public, || get(network::handlers::get_sources)),
-    entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
+    entry("GET", "/api/v1/disruptions", Access::Public, || get(disruptions::handlers::list_public)),
     // Live data (FR-13, FR-15, FR-29). Miguel approved the two trip routes (#65, 2026-11-14) and
     // /api/v1/live (#65, 2026-11-16).
     entry("GET", "/api/v1/vehicles", Access::Public, || get(live::handlers::list_vehicles)),
@@ -92,6 +95,11 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/schedules", STAFF, todo_route!(post, "FR-36")),
     entry("GET", "/api/v1/admin/disruptions", STAFF, todo_route!(get, "FR-37")),
     entry("POST", "/api/v1/admin/disruptions", STAFF, todo_route!(post, "FR-37")),
+    // 005 (contracts/http-api.md): new rows, pending Miguel's review (T001).
+    entry("GET", "/api/v1/admin/disruptions/{id}", STAFF, todo_route!(get, "FR-37")),
+    entry("PUT", "/api/v1/admin/disruptions/{id}", STAFF, todo_route!(put, "FR-37")),
+    entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, todo_route!(post, "FR-37")),
+    entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, todo_route!(post, "FR-37")),
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
     entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
@@ -216,6 +224,11 @@ mod tests {
         ("POST", "/api/v1/admin/schedules", "Op"),
         ("GET", "/api/v1/admin/disruptions", "Op"),
         ("POST", "/api/v1/admin/disruptions", "Op"),
+        // 005 (access-matrix.md): new rows, pending Miguel's review.
+        ("GET", "/api/v1/admin/disruptions/{id}", "Op"),
+        ("PUT", "/api/v1/admin/disruptions/{id}", "Op"),
+        ("POST", "/api/v1/admin/disruptions/{id}/close", "Op"),
+        ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
@@ -252,7 +265,7 @@ mod tests {
     fn every_entry_has_a_valid_method_and_an_api_or_internal_path() {
         for e in TABLE {
             assert!(
-                ["GET", "POST", "DELETE"].contains(&e.method),
+                ["GET", "POST", "PUT", "DELETE"].contains(&e.method),
                 "{}",
                 e.method
             );
