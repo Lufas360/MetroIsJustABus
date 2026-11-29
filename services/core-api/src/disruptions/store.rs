@@ -322,24 +322,36 @@ pub async fn publish_if_changed(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<bool, BoxError> {
+    publish(tx, id, false).await
+}
+
+/// [`publish_if_changed`], or always when `staff_edit` is set: an applied operator edit or
+/// extension is published even when only its kind or description changed (DIS-015).
+pub async fn publish(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    staff_edit: bool,
+) -> Result<bool, BoxError> {
     let Some(stored) = read(tx, id, false).await? else {
         return Ok(false);
     };
     let scopes = serde_json::to_value(&stored.scopes)?;
-    let publish = match stored.published_status {
-        None => match stored.origin {
-            DisruptionOrigin::Automatic => {
-                stored.status == DisruptionStatus::Active && stored.close_pending_since.is_none()
+    let publish = staff_edit
+        || match stored.published_status {
+            None => match stored.origin {
+                DisruptionOrigin::Automatic => {
+                    stored.status == DisruptionStatus::Active
+                        && stored.close_pending_since.is_none()
+                }
+                DisruptionOrigin::Operator => true,
+            },
+            Some(published) => {
+                published != stored.status
+                    || stored.published_starts_at != Some(stored.starts_at)
+                    || stored.published_ends_at != stored.ends_at
+                    || stored.published_scopes.as_ref() != Some(&scopes)
             }
-            DisruptionOrigin::Operator => true,
-        },
-        Some(published) => {
-            published != stored.status
-                || stored.published_starts_at != Some(stored.starts_at)
-                || stored.published_ends_at != stored.ends_at
-                || stored.published_scopes.as_ref() != Some(&scopes)
-        }
-    };
+        };
     if !publish {
         return Ok(false);
     }

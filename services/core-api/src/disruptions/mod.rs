@@ -4,10 +4,12 @@
 //! - [`rules`]: the pure state machine (crossings, hold, blocking), no I/O.
 //! - [`store`]: rows, locks, history, net publishing and the per-trip transaction.
 //! - [`worker`]: the background pass over the feed and the timers.
+//! - [`staff`]: staff changes, operator precedence and the period timers.
 //! - [`handlers`]: the HTTP routes.
 
 pub mod handlers;
 pub mod rules;
+pub mod staff;
 pub mod store;
 pub mod worker;
 

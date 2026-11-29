@@ -7,7 +7,7 @@ use std::time::Duration;
 use platform::BoxError;
 use sqlx::PgPool;
 
-use super::{Config, store};
+use super::{Config, staff, store};
 
 /// How many pending trips one pass takes, oldest first.
 const TRIPS_PER_PASS: i64 = 200;
@@ -44,6 +44,15 @@ pub async fn pass(db: &PgPool, config: &Config) -> Result<Pass, BoxError> {
                 report.failures += 1;
                 tracing::warn!(%error, dated_trip_id = %trip, "disruption feed entry not applied; retrying");
             }
+        }
+    }
+    for (name, timer) in [
+        ("period end", staff::close_ended_periods(db).await),
+        ("period start", staff::apply_started_periods(db).await),
+    ] {
+        if let Err(error) = timer {
+            report.failures += 1;
+            tracing::warn!(%error, timer = name, "disruption period timer failed; retrying");
         }
     }
     match store::close_expired_holds(db, config).await {
