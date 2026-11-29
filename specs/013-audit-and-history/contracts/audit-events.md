@@ -45,6 +45,13 @@ Each constructor is named for its kind and fixes `before`, `after` and which of 
 | `device_disabled` | `{"disabled": false}` | `{"disabled": true}` | only when the row changed |
 | `device_key_issued` | absent | `{"device_id": "<id>", "key_hint": "<8 chars>"}` | the hint is already shown in the device list and is not secret |
 | `device_key_revoked` | `{"revoked": false}` | `{"revoked": true}` | only when the row changed |
+| `disruption_created` | absent | disruption values `{"kind", "status", "scopes", "starts_at", "ends_at", "description"}` | 005; subject kind `disruption`. At most 20 scopes of 64-character ids and 500 characters of description, under the 4096-byte cap |
+| `disruption_edited` | disruption values | disruption values | 005; only when a value changed |
+| `disruption_closed` | disruption values | disruption values | 005; `status` becomes `closed` |
+| `disruption_dismissed` | disruption values | disruption values | 005; `status` becomes `dismissed` |
+| `network_item_created` | absent | `{"item_kind", "edit_id", "fields", "sha256"}` | 005; subject kind is the `item_kind` (`line`, `stop`, `variant`, `timetable`, `trip`). The full values are in `network_edits` row `edit_id` |
+| `network_item_edited` | absent | same summary | 005 |
+| `network_item_retired` | absent | same summary | 005 |
 
 ## Rules every producer and the sink follow
 

@@ -55,6 +55,19 @@ Miguel approved the two trip rows on #65 (2026-11-14) and the `GET /api/v1/live`
 | `GET /api/v1/live/trips` | P (approved by Miguel, #65, 2026-11-14) | 004 (FR-15, LIV-013) |
 | `GET /api/v1/live/trips/{dated_trip_id}` | P (approved by Miguel, #65, 2026-11-14) | 004 (FR-15, LIV-013) |
 
+## core-api, new routes of 005
+
+Proposed in `specs/005-disruptions/contracts/http-api.md` (DIS-022); not yet reviewed by Miguel
+(005 task T001). They answer `501` until their 005 tasks implement them. The 19 network-editing
+rows of `specs/005-disruptions/contracts/network-editing.md` are added with their tasks (T039).
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/admin/disruptions/{id}` | Op (proposed) | 005 (FR-37, DIS-021) |
+| `PUT /api/v1/admin/disruptions/{id}` | Op (proposed) | 005 (FR-37, DIS-009) |
+| `POST /api/v1/admin/disruptions/{id}/close` | Op (proposed) | 005 (FR-37, DIS-009) |
+| `POST /api/v1/admin/disruptions/{id}/dismiss` | Op (proposed) | 005 (FR-37, DIS-009) |
+
 ## Other services
 
 | Service and route | Access | Verified how |

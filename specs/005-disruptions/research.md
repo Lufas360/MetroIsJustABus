@@ -94,8 +94,10 @@ contract (#83), the 013 audit contracts, `crates/contracts/src/{core_events,audi
 - **Decision**: entries of one trip are applied in `seq` order to an in-memory state that starts
   from the stored disruption, then the result is written once:
   - A **crossing** is an entry whose `delay_seconds` is above 300 while the previous known delay was
-    300 or less or unknown (DIS-003). `trip_activated` keeps the delay across a replacement bus
-    (004), so it is a crossing only if the delay was not already above 300.
+    300 or less or unknown (DIS-003). `trip_ended` with `silence` or `vehicle_moved_on` makes the
+    previous delay unknown (owner decision 2026-11-29), so the `trip_activated` that follows is a
+    crossing when it is above 300: within the hold it cancels the close, after the hold it reopens
+    the disruption. `trip_ended` with `last_stop` keeps the last delay.
   - **Open or reopen** on a crossing, unless DIS-026 or a dismissal blocks it (R4). Reopen reuses
     the last automatic disruption of that dated trip when it was closed by telemetry (hold end or
     last stop) and never taken over; otherwise a new disruption is created. A reopen sets

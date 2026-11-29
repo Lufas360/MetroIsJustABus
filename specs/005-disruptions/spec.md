@@ -100,6 +100,10 @@ Decisions by Simão (owner) at analysis (`/speckit-analyze`, 2026-11-29):
   for the same dated trip, with a `409` that names the newer one (DIS-009, Story 3 scenario 7).
 - A reopen sets the period start to the reopen time and clears the period end; the earlier period
   stays in the disruption's history (DIS-016).
+- A trip that ended by silence or by its vehicle moving on counts as having an unknown delay for
+  DIS-003, so a reactivation above 300 seconds after the close is a crossing and reopens the
+  automatic disruption; the dismissal block and DIS-026 still apply (DIS-003, edge case "Trip ended
+  by silence or by its vehicle moving on"). Decided after implementation of Phases 1 to 4.
 
 ## Owner decisions this spec builds on
 
@@ -353,7 +357,10 @@ consultation answers, the audit log and the stored stop events of that trip, unc
   minutes without telemetry) or `vehicle_moved_on`, and may log `trip_activated` again later (bus
   back online, replacement bus, recovery after a core outage). An automatic disruption treats these
   like a return under the threshold, so the same hold (DIS-004) avoids a closed and active pair when
-  the trip comes back still late within the hold time.
+  the trip comes back still late within the hold time. After the hold has closed it, the ended
+  trip's delay counts as unknown, so coming back above 5 minutes is a crossing and reopens the same
+  disruption, unless an operator dismissed it or an operator cancellation or delay covers the trip
+  (DIS-003, DIS-010, DIS-026).
 - **Reactivation still late**: after an automatic close (hold completed), the same dated trip
   exceeding 5 minutes again reopens the same automatic disruption (same id), so a passenger sees one
   disruption per trip and day, not a series. The reopen starts a new period at the reopen time; the
@@ -421,12 +428,15 @@ consultation answers, the audit log and the stored stop events of that trip, unc
   (DIS-028).
 - **DIS-003** (FR-14, spec review 2026-11-29): There MUST be at most one open automatic disruption
   per dated trip. A crossing is a delay change that takes the trip's current delay from 300 seconds
-  or less, or unknown, to more than 300 seconds. After an automatic close, a later crossing MUST
-  reopen that disruption (same id). After an operator close, a later crossing MUST open a new
-  automatic disruption. While an automatic disruption that an operator took over (edited or
-  extended) is active, a crossing MUST NOT open a new one; once it is closed, a later crossing MUST
-  open a new automatic disruption. After an operator dismissal, no automatic disruption opens
-  (DIS-010). DIS-026 adds the case of an operator cancellation or delay on the trip.
+  or less, or unknown, to more than 300 seconds. A trip that ended by silence or by its vehicle
+  moving on counts as having an unknown delay, so its reactivation above 300 seconds is a crossing
+  (owner decision 2026-11-29); a trip ended at its last stop keeps its last delay. After an
+  automatic close, a later crossing MUST reopen that disruption (same id). After an operator close,
+  a later crossing MUST open a new automatic disruption. While an automatic disruption that an
+  operator took over (edited or extended) is active, a crossing MUST NOT open a new one; once it is
+  closed, a later crossing MUST open a new automatic disruption. After an operator dismissal, no
+  automatic disruption opens (DIS-010). DIS-026 adds the case of an operator cancellation or delay
+  on the trip.
 - **DIS-004** (FR-14, owner answer 2 on PR #83, Clarifications 2026-11-28): A close caused by the
   delay returning to 300 seconds or less, or by the trip ending by silence or by its vehicle moving
   on, MUST start a hold. The disruption MUST stay open with nothing published during the hold. If

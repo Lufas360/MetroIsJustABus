@@ -22,7 +22,7 @@ kept permanently (FR-45, DIS-023).
 | `kind` | `text NOT NULL` | `delay`, `cancellation`, `diversion`, `other` |
 | `status` | `text NOT NULL` | `active`, `closed`, `dismissed` |
 | `starts_at` | `timestamptz NOT NULL` | automatic: when it opened, or the reopen time after a reopen |
-| `ends_at` | `timestamptz NULL` | `CHECK (ends_at IS NULL OR ends_at > starts_at)`; automatic: set when it closes, cleared by a reopen (the earlier period stays in `disruption_changes`) |
+| `ends_at` | `timestamptz NULL` | `CHECK (ends_at IS NULL OR ends_at > starts_at OR (origin = 'automatic' AND ends_at = starts_at))`: an automatic disruption can open and close at one instant, when 004 logs the delay and the last stop in one transaction; automatic: set when it closes, cleared by a reopen (the earlier period stays in `disruption_changes`) |
 | `start_applied` | `boolean NOT NULL DEFAULT true` | `false` only for an operator cancellation or delay whose `starts_at` is still in the future, until the timer step applies DIS-028; `true` for every other disruption, automatic ones and diversions included (research R4) |
 | `description` | `text NOT NULL` | 1 to 500 characters, plain text (DIS-008, DIS-025) |
 | `dated_trip_id` | `text NULL` | automatic only; `CHECK ((origin = 'automatic') = (dated_trip_id IS NOT NULL))` |
@@ -51,7 +51,7 @@ Indexes:
 | --- | --- | --- |
 | `disruption_id` | `uuid NOT NULL REFERENCES disruptions (id)` | |
 | `kind` | `text NOT NULL` | `line`, `stop`, `trip` (planned trip id, DIS-017) |
-| `target_id` | `text NOT NULL` | 001 identifier |
+| `target_id` | `text NOT NULL` | 001 identifier, 1 to 64 characters (`MAX_SCOPE_ID_CHARS`), which keeps the audit values under 4096 bytes |
 
 `PRIMARY KEY (disruption_id, kind, target_id)`; index `(kind, target_id)` for filters. 1 to 20
 scopes per disruption. Automatic disruptions have exactly one, `trip` (DIS-005).
