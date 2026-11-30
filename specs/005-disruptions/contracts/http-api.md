@@ -78,6 +78,20 @@ Query: at most one of `line`, `stop`, `trip`; `limit` (1..100, default 50); `cur
   stops and trips; `trip` includes its line and its stops.
 - `automatic_may_be_out_of_date` is `true` while automatic processing is behind or stopped
   (DIS-027); the list still contains what is stored.
+- **A filtered list is a list of candidates** (André's review of #90, 2026-11-30). The filter
+  widens over the network, not over one trip: `line=L` lists disruptions on any stop of any
+  in-service variant of L, so a disruption on a stop one variant skips is still listed for L.
+  `trip=P` narrows the stops to P's own, but neither filter checks the period against a trip's
+  times nor the instance of a planned trip. 009 decides whether a candidate applies to the trip it
+  shows (planned trip P of line L, service date D, with its stop times) by its scopes and period:
+  - a `trip` scope P applies to P; when `dated_trip_id` is not null, only to the instance `P@D` it
+    names;
+  - a `line` scope L applies to every trip of L, whatever its variant;
+  - a `stop` scope S applies only if the trip calls at S, and only when the trip's time at S
+    (`arrival_at`, or `expected_at` when the arrival is unknown) falls in the period;
+  - for `trip` and `line` scopes, the period must overlap the trip's run, from its first stop's
+    `expected_at` to its last stop's `arrival_at` (or `expected_at`);
+  - the period is `starts_at` to `ends_at`, and a null `ends_at` has no end.
 
 | Status | `error` | When |
 | --- | --- | --- |
