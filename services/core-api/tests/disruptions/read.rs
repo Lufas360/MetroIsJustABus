@@ -353,3 +353,144 @@ async fn while_processing_is_behind_the_list_still_shows_what_is_stored(pool: Pg
     assert_eq!(reply.json["automatic_may_be_out_of_date"], true);
     assert_eq!(ids(&reply.json), [stored]);
 }
+
+/// A live trip of `planned` on `service_date`, driven by `vehicle`.
+async fn live_trip_on(
+    pool: &PgPool,
+    dated: &str,
+    planned: &str,
+    service_date: &str,
+    vehicle: &str,
+) {
+    sqlx::query(
+        "INSERT INTO live_trips (dated_trip_id, planned_trip_id, service_date, line_id, vehicle_id,
+             state, activated_at, last_telemetry_at)
+         VALUES ($1, $2, $3::date, 'S1', $4, 'active', now(), now())",
+    )
+    .bind(dated)
+    .bind(planned)
+    .bind(service_date)
+    .bind(vehicle)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn item(reply: &Value, id: Uuid) -> &Value {
+    reply["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == id.to_string())
+        .expect("the disruption is listed")
+}
+
+/// André's review of #90 (2026-11-30): an automatic disruption names the dated trip it belongs
+/// to, so 009 tells two instances of one planned trip apart, including a trip that runs past
+/// midnight; the scope keeps the planned trip id that subscriptions use (DIS-005, DIS-017).
+#[sqlx::test]
+async fn an_automatic_disruption_names_its_dated_trip_and_scopes_the_planned_trip(pool: PgPool) {
+    let mut snapshot = crate::common::network::mini_snapshot();
+    let table = &mut snapshot.timetables[0];
+    assert_eq!(table.id, "S1.wd.official");
+    let late = table
+        .trips
+        .iter_mut()
+        .find(|t| t.id == "S1-out.wd.2")
+        .unwrap();
+    // 23:50, 23:55 and 00:05 the next calendar day.
+    crate::common::network::set_times(late, vec![85_800, 86_100, 86_700]);
+    core_api::network::load::load(&pool, &crate::common::network::bytes(&snapshot))
+        .await
+        .unwrap();
+    live_trip_on(
+        &pool,
+        "S1-out.wd.1@2026-11-16",
+        "S1-out.wd.1",
+        "2026-11-16",
+        "bus-01",
+    )
+    .await;
+    live_trip_on(
+        &pool,
+        "S1-out.wd.1@2026-11-17",
+        "S1-out.wd.1",
+        "2026-11-17",
+        "bus-02",
+    )
+    .await;
+    live_trip_on(
+        &pool,
+        "S1-out.wd.2@2026-11-16",
+        "S1-out.wd.2",
+        "2026-11-16",
+        "bus-03",
+    )
+    .await;
+    let on_time = "S1-out.wd.1@2026-11-16";
+    log(&pool, on_time, "delay_changed", Some(60), None, ago(10)).await;
+    log(
+        &pool,
+        "S1-out.wd.1@2026-11-17",
+        "delay_changed",
+        Some(400),
+        None,
+        ago(9),
+    )
+    .await;
+    // The late trip of 16 November is delayed after midnight, on 17 November.
+    let after_midnight: chrono::DateTime<chrono::Utc> = "2026-11-17T00:03:00Z".parse().unwrap();
+    log(
+        &pool,
+        "S1-out.wd.2@2026-11-16",
+        "delay_changed",
+        Some(420),
+        None,
+        after_midnight,
+    )
+    .await;
+    pass(&pool).await;
+    let operator =
+        operator_disruption(&pool, "other", &[Trip("S1-out.wd.1".into())], ago(5), None).await;
+
+    let reply = api(&pool)
+        .get("/api/v1/disruptions?trip=S1-out.wd.1", &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.json);
+    let automatic: Vec<&Value> = reply.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["origin"] == "automatic")
+        .collect();
+    assert_eq!(
+        automatic.len(),
+        1,
+        "only the delayed instance: {}",
+        reply.json
+    );
+    assert_eq!(automatic[0]["dated_trip_id"], "S1-out.wd.1@2026-11-17");
+    assert_eq!(
+        automatic[0]["scopes"],
+        serde_json::json!([{ "kind": "trip", "id": "S1-out.wd.1" }])
+    );
+    assert_eq!(item(&reply.json, operator)["dated_trip_id"], Value::Null);
+
+    let reply = api(&pool)
+        .get("/api/v1/disruptions?trip=S1-out.wd.2", &[])
+        .await;
+    let past_midnight = reply.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["origin"] == "automatic")
+        .expect("the late trip's disruption");
+    assert_eq!(past_midnight["dated_trip_id"], "S1-out.wd.2@2026-11-16");
+    assert!(
+        past_midnight["starts_local"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-11-17"),
+        "opened after midnight: {past_midnight}"
+    );
+}

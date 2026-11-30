@@ -81,6 +81,11 @@ pub struct Disruption {
     pub starts_local: String,
     pub ends_at: Option<DateTime<Utc>>,
     pub ends_local: Option<String>,
+    /// The dated trip an automatic disruption belongs to, `{planned_trip_id}@{service_date}`
+    /// (NET-021), so a client tells instances of one planned trip apart, including a trip past
+    /// midnight; null for operator disruptions. The scope keeps the planned trip id (DIS-017).
+    /// Added after André's review of #90 (2026-11-30).
+    pub dated_trip_id: Option<String>,
 }
 
 /// `GET /api/v1/disruptions` (P).
@@ -99,7 +104,6 @@ pub struct StaffDisruption {
     pub disruption: Disruption,
     pub version: i32,
     pub operator_controlled: bool,
-    pub dated_trip_id: Option<String>,
     /// The latest delay the worker applied; live tracking (004) has the current one.
     pub delay_seconds: Option<i32>,
     pub close_pending_since: Option<DateTime<Utc>>,
@@ -190,6 +194,7 @@ mod tests {
             starts_local: "2026-12-01T08:21:40Z".into(),
             ends_at: None,
             ends_local: None,
+            dated_trip_id: Some("S1-out.wd.1@2026-12-01".into()),
         }
     }
 
@@ -201,6 +206,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "dated_trip_id",
                 "description",
                 "ends_at",
                 "ends_local",
@@ -226,7 +232,6 @@ mod tests {
             disruption: passenger(),
             version: 3,
             operator_controlled: false,
-            dated_trip_id: Some("S1-out.wd.1@2026-12-01".into()),
             delay_seconds: Some(301),
             close_pending_since: None,
             close_cause: Some(CloseCause::HoldEnd),

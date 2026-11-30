@@ -256,6 +256,7 @@ impl Stored {
             starts_local: local(self.starts_at),
             ends_at: self.ends_at,
             ends_local: self.ends_at.map(local),
+            dated_trip_id: self.dated_trip_id.clone(),
         }
     }
 

@@ -655,7 +655,6 @@ pub fn staff_view(stored: &Stored) -> StaffDisruption {
         disruption: stored.passenger(),
         version: stored.version,
         operator_controlled: stored.operator_controlled,
-        dated_trip_id: stored.dated_trip_id.clone(),
         delay_seconds: stored.delay_seconds,
         close_pending_since: stored.close_pending_since,
         close_cause: stored.close_cause,
