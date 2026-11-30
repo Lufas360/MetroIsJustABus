@@ -205,10 +205,13 @@ pub async fn retire_trip(pool: &PgPool, planned_trip_id: &str) {
         .unwrap();
 }
 
-/// Moves every scheduled time of a planned trip, as a new snapshot with changed times would.
+/// Moves every scheduled time of a planned trip, departures and known arrivals (001b), as a new
+/// snapshot with changed times would.
 pub async fn shift_schedule(pool: &PgPool, planned_trip_id: &str, seconds: i32) {
     sqlx::query(
-        "UPDATE stop_times SET elapsed_seconds = elapsed_seconds + $2 WHERE planned_trip_id = $1",
+        "UPDATE stop_times SET elapsed_seconds = elapsed_seconds + $2,
+             arrival_elapsed_seconds = arrival_elapsed_seconds + $2
+         WHERE planned_trip_id = $1",
     )
     .bind(planned_trip_id)
     .bind(seconds)

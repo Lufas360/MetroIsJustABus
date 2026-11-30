@@ -555,7 +555,13 @@ pub async fn free_stop_position(
     kind: StopEventKind,
 ) -> Result<Result<(i32, i32), &'static str>, sqlx::Error> {
     let free: Option<(i32, i32)> = sqlx::query_as(
-        "SELECT st.position, st.elapsed_seconds FROM stop_times st
+        // An arrival is compared with the stop's arrival time, or with its departure when the
+        // arrival is unknown (001b; André's review of #66, 2026-11-30).
+        "SELECT st.position,
+                CASE WHEN $4 = 'arrival'
+                     THEN coalesce(st.arrival_elapsed_seconds, st.elapsed_seconds)
+                     ELSE st.elapsed_seconds END
+         FROM stop_times st
          WHERE st.planned_trip_id = $1 AND st.stop_id = $2
            AND NOT EXISTS (
                SELECT 1 FROM stop_events e

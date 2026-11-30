@@ -357,3 +357,49 @@ async fn a_stop_event_below_the_position_watermark_is_still_processed(pool: PgPo
     assert_eq!(events(&pool, S1_TRIP).await.len(), 1);
     assert_eq!(trip_row(&pool, S1_TRIP).await.unwrap().3, Some(60));
 }
+
+/// André's review of #66 (2026-11-30), with #89's arrivals: an Arrival event is compared with the
+/// stop's arrival time, and with its departure only when the arrival is unknown. At `hub` the bus
+/// arrives at 08:24 and leaves at 08:25, both on time.
+#[sqlx::test]
+async fn an_arrival_is_compared_with_the_arrival_time_and_falls_back_to_the_departure(
+    pool: PgPool,
+) {
+    let mut snapshot = common::network::mini_snapshot();
+    let trip = &mut snapshot.timetables[0].trips[0];
+    assert_eq!(trip.id, "S1-out.wd.1");
+    trip.times = vec![30_000, 30_300, 30_600];
+    trip.arrivals = vec![Some(30_000), Some(30_240), None];
+    core_api::network::load::load(&pool, &common::network::bytes(&snapshot))
+        .await
+        .unwrap();
+    let now = at("2026-11-16T08:40:00Z");
+    for (sequence, stop_id, kind, recorded) in [
+        (1, "s1-a", Departure, "2026-11-16T08:20:00Z"),
+        (2, "hub", Arrival, "2026-11-16T08:24:00Z"),
+        (3, "hub", Departure, "2026-11-16T08:25:00Z"),
+        (4, "s1-b", Arrival, "2026-11-16T08:30:30Z"),
+    ] {
+        stop(
+            &pool,
+            "bus-01",
+            sequence,
+            S1_TRIP,
+            stop_id,
+            kind,
+            at(recorded),
+            now,
+        )
+        .await;
+    }
+    assert_eq!(
+        events(&pool, S1_TRIP).await,
+        [
+            (Some(1), Some(at("2026-11-16T08:20:00Z")), Some(0), None),
+            (Some(2), Some(at("2026-11-16T08:24:00Z")), Some(0), None),
+            (Some(2), Some(at("2026-11-16T08:25:00Z")), Some(0), None),
+            // No arrival is known at s1-b, so the arrival is compared with the departure.
+            (Some(3), Some(at("2026-11-16T08:30:00Z")), Some(30), None),
+        ]
+    );
+}
