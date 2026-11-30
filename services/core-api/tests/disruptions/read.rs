@@ -565,3 +565,37 @@ async fn a_stop_disruption_is_a_candidate_for_the_line_and_listed_only_for_trips
     );
     assert_eq!(listed("stop=extra").await, [on_line]);
 }
+
+/// Test added for cargo-mutants survivors (2026-11-30): a filter id of 64 characters is read and
+/// looked up (an unknown stop, 404); one of 65 is refused as a bad query (400) (handlers.rs
+/// `parse_passenger_query`, `>` to `==` and `>=`).
+#[sqlx::test]
+async fn a_filter_id_of_64_characters_is_looked_up_and_one_of_65_is_refused(pool: PgPool) {
+    load_network(&pool).await;
+    let long = api(&pool)
+        .get(&format!("/api/v1/disruptions?stop={}", "x".repeat(64)), &[])
+        .await;
+    assert_eq!(long.status, StatusCode::NOT_FOUND, "{}", long.json);
+    let too_long = api(&pool)
+        .get(&format!("/api/v1/disruptions?stop={}", "x".repeat(65)), &[])
+        .await;
+    assert_eq!(
+        too_long.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        too_long.json
+    );
+}
+
+/// Test added for cargo-mutants survivors (2026-11-30): the passenger list pages exactly at the
+/// limit, so a full last page has no cursor (store.rs `passenger_page`, `>` to `>=`).
+#[sqlx::test]
+async fn a_full_last_page_of_the_passenger_list_has_no_cursor(pool: PgPool) {
+    load_network(&pool).await;
+    for minutes in [20, 10] {
+        operator_disruption(&pool, "other", &[Line("U1".into())], ago(minutes), None).await;
+    }
+    let reply = api(&pool).get("/api/v1/disruptions?limit=2", &[]).await;
+    assert_eq!(ids(&reply.json).len(), 2);
+    assert_eq!(reply.json["next_cursor"], Value::Null);
+}

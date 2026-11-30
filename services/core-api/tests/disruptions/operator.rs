@@ -886,3 +886,428 @@ async fn a_device_key_on_a_staff_route_is_forbidden(pool: PgPool) {
     assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.json);
     assert_eq!(count_rows(&pool, "disruptions").await, 0);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tests added for cargo-mutants survivors (2026-11-30). Each names the mutants it catches.
+
+async fn start_applied(pool: &PgPool, id: Uuid) -> bool {
+    sqlx::query_scalar("SELECT start_applied FROM disruptions WHERE id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// `validate`: the limits are inclusive (500 characters, 20 scopes) and the scope id rule refuses
+/// an empty id and one of 65 characters before any lookup (staff.rs `>` to `>=` and `==`, `||` to
+/// `&&`).
+#[sqlx::test]
+async fn validation_limits_are_inclusive_and_bad_scope_ids_are_refused_first(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let mut long = body("other", json!([{ "kind": "line", "id": "U1" }]), ago(5));
+    long["description"] = json!("x".repeat(500));
+    let created = staff.create(Uuid::new_v4(), long).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+
+    let mut scopes: Vec<Value> = ["S1", "S2", "U1", "U2", "U3"]
+        .iter()
+        .map(|id| json!({ "kind": "line", "id": id }))
+        .collect();
+    for stop in [
+        "hub", "s1-a", "s1-b", "s2-a", "s2-b", "u1-a", "u1-b", "u2-a", "u2-b", "u3-a", "u3-b",
+    ] {
+        scopes.push(json!({ "kind": "stop", "id": stop }));
+    }
+    for trip in ["S1-out.wd.1", "S1-out.wd.2", "S1-in.wd.3", "S2-out.wd.1"] {
+        scopes.push(json!({ "kind": "trip", "id": trip }));
+    }
+    assert_eq!(scopes.len(), 20);
+    let twenty = staff
+        .create(Uuid::new_v4(), body("other", json!(scopes.clone()), ago(5)))
+        .await;
+    assert_eq!(twenty.status, StatusCode::CREATED, "{}", twenty.json);
+    scopes.push(json!({ "kind": "trip", "id": "S2-out.wd.2" }));
+    let too_many = staff
+        .create(Uuid::new_v4(), body("other", json!(scopes), ago(5)))
+        .await;
+    assert_eq!(too_many.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        too_many.json["message"],
+        "a disruption needs 1 to 20 scopes"
+    );
+
+    for id in [String::new(), "x".repeat(65)] {
+        let reply = staff
+            .create(
+                Uuid::new_v4(),
+                body("other", json!([{ "kind": "stop", "id": id }]), ago(5)),
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY, "{id:?}");
+        assert_eq!(
+            reply.json["message"], "a scope id must be 1 to 64 characters",
+            "{id:?}"
+        );
+    }
+}
+
+/// `start_applied` is false only for a cancellation or delay whose period has not started, on
+/// create and on edit (staff.rs `blocks_trips` to `true`, `started || !blocks` to `&&`, `delete !`).
+#[sqlx::test]
+async fn start_applied_is_false_only_for_an_upcoming_cancellation_or_delay(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let mut cases = Vec::new();
+    for (kind, starts, expected) in [
+        ("cancellation", ago(5), true),
+        ("cancellation", ago(-60), false),
+        ("diversion", ago(-60), true),
+        ("diversion", ago(5), true),
+    ] {
+        let created = staff
+            .create(Uuid::new_v4(), body(kind, trip_scope(), starts))
+            .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+        let id = id_of(&created);
+        assert_eq!(start_applied(&pool, id).await, expected, "created {kind}");
+        cases.push((created, kind, expected));
+    }
+    for (created, kind, expected) in cases {
+        let id = id_of(&created);
+        let edited = staff
+            .put(
+                id,
+                edit(&created.json, json!({ "description": "Edited notice" })),
+            )
+            .await;
+        assert_eq!(edited.status, StatusCode::OK, "{}", edited.json);
+        assert_eq!(start_applied(&pool, id).await, expected, "edited {kind}");
+    }
+}
+
+/// DIS-028 on edit: only an active cancellation or delay whose period has started replaces the
+/// open automatic disruption of its trip (staff.rs line of `replace_automatic` in `edit`: each
+/// `&&` to `||`, `==` to `!=`).
+#[sqlx::test]
+async fn an_edit_replaces_the_automatic_one_only_when_an_active_started_cancellation(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let automatic_id = id_of(&automatic_opened(&pool, &staff).await);
+    let still_open = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, String>("SELECT status FROM disruptions WHERE id = $1")
+            .bind(automatic_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            == "active"
+    };
+    // An upcoming cancellation, edited: not started, so nothing is replaced yet.
+    let upcoming = staff
+        .create(Uuid::new_v4(), body("cancellation", trip_scope(), ago(-60)))
+        .await;
+    staff
+        .put(
+            id_of(&upcoming),
+            edit(&upcoming.json, json!({ "description": "Later" })),
+        )
+        .await;
+    assert!(
+        still_open(pool.clone()).await,
+        "an upcoming cancellation replaced it"
+    );
+    // A started diversion, edited: a diversion does not replace.
+    let diversion = staff
+        .create(Uuid::new_v4(), body("diversion", trip_scope(), ago(5)))
+        .await;
+    staff
+        .put(
+            id_of(&diversion),
+            edit(&diversion.json, json!({ "description": "Detour" })),
+        )
+        .await;
+    assert!(still_open(pool.clone()).await, "a diversion replaced it");
+    // A started notice edited into a cancellation, still active: it replaces.
+    let other = staff
+        .create(Uuid::new_v4(), body("other", trip_scope(), ago(5)))
+        .await;
+    let replaced = staff
+        .put(
+            id_of(&other),
+            edit(&other.json, json!({ "kind": "cancellation" })),
+        )
+        .await;
+    assert_eq!(replaced.status, StatusCode::OK, "{}", replaced.json);
+    assert!(
+        !still_open(pool.clone()).await,
+        "the cancellation did not replace it"
+    );
+    let closed = staff.get(automatic_id).await;
+    assert_eq!(closed.json["close_cause"], "replaced_by");
+    assert_eq!(closed.json["replaced_by"], other.json["id"]);
+}
+
+/// Editing a closed automatic disruption that stays closed is not a reactivation, so a newer open
+/// one for the same dated trip does not refuse it (staff.rs `reactivating`: `&&` to `||` twice).
+#[sqlx::test]
+async fn editing_a_closed_automatic_one_that_stays_closed_ignores_a_newer_open_one(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let opened = automatic_opened(&pool, &staff).await;
+    let a = id_of(&opened);
+    let closed = staff
+        .action(a, "close", opened.json["version"].as_i64().unwrap())
+        .await;
+    delay(&pool, 200, ago(2)).await;
+    pass(&pool).await;
+    delay(&pool, 420, ago(1)).await;
+    pass(&pool).await;
+    assert_eq!(automatic(&pool, S1_TRIP).await[1].status, "active");
+    let edited = staff
+        .put(
+            a,
+            edit(&closed.json, json!({ "description": "Corrected notice" })),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.json);
+    assert_eq!(edited.json["status"], "closed");
+    assert_eq!(edited.json["description"], "Corrected notice");
+}
+
+/// A database error while inserting answers 503 at once; only a unique violation (a racing repeat
+/// of the same key) is retried (staff.rs `is_unique_violation` guard to `true`).
+#[sqlx::test]
+async fn a_database_error_while_creating_answers_503_without_retrying(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    sqlx::query(
+        "CREATE FUNCTION refuse_insert() RETURNS trigger AS $$
+         BEGIN RAISE EXCEPTION 'refused by the test'; END $$ LANGUAGE plpgsql",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_insert BEFORE INSERT ON disruptions
+         FOR EACH ROW EXECUTE FUNCTION refuse_insert()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        staff.create(Uuid::new_v4(), body("other", trip_scope(), ago(5))),
+    )
+    .await
+    .expect("the create answers instead of retrying forever");
+    assert_eq!(
+        reply.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        reply.json
+    );
+}
+
+/// Concurrent repeats of one create (same key, same body) all answer the same disruption: the
+/// racing insert's unique violation is retried as a repeat (staff.rs guard to `false`).
+#[sqlx::test]
+async fn concurrent_repeats_of_one_create_answer_one_disruption(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    for _ in 0..5 {
+        let key = Uuid::new_v4();
+        let request = body("other", trip_scope(), ago(5));
+        let replies =
+            futures::future::join_all((0..8).map(|_| staff.create(key, request.clone()))).await;
+        let mut ids = std::collections::HashSet::new();
+        for reply in &replies {
+            assert!(reply.status.is_success(), "{} {}", reply.status, reply.json);
+            ids.insert(reply.json["id"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(ids.len(), 1);
+    }
+}
+
+/// The period timers return how many disruptions they changed (staff.rs `+=` to `*=` in
+/// `close_ended_periods` and `apply_started_periods`).
+#[sqlx::test]
+async fn the_period_timers_count_what_they_changed(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let mut ending = body("other", json!([{ "kind": "line", "id": "U1" }]), ago(10));
+    ending["ends_at"] = json!(ago(-10));
+    let ending = id_of(&staff.create(Uuid::new_v4(), ending).await);
+    let starting = id_of(
+        &staff
+            .create(Uuid::new_v4(), body("cancellation", trip_scope(), ago(-60)))
+            .await,
+    );
+    sqlx::query("UPDATE disruptions SET ends_at = now() - interval '1 second' WHERE id = $1;")
+        .bind(ending)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE disruptions SET starts_at = now() - interval '1 second' WHERE id = $1")
+        .bind(starting)
+        .execute(&pool)
+        .await
+        .unwrap();
+    use core_api::disruptions::staff as timers;
+    assert_eq!(timers::close_ended_periods(&pool).await.unwrap(), 1);
+    assert_eq!(timers::apply_started_periods(&pool).await.unwrap(), 1);
+    assert_eq!(timers::close_ended_periods(&pool).await.unwrap(), 0);
+    assert_eq!(timers::apply_started_periods(&pool).await.unwrap(), 0);
+}
+
+/// The staff list pages at the limit: a full last page has no cursor, one more item gives one
+/// (staff.rs `limit + 1` to `- 1` and `* 1`, `>` to `==`, `<`, `>=`).
+#[sqlx::test]
+async fn the_staff_list_pages_exactly_at_the_limit(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let page = |query: &'static str| {
+        let staff = &staff;
+        async move {
+            staff
+                .api
+                .get(&format!("/api/v1/admin/disruptions?{query}"), &staff.auth())
+                .await
+                .json
+        }
+    };
+    for minutes in [30, 20] {
+        staff
+            .create(Uuid::new_v4(), body("other", trip_scope(), ago(minutes)))
+            .await;
+    }
+    let full = page("limit=2").await;
+    assert_eq!(full["items"].as_array().unwrap().len(), 2);
+    assert_eq!(full["next_cursor"], Value::Null);
+    staff
+        .create(Uuid::new_v4(), body("other", trip_scope(), ago(10)))
+        .await;
+    let first = page("limit=2").await;
+    assert_eq!(first["items"].as_array().unwrap().len(), 2);
+    let cursor = first["next_cursor"]
+        .as_str()
+        .expect("a next page")
+        .to_owned();
+    let second = staff
+        .api
+        .get(
+            &format!("/api/v1/admin/disruptions?limit=2&cursor={cursor}"),
+            &staff.auth(),
+        )
+        .await
+        .json;
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second["next_cursor"], Value::Null);
+}
+
+/// Every staff filter value is read (handlers.rs `parse_staff_query`: each deleted match arm).
+#[sqlx::test]
+async fn every_staff_filter_value_is_accepted_and_filters(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let opened = automatic_opened(&pool, &staff).await;
+    let at_hub = staff
+        .create(
+            Uuid::new_v4(),
+            body("other", json!([{ "kind": "stop", "id": "hub" }]), ago(5)),
+        )
+        .await;
+    let dismissed = staff
+        .create(
+            Uuid::new_v4(),
+            body("other", json!([{ "kind": "line", "id": "U1" }]), ago(4)),
+        )
+        .await;
+    staff.action(id_of(&dismissed), "dismiss", 1).await;
+    let ids = |reply: &Value| -> Vec<String> {
+        let mut ids: Vec<String> = reply["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let id = |reply: &Reply| reply.json["id"].as_str().unwrap().to_owned();
+    let mut active = vec![id(&opened), id(&at_hub)];
+    active.sort();
+    for (query, expected) in [
+        ("status=active", active.clone()),
+        ("status=dismissed", vec![id(&dismissed)]),
+        ("origin=operator", {
+            let mut ops = vec![id(&at_hub), id(&dismissed)];
+            ops.sort();
+            ops
+        }),
+        ("source=operator", {
+            let mut ops = vec![id(&at_hub), id(&dismissed)];
+            ops.sort();
+            ops
+        }),
+        ("scope_kind=stop&scope_id=hub", vec![id(&at_hub)]),
+        ("source=telemetry", vec![id(&opened)]),
+        ("scope_kind=line&scope_id=U1", vec![id(&dismissed)]),
+    ] {
+        let reply = staff
+            .api
+            .get(&format!("/api/v1/admin/disruptions?{query}"), &staff.auth())
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.json);
+        assert_eq!(ids(&reply.json), expected, "{query}");
+    }
+}
+
+/// An operator disruption that reaches the end of its period on its own is closed with one event,
+/// although only its status changes (its end was already published).
+/// `a_period_end_closes_with_one_event` moves `ends_at` in SQL, which also changes the period, so
+/// this case had no test. Written while checking the cargo-mutants survivor in `publish`, which
+/// turned out to be equivalent.
+#[sqlx::test]
+async fn a_period_that_ends_on_its_own_publishes_the_close(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let mut request = body("other", json!([{ "kind": "line", "id": "U1" }]), ago(10));
+    request["ends_at"] = json!(chrono::Utc::now() + chrono::Duration::seconds(2));
+    let created = staff.create(Uuid::new_v4(), request).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    pass(&pool).await;
+    assert_eq!(staff.get(id_of(&created)).await.json["status"], "closed");
+    let events = events(&pool).await;
+    assert_eq!(events.len(), 2, "creation and close");
+    assert_eq!(
+        events[1].data.status,
+        contracts::core_events::DisruptionStatus::Closed
+    );
+}
+
+/// A scope id of exactly 64 characters is accepted (staff.rs `validate`, `>` to `>=` on the scope
+/// id length). The stop is created through 005's network editing, which allows such ids.
+#[sqlx::test]
+async fn a_scope_id_of_64_characters_is_accepted(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let id = "s".repeat(64);
+    let stop = staff
+        .api
+        .call(
+            "POST",
+            "/api/v1/admin/stops",
+            &staff.auth(),
+            Some(json!({ "id": id, "name": "Long id", "lat": 40.12, "lon": -8.42 })),
+        )
+        .await;
+    assert_eq!(stop.status, StatusCode::CREATED, "{}", stop.json);
+    let created = staff
+        .create(
+            Uuid::new_v4(),
+            body("other", json!([{ "kind": "stop", "id": id }]), ago(5)),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+}

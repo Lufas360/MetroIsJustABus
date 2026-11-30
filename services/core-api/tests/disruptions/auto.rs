@@ -473,3 +473,194 @@ async fn a_vehicle_moving_on_holds_and_closes_only_if_no_replacement_comes(pool:
         [DisruptionStatus::Active, DisruptionStatus::Closed]
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tests added for cargo-mutants survivors (2026-11-30). Each names the mutants it catches.
+
+async fn processing_times(
+    pool: &PgPool,
+) -> (
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+) {
+    sqlx::query_as("SELECT last_pass_at, last_entry_at FROM disruption_processing")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// `worker::Pass` counts the trips applied, entries and publications, and a trip whose cursor
+/// another pass holds is skipped, not counted, and kept pending (worker.rs `+=` to `*=`,
+/// `delete !`; store.rs `skipped` field deleted).
+#[sqlx::test]
+async fn a_pass_reports_what_it_applied_and_skips_a_trip_another_pass_holds(pool: PgPool) {
+    setup(&pool).await;
+    delay(&pool, 400, ago(3)).await;
+    let report = pass(&pool).await;
+    assert_eq!(
+        (
+            report.trips,
+            report.entries,
+            report.published,
+            report.failures
+        ),
+        (1, 1, 1, 0)
+    );
+    delay(&pool, 450, ago(2)).await;
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM disruption_feed_cursors WHERE dated_trip_id = $1 FOR UPDATE")
+        .bind(S1_TRIP)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let held = pass(&pool).await;
+    assert_eq!((held.trips, held.entries, held.failures), (0, 0, 0));
+    assert!(
+        mark(&pool, S1_TRIP).await.is_some(),
+        "the trip stays pending"
+    );
+    other.rollback().await.unwrap();
+    let report = pass(&pool).await;
+    assert_eq!((report.trips, report.entries, report.published), (1, 1, 0));
+}
+
+/// The history keeps the values before each change: none for the opening, the open values for
+/// the close (store.rs `filter(|_| !outcome.created)`: `delete !`).
+#[sqlx::test]
+async fn the_history_keeps_the_values_before_each_automatic_change(pool: PgPool) {
+    setup(&pool).await;
+    delay(&pool, 400, ago(3)).await;
+    pass(&pool).await;
+    ended(&pool, "last_stop", 400, ago(1)).await;
+    pass(&pool).await;
+    let id = automatic(&pool, S1_TRIP).await[0].id;
+    let rows: Vec<(Option<serde_json::Value>, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT before, after FROM disruption_changes WHERE disruption_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].0, None, "the opening has no previous values");
+    assert_eq!(rows[0].1.as_ref().unwrap()["status"], "active");
+    assert_eq!(rows[1].0.as_ref().unwrap()["status"], "active");
+    assert_eq!(rows[1].1.as_ref().unwrap()["status"], "closed");
+}
+
+/// `last_entry_at` moves only when a pass applies entries (store.rs `entries > 0` to `==`, `<`,
+/// `>=`).
+#[sqlx::test]
+async fn the_last_entry_time_moves_only_when_entries_are_applied(pool: PgPool) {
+    setup(&pool).await;
+    delay(&pool, 400, ago(3)).await;
+    pass(&pool).await;
+    let (_, after_entries) = processing_times(&pool).await;
+    assert!(after_entries.is_some(), "entries were applied");
+    sqlx::query("UPDATE disruption_processing SET last_entry_at = now() - interval '1 hour'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, before) = processing_times(&pool).await;
+    // A pending mark with nothing unread: the pass reads no entry.
+    let seq = cursor(&pool, S1_TRIP).await.unwrap();
+    sqlx::query(
+        "INSERT INTO disruption_feed_pending (dated_trip_id, latest_seq, first_pending_at)
+         VALUES ($1, $2, now())",
+    )
+    .bind(S1_TRIP)
+    .bind(seq)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let report = pass(&pool).await;
+    assert_eq!((report.trips, report.entries), (1, 0));
+    assert_eq!(processing_times(&pool).await.1, before);
+}
+
+async fn refuse_closes_with(pool: &PgPool, cause: &str) {
+    sqlx::query(&format!(
+        "CREATE FUNCTION refuse_close() RETURNS trigger AS $$
+         BEGIN
+             IF NEW.close_cause = '{cause}' THEN RAISE EXCEPTION 'refused by the test'; END IF;
+             RETURN NEW;
+         END $$ LANGUAGE plpgsql"
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_close BEFORE UPDATE ON disruptions
+         FOR EACH ROW EXECUTE FUNCTION refuse_close()",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A failing period timer counts as a failure and the pass is not recorded as complete (DIS-027;
+/// worker.rs `+=` to `*=` for the period timers).
+#[sqlx::test]
+async fn a_failing_period_timer_is_a_failure_and_the_pass_is_not_complete(pool: PgPool) {
+    setup(&pool).await;
+    pass(&pool).await;
+    let (last_pass, _) = processing_times(&pool).await;
+    operator_disruption(
+        &pool,
+        "other",
+        &[contracts::core_events::DisruptionScope::Line("U1".into())],
+        ago(10),
+        Some(ago(1)),
+    )
+    .await;
+    refuse_closes_with(&pool, "period_end").await;
+    let report = pass(&pool).await;
+    assert_eq!(report.failures, 1);
+    assert_eq!(
+        processing_times(&pool).await.0,
+        last_pass,
+        "the pass is not marked complete"
+    );
+}
+
+/// A failing hold timer counts as a failure and the pass is not recorded as complete (worker.rs
+/// `+=` to `-=` and `*=` for the hold timer).
+#[sqlx::test]
+async fn a_failing_hold_timer_is_a_failure_and_the_pass_is_not_complete(pool: PgPool) {
+    setup(&pool).await;
+    refuse_closes_with(&pool, "hold_end").await;
+    delay(&pool, 400, ago(20)).await;
+    pass(&pool).await;
+    let (last_pass, _) = processing_times(&pool).await;
+    delay(&pool, 100, ago(10)).await;
+    let report = pass(&pool).await;
+    assert_eq!(report.failures, 1);
+    assert_eq!(automatic(&pool, S1_TRIP).await[0].status, "active");
+    assert_eq!(
+        processing_times(&pool).await.0,
+        last_pass,
+        "the pass is not marked complete"
+    );
+}
+
+/// `worker::run` keeps passing: a delay logged while it runs opens a disruption without any
+/// explicit pass (worker.rs `run` replaced with `()`).
+#[sqlx::test]
+async fn the_running_worker_opens_a_disruption_on_its_own(pool: PgPool) {
+    setup(&pool).await;
+    let worker = tokio::spawn(core_api::disruptions::worker::run(
+        pool.clone(),
+        core_api::disruptions::Config::default(),
+    ));
+    delay(&pool, 400, ago(1)).await;
+    let mut opened = false;
+    for _ in 0..50 {
+        if !automatic(&pool, S1_TRIP).await.is_empty() {
+            opened = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    worker.abort();
+    assert!(opened, "no disruption within 10 s");
+}

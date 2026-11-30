@@ -110,6 +110,32 @@ but some were not verified, so a run that skipped checks is never reported as a 
 from `/api/v1/live` is a failure. Until #55 lands, "simulator positions live again within 60 s"
 stays not verified, so the expected exit code is 2.
 
+## Disruptions
+
+`core-api` opens an automatic disruption when a trip's delay exceeds 5 minutes, from 004's delay
+feed, and lists active disruptions to passengers at `GET /api/v1/disruptions`; staff create, edit,
+close and dismiss them under `/api/v1/admin/disruptions` (feature 005, `specs/005-disruptions/`).
+Two settings, each a positive whole number of seconds; any other value stops `core-api` at start
+with a message naming the variable:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DISRUPTIONS_CLOSE_HOLD_SECONDS` | `300` | How long the delay must stay at 5 minutes or less, or the trip stay ended, before an automatic disruption closes (DIS-004). A new crossing within the hold keeps it open. |
+| `DISRUPTIONS_LAG_THRESHOLD_SECONDS` | `60` | How long a delay-feed entry may wait unprocessed before automatic processing counts as behind, which sets `automatic_may_be_out_of_date` in the passenger list (DIS-027). |
+
+The 5-minute threshold itself is fixed (D-07). End-to-end checks against a running stack; for a
+separate stack, export its project name so the script's `docker compose` commands reach it:
+
+```sh
+python3 scripts/disruptions_e2e.py
+COMPOSE_PROJECT_NAME=metro-005 IMAGE_TAG=005 python3 scripts/disruptions_e2e.py
+```
+
+It delays a bus by posting a stop event through the gateway, records the time to the passenger
+list entry (SC-002), and stops NATS and notifications to check that disruptions are still created
+and every event is published once NATS returns. Exit codes as for `live_e2e.py`. Until 008
+consumes disruption events, the inbox check stays not verified, so the expected exit code is 2.
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these
