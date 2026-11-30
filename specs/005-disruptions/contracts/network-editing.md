@@ -45,6 +45,12 @@ Problem         { failed, why, how_to_fix }                   # the 001 load's p
 - Times follow 001 (NET-014) and 001b (NET-029 to NET-033): a departure at every stop, an arrival or
   `null`, an arrival never after its departure, both never decreasing along the trip.
 - A variant's stop positions (`lat`, `lon`) are the stop's position in that direction (NET-003).
+  A position entered by staff has no OpenStreetMap relation, so it is accepted only in a variant
+  created by staff; a variant loaded from the snapshot keeps the positions it was loaded with
+  (owner decision 2026-11-30). To serve other stops or positions, create a new variant, move the
+  trips to it as new trips, and retire the old ones.
+- A trip's `stop_times` list positions 1 to n in order; a malformed time or position order is
+  `422 invalid_request`, a time after 36:00:00 is `422 validation_failed`.
 
 ## Routes
 
@@ -73,7 +79,11 @@ Overwrites the stored values (FR-44, NED-005); `version` increases by one.
 | `404` | `not_found` | unknown id |
 | `409` | `version_conflict` | `expected_version` differs; body carries the current `Item` |
 | `422` | `validation_failed`, `invalid_request` | as for create |
+| `422` | `invalid_request` | the item is retired; a trip's `timetable_id` or `variant_id` changes; a timetable with trips changes its line, day type or kind (each would change a trip's identity, NET-021) |
 | `503` | `database_unavailable` | |
+
+Values equal to the stored ones answer `200` before `expected_version` is compared, so a repeated
+request answers as the first did (NED-008).
 
 ### `POST /api/v1/admin/{kind}/{id}/retire`
 
@@ -83,7 +93,7 @@ Body `{ expected_version }`. Marks the item out of service, hidden from passenge
 | Status | `error` | When |
 | --- | --- | --- |
 | `200` | | retired |
-| `409` | `in_use` | in-service items use it (a stop by a variant, a variant by a trip, a line by a variant, a timetable by a trip); body `{ error, message, used_by: [{ kind, id }] }` (NED-004) |
+| `409` | `in_use` | in-service items use it (a stop by a variant, a variant by a trip, a line by a variant or a timetable, a timetable by a trip); body `{ error, message, used_by: [{ kind, id }] }` (NED-004) |
 | `409` | `version_conflict` | as for edit |
 | `404`, `503` | | as for edit |
 
@@ -98,8 +108,13 @@ Body `{ expected_version }`. Marks the item out of service, hidden from passenge
   `network_item_retired` entry per applied change, with a summary pointing to the full values in
   `network_edits`. Refused or no-op requests write nothing.
 - **Snapshot loads** (NED-009, research R12): a new snapshot overwrites the items it contains, keeps
-  items created by staff, and is refused if it would retire an item an in-service staff item uses.
-  Loading the same snapshot again changes nothing.
+  items created by staff, and is refused if it would retire an item an in-service staff item uses,
+  or put in service a timetable for a line, day type and kind an in-service staff timetable now
+  holds (owner decision 2026-11-30); each problem names both items. The network after the load,
+  staff items included, must also pass the staff-edit rules. Loading the same snapshot again
+  changes nothing.
+- **Source record**: timetables created by staff name the source record `staff-edits`, created by
+  the first one, so the source list changes only once a staff timetable exists.
 - **Effects on other features**: stored stop events and delays keep their scheduled times (FR-44);
   004 compares later stop events with the new times. Retired trips answer `410 trip_out_of_service`
   as in 001; a retired line answers `404` and is not listed.

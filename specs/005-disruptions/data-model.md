@@ -161,6 +161,8 @@ automatic disruption. After `dismissed`, no automatic disruption opens for that 
 | `lines` | add `in_service boolean NOT NULL DEFAULT true`; passenger queries filter on it (NED-002) |
 | `timetables` | add `in_service boolean NOT NULL DEFAULT true`; a retired timetable's trips are not shown to passengers (NED-002); retiring one is refused while in-service trips use it (NED-004) |
 | `lines`, `stops`, `route_variants`, `timetables`, `planned_trips` | add `origin text NOT NULL DEFAULT 'snapshot' CHECK (origin IN ('snapshot', 'staff'))` and `version integer NOT NULL DEFAULT 1` (research R12, R5); `version` is bumped by every staff edit and by a snapshot load that changes the row's values, so an edit based on values the load replaced is refused (NED-008) |
+| `timetables` | the `UNIQUE (line_id, day_type, kind)` becomes a unique index `WHERE in_service`, so a retired timetable no longer holds its combination (owner decision 2026-11-30) |
+| `variant_stops` | `position_relation` becomes nullable: a position entered by staff has no OpenStreetMap relation. A trigger accepts `NULL` only in a variant with `origin = 'staff'` (owner decision 2026-11-30) |
 | `audit_log` | `subject_kind` `CHECK` widened to add `line`, `stop`, `variant`, `timetable`, `trip` (research R8) |
 
 Existing rows become `origin = 'snapshot'`, `version = 1`, so the upgrade changes no answer. The
@@ -184,8 +186,11 @@ Same append-only guard as `audit_log`. Written with the audit entry in the edit'
 
 ### Staff source record
 
-A `source_records` row `staff-edits` is created by `0010`, so timetables created by staff can name
-it (`timetables.source_record_id NOT NULL`). The load keeps it while a timetable refers to it.
+A `source_records` row `staff-edits` is created by the first timetable created by staff, in the
+same transaction, so timetables created by staff can name it (`timetables.source_record_id NOT
+NULL`). `0010` does not create it, because `GET /api/v1/network/sources` lists every source record
+and the upgrade must change no answer (owner decision 2026-11-30). The load keeps it while a
+timetable refers to it.
 
 ### Identifiers
 

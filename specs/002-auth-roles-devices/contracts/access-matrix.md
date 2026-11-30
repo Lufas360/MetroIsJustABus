@@ -37,7 +37,7 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET /api/v1/trips/{id}/occupancy` | P | 012 (coarse label only) |
 | `POST /api/v1/orders`, `GET /api/v1/orders/{id}`, `GET /api/v1/tickets`, `GET /api/v1/tickets/{id}/qr`, `DELETE /api/v1/tickets/{id}/renewal` | Pa | 006, 011; own tickets only (AUTH-009) |
 | `POST /api/v1/validations` | Dv(validator) | 007 |
-| `POST /api/v1/admin/lines`, `POST /api/v1/admin/schedules` | Op | 001 / 010 (FR-36) |
+| `POST /api/v1/admin/lines` | Op | 001 / 010, implemented by 005 (FR-36, NED-001) |
 | `GET`, `POST /api/v1/admin/disruptions` | Op | 005 (FR-37) |
 | `POST /api/v1/admin/ticket-types` | Op | 006 / 010 (FR-38) |
 | `GET /api/v1/admin/validations` | Op | 007 (FR-39) |
@@ -57,9 +57,10 @@ Miguel approved the two trip rows on #65 (2026-11-14) and the `GET /api/v1/live`
 
 ## core-api, new routes of 005
 
-Proposed in `specs/005-disruptions/contracts/http-api.md` (DIS-022); not yet reviewed by Miguel
-(005 task T001). They answer `501` until their 005 tasks implement them. The 19 network-editing
-rows of `specs/005-disruptions/contracts/network-editing.md` are added with their tasks (T039).
+Proposed in `specs/005-disruptions/contracts/http-api.md` (DIS-022) and
+`specs/005-disruptions/contracts/network-editing.md`; not yet reviewed by Miguel (005 task T001).
+`POST /api/v1/admin/schedules`, a scaffold row of the table above, is removed: the trip and
+timetable routes below replace it (005 research R13).
 
 | Route | Access | Feature |
 | --- | --- | --- |
@@ -67,6 +68,25 @@ rows of `specs/005-disruptions/contracts/network-editing.md` are added with thei
 | `PUT /api/v1/admin/disruptions/{id}` | Op (proposed) | 005 (FR-37, DIS-009) |
 | `POST /api/v1/admin/disruptions/{id}/close` | Op (proposed) | 005 (FR-37, DIS-009) |
 | `POST /api/v1/admin/disruptions/{id}/dismiss` | Op (proposed) | 005 (FR-37, DIS-009) |
+| `POST /api/v1/admin/stops` | Op (proposed) | 005 (FR-36, NED-001) |
+| `POST /api/v1/admin/variants` | Op (proposed) | 005 (FR-36, NED-001) |
+| `POST /api/v1/admin/timetables` | Op (proposed) | 005 (FR-36, NED-001) |
+| `POST /api/v1/admin/trips` | Op (proposed) | 005 (FR-36, NED-001) |
+| `GET /api/v1/admin/lines/{id}` | Op (proposed) | 005 (FR-36) |
+| `PUT /api/v1/admin/lines/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
+| `POST /api/v1/admin/lines/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
+| `GET /api/v1/admin/stops/{id}` | Op (proposed) | 005 (FR-36) |
+| `PUT /api/v1/admin/stops/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
+| `POST /api/v1/admin/stops/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
+| `GET /api/v1/admin/variants/{id}` | Op (proposed) | 005 (FR-36) |
+| `PUT /api/v1/admin/variants/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
+| `POST /api/v1/admin/variants/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
+| `GET /api/v1/admin/timetables/{id}` | Op (proposed) | 005 (FR-36) |
+| `PUT /api/v1/admin/timetables/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
+| `POST /api/v1/admin/timetables/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
+| `GET /api/v1/admin/trips/{id}` | Op (proposed) | 005 (FR-36) |
+| `PUT /api/v1/admin/trips/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
+| `POST /api/v1/admin/trips/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
 
 ## Other services
 
