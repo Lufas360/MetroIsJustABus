@@ -29,12 +29,13 @@ Disruption       { id, kind: "delay"|"cancellation"|"diversion"|"other",
                    status: "active"|"closed"|"dismissed",
                    origin: "automatic"|"operator", source: "telemetry"|"operator",
                    scopes: [Scope], description,
-                   starts_at, starts_local, ends_at|null, ends_local|null }
+                   starts_at, starts_local, ends_at|null, ends_local|null,
+                   dated_trip_id|null }
 
 DisruptionList   { items: [Disruption], next_cursor|null,
                    automatic_may_be_out_of_date: bool }      # DIS-027
 
-StaffDisruption  Disruption + { version, operator_controlled, dated_trip_id|null,
+StaffDisruption  Disruption + { version, operator_controlled,
                    delay_seconds|null, close_pending_since|null, close_cause|null,
                    replaced_by|null, created_at, updated_at }
 
@@ -55,6 +56,12 @@ EditInput        DisruptionInput + { expected_version, status?: "active" }
 - `description` is plain text and returned as given; clients render it as text, never markup
   (DIS-025). For automatic disruptions it is the fixed English text
   `Trip delayed by more than 5 minutes.` (ASM-07); 009 words it from the fields.
+- `dated_trip_id` is `{planned_trip_id}@{service_date}` (001 NET-021) for an automatic
+  disruption, and `null` for an operator one. It names the one instance of the planned trip the
+  disruption belongs to, so two instances of one planned trip are told apart, and the service date
+  of a trip past midnight is known even when the disruption opened on the next calendar date. The
+  `trip` scope keeps the planned trip id, which subscriptions use (DIS-017). Additive; added after
+  André's review of #90 (2026-11-30).
 - The passenger `Disruption` never carries a delay figure (DIS-020). Staff see `delay_seconds`, the
   latest delay the worker applied, labelled as such; live tracking (004) has the current one.
 
