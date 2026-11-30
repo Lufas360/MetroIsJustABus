@@ -14,7 +14,7 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, network, purchase, routes};
+use crate::{AppState, accounts, audit, devices, live, network, purchase};
 
 pub struct Entry {
     pub method: &'static str,
@@ -66,8 +66,12 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/trips/{id}", Access::Public, || get(network::handlers::get_trip)),
     entry("GET", "/api/v1/network/sources", Access::Public, || get(network::handlers::get_sources)),
     entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
-    // Live data (FR-13, FR-15, FR-29)
-    entry("GET", "/api/v1/vehicles", Access::Public, || get(routes::list_vehicles)),
+    // Live data (FR-13, FR-15, FR-29). Miguel approved the two trip routes (#65, 2026-11-14) and
+    // /api/v1/live (#65, 2026-11-16).
+    entry("GET", "/api/v1/vehicles", Access::Public, || get(live::handlers::list_vehicles)),
+    entry("GET", "/api/v1/live", Access::Public, || get(live::handlers::live_stream)),
+    entry("GET", "/api/v1/live/trips", Access::Public, || get(live::handlers::list_live_trips)),
+    entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, || get(live::handlers::live_trip_detail)),
     entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
     // Accounts (FR-42)
     entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
@@ -196,6 +200,10 @@ mod tests {
         ("GET", "/api/v1/network/sources", "P"),
         ("GET", "/api/v1/disruptions", "P"),
         ("GET", "/api/v1/vehicles", "P"),
+        // 004 (access-matrix.md): all three rows approved by Miguel on #65.
+        ("GET", "/api/v1/live", "P"),
+        ("GET", "/api/v1/live/trips", "P"),
+        ("GET", "/api/v1/live/trips/{dated_trip_id}", "P"),
         ("GET", "/api/v1/ticket-types", "P"),
         ("GET", "/api/v1/trips/{id}/occupancy", "P"),
         ("POST", "/api/v1/orders", "Pa"),

@@ -151,6 +151,13 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(error.exception.code, 501)
         self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
 
+    def test_the_live_stream_is_served_not_scaffolded(self):
+        # 004: /api/v1/live is served since Miguel approved its row (LIV-012). Without a
+        # database its hub never loads, so it answers 503, never the 501 scaffold.
+        status, headers, body = call("GET", self.urls["core-api"] + "/api/v1/live")
+        self.assertEqual((status, body["error"]), (503, "live_unavailable"))
+        self.assertEqual(headers["Retry-After"], "3")
+
     def test_protected_routes_are_401_without_credentials_and_never_200(self):
         # PostgreSQL is unreachable here: protected routes must fail closed (AUTH-008, AUTH-018).
         for method, path in PROTECTED_ROUTES:
@@ -215,13 +222,15 @@ class ServicesTest(unittest.TestCase):
             "/api/v1/trips?line=S1&date=2026-11-10",
             "/api/v1/trips/x?date=2026-11-10",
             "/api/v1/network/sources",
+            # 004: vehicles and trips are read from stored state (LIV-001, LIV-013).
+            "/api/v1/vehicles",
+            "/api/v1/live/trips",
+            "/api/v1/live/trips/x",
         ):
             with self.subTest(path=path):
                 status, _, body = call("GET", self.urls["core-api"] + path)
                 self.assertEqual(status, 503)  # network data needs the database, as before
                 self.assertEqual(body["error"], "database_unavailable")
-        status, _, body = call("GET", self.urls["core-api"] + "/api/v1/vehicles")
-        self.assertEqual((status, body), (200, []))
 
     def test_an_invalid_active_timetable_stops_the_process(self):
         root = Path(__file__).resolve().parents[1]
@@ -273,6 +282,50 @@ class ServicesTest(unittest.TestCase):
                 time.sleep(0.2)
         self.assertEqual(status, 200, body)
         self.assertEqual(body["active_timetable"], "derived")
+
+    @unittest.skipUnless(os.environ.get("DATABASE_URL"), "needs a PostgreSQL DATABASE_URL")
+    def test_live_routes_answer_without_nats(self):
+        # 004 (LIV-016): with PostgreSQL but no NATS, browsing, the vehicle list and the trip list
+        # answer, and the live stream answers 200 text/event-stream, or 503 until its hub has loaded.
+        root = Path(__file__).resolve().parents[1]
+        target = Path(os.environ.get("CARGO_TARGET_DIR", root / "target"))
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        process = subprocess.Popen(
+            [str(target / "debug" / "core-api")],
+            env={**os.environ, "BIND_ADDRESS": f"127.0.0.1:{port}", "NATS_URL": "nats://127.0.0.1:1"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(self.stop, process)
+        base = f"http://127.0.0.1:{port}/api/v1"
+        deadline = time.monotonic() + 90
+        status = None
+        while time.monotonic() < deadline and status != 200:
+            self.assertIsNone(process.poll(), "core-api exited")
+            try:
+                status, _, _ = call("GET", base + "/lines")
+            except OSError:
+                status = None
+            if status != 200:
+                time.sleep(0.2)
+        self.assertEqual(status, 200, "lines answer without NATS")
+        status, _, body = call("GET", base + "/vehicles")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(body, list)
+        status, _, body = call("GET", base + "/live/trips")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(body, list)
+        request = urllib.request.Request(base + "/live")
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                status, kind = response.status, response.headers["Content-Type"]
+        except urllib.error.HTTPError as error:
+            status, kind = error.code, error.headers["Content-Type"]
+        self.assertIn(status, (200, 503))
+        if status == 200:
+            self.assertTrue(kind.startswith("text/event-stream"))
 
     def test_internal_routes_are_not_proxied_by_nginx(self):
         # The device-key verify endpoint is internal (research R5): the web proxy forwards

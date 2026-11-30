@@ -44,6 +44,17 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET /api/v1/admin/occupancy` | Op | 012 (FR-29 exact view) |
 | `GET /api/v1/admin/audit` | Ad | 013 (FR-46) |
 
+## core-api, new routes of 004
+
+Miguel approved the two trip rows on #65 (2026-11-14) and the `GET /api/v1/live` row on #65
+(2026-11-16) (`specs/004-live-tracking-delays/contracts/http-api.md`, LIV-012).
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/live` | P (approved by Miguel, #65, 2026-11-16) | 004 (FR-15, Server-Sent Events) |
+| `GET /api/v1/live/trips` | P (approved by Miguel, #65, 2026-11-14) | 004 (FR-15, LIV-013) |
+| `GET /api/v1/live/trips/{dated_trip_id}` | P (approved by Miguel, #65, 2026-11-14) | 004 (FR-15, LIV-013) |
+
 ## Other services
 
 | Service and route | Access | Verified how |

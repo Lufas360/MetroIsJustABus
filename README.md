@@ -82,6 +82,34 @@ in Compose, stop the component you are changing and run it on the host, e.g.
 `127.0.0.1` for PostgreSQL and NATS), or `cd web && npm run dev` (Vite proxies `/api`
 to the local services). Use `docker compose down` to stop, `down -v` to also delete data.
 
+## Live tracking and delays
+
+`core-api` consumes bus telemetry from NATS (feature 004, `specs/004-live-tracking-delays/`):
+positions keep a persisted watermark per bus; stop and status events are deduplicated by identity
+and stop events are compared with the active timetable, storing the scheduled time used and a
+signed delay (negative when early). Routes:
+
+- `GET /api/v1/vehicles`: each bus with its last position, `stale` ("position unknown" after more
+  than 30 s), `status`, and `trip_id`, `trip_known` and `delay_seconds` of its current trip.
+- `GET /api/v1/live`: Server-Sent Events. Events: `snapshot` (first, and again after any resync),
+  `vehicle`, `trip` and `trip_ended`. At most 50 open streams per client address (`429` beyond
+  that) and 1000 per instance (`503`).
+- `GET /api/v1/live/trips` and `GET /api/v1/live/trips/{dated_trip_id}`: active trips, and one
+  trip with its observed stop events.
+
+The three routes are served; their access-matrix rows are approved
+(`specs/002-auth-roles-devices/contracts/access-matrix.md`). End-to-end checks against a running
+stack, with the stream read through passenger-web (nginx):
+
+```sh
+python3 scripts/live_e2e.py
+```
+
+It exits 0 only when every check ran and passed, 1 when a check failed, and 2 when none failed
+but some were not verified, so a run that skipped checks is never reported as a pass. A `501`
+from `/api/v1/live` is a failure. Until #55 lands, "simulator positions live again within 60 s"
+stays not verified, so the expected exit code is 2.
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these

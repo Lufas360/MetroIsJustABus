@@ -3,6 +3,7 @@
 #![allow(dead_code)] // Each test file uses a different subset.
 
 pub mod fake_payment;
+pub mod live;
 pub mod network;
 
 use std::{
