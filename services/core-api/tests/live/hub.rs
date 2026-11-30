@@ -110,6 +110,59 @@ async fn the_first_message_is_the_snapshot_of_vehicles_and_active_trips(pool: Pg
     assert_eq!(first.trips[0].dated_trip_id, S1_TRIP);
 }
 
+/// André's review of #66 (2026-11-30): the first snapshot reads vehicles and trips at one point
+/// in time, so a delay committed between the two reads cannot appear in one and not the other.
+#[sqlx::test]
+async fn a_change_committed_during_the_reload_is_in_neither_or_both_halves_of_the_snapshot(
+    pool: PgPool,
+) {
+    load_network(&pool).await;
+    let now = at("2026-11-16T08:02:00Z");
+    send_position(
+        &pool,
+        "bus-01",
+        1,
+        Some(S1_TRIP),
+        at("2026-11-16T08:01:00Z"),
+        now,
+    )
+    .await;
+    stop(
+        &pool,
+        "bus-01",
+        2,
+        S1_TRIP,
+        "s1-a",
+        Departure,
+        at("2026-11-16T08:01:30Z"),
+        now,
+    )
+    .await;
+    let hub = Hub::default();
+    let writer = pool.clone();
+    hub.reload_with(&pool, now, || async move {
+        sqlx::query("UPDATE live_trips SET delay_seconds = 400 WHERE dated_trip_id = $1")
+            .bind(S1_TRIP)
+            .execute(&writer)
+            .await
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    let mut subscription = hub.subscribe("203.0.113.1").unwrap();
+    let first = snapshot(next(&mut subscription).await);
+    assert_eq!(first.vehicles[0].delay_seconds, Some(90));
+    assert_eq!(
+        first.trips[0].delay_seconds, first.vehicles[0].delay_seconds,
+        "the snapshot mixes two points in time"
+    );
+    // The next reload sees the committed change in both halves.
+    hub.reload(&pool, now).await.unwrap();
+    let second = snapshot(next(&mut subscription).await);
+    assert_eq!(second.vehicles[0].delay_seconds, Some(400));
+    assert_eq!(second.trips[0].delay_seconds, Some(400));
+}
+
 #[sqlx::test]
 async fn only_committed_changes_reach_subscribers(pool: PgPool) {
     let hub = listening_hub(&pool).await;

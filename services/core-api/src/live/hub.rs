@@ -179,9 +179,32 @@ impl Hub {
     /// Replaces the whole state from the database and sends a `snapshot` (start, and after a
     /// listener reconnect, when notifications may have been missed).
     pub async fn reload(&self, db: &PgPool, now: DateTime<Utc>) -> Result<(), sqlx::Error> {
-        let mut conn = db.acquire().await?;
-        let vehicles = store::list_vehicles(&mut conn, now).await?;
-        let trips = store::list_live_trips(&mut conn).await?;
+        self.reload_with(db, now, || async {}).await
+    }
+
+    /// [`Hub::reload`], running `between` after the vehicles are read and before the trips are.
+    /// Tests use it to commit a concurrent change at that point.
+    #[doc(hidden)]
+    pub async fn reload_with<F, Fut>(
+        &self,
+        db: &PgPool,
+        now: DateTime<Utc>,
+        between: F,
+    ) -> Result<(), sqlx::Error>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        // One read transaction, as the network reads do: both halves of the snapshot see the
+        // same committed state (André's review of #66, 2026-11-30).
+        let mut tx = db.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let vehicles = store::list_vehicles(&mut tx, now).await?;
+        between().await;
+        let trips = store::list_live_trips(&mut tx).await?;
+        tx.commit().await?;
         let mut state = self.state();
         state.vehicles = vehicles
             .into_iter()
