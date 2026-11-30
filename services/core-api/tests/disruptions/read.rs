@@ -494,3 +494,74 @@ async fn an_automatic_disruption_names_its_dated_trip_and_scopes_the_planned_tri
         "opened after midnight: {past_midnight}"
     );
 }
+
+/// André's review of #90 (2026-11-30): a filtered list is a list of candidates. On a line with two
+/// variants where only one calls at `hub`, `line=S1` lists the `hub` disruption for both, and the
+/// trip filter, which widens to the trip's own stops, lists it only for the trip that calls there.
+#[sqlx::test]
+async fn a_stop_disruption_is_a_candidate_for_the_line_and_listed_only_for_trips_calling_there(
+    pool: PgPool,
+) {
+    use core_api::network::snapshot::{
+        PlannedTrip, RouteVariant, Stop as NetworkStop, VariantStop,
+    };
+    let mut snapshot = crate::common::network::mini_snapshot();
+    snapshot.stops.push(NetworkStop {
+        id: "extra".into(),
+        name: "Extra".into(),
+        lat: Some(40.12),
+        lon: Some(-8.42),
+    });
+    let position = |stop_id: &str, lat| VariantStop {
+        stop_id: stop_id.into(),
+        lat: Some(lat),
+        lon: Some(-8.42),
+        relation: Some(1),
+    };
+    snapshot.variants.push(RouteVariant {
+        id: "S1-extra".into(),
+        line_id: "S1".into(),
+        direction: "outbound".into(),
+        shape: vec![[-8.42, 40.10], [-8.42, 40.12]],
+        stops: vec![position("s1-a", 40.10), position("extra", 40.12)],
+    });
+    snapshot.timetables[0].trips.push(PlannedTrip {
+        id: "S1-extra.wd.9".into(),
+        variant_id: "S1-extra".into(),
+        source_ref: None,
+        times: vec![43_200, 43_500],
+        arrivals: vec![Some(43_200), Some(43_500)],
+    });
+    core_api::network::load::load(&pool, &crate::common::network::bytes(&snapshot))
+        .await
+        .unwrap();
+    let at_hub = operator_disruption(&pool, "other", &[Stop("hub".into())], ago(10), None).await;
+    let on_line = operator_disruption(&pool, "other", &[Line("S1".into())], ago(9), None).await;
+
+    let listed = |query: &str| {
+        let api = api(&pool);
+        let query = query.to_owned();
+        async move {
+            let reply = api.get(&format!("/api/v1/disruptions?{query}"), &[]).await;
+            assert_eq!(reply.status, StatusCode::OK, "{query}: {}", reply.json);
+            sorted(ids(&reply.json))
+        }
+    };
+    let both = sorted(vec![at_hub, on_line]);
+    assert_eq!(
+        listed("line=S1").await,
+        both,
+        "candidates for every trip of S1"
+    );
+    assert_eq!(
+        listed("trip=S1-out.wd.1").await,
+        both,
+        "S1-out calls at hub"
+    );
+    assert_eq!(
+        listed("trip=S1-extra.wd.9").await,
+        [on_line],
+        "S1-extra does not"
+    );
+    assert_eq!(listed("stop=extra").await, [on_line]);
+}
