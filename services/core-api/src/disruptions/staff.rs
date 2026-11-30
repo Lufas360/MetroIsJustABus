@@ -115,7 +115,10 @@ async fn check_scopes_exist(
 ) -> Result<(), StaffError> {
     for scope in scopes.iter().filter(|scope| !keep.contains(scope)) {
         let (sql, id) = match scope {
-            DisruptionScope::Line(id) => ("SELECT EXISTS (SELECT 1 FROM lines WHERE id = $1)", id),
+            DisruptionScope::Line(id) => (
+                "SELECT EXISTS (SELECT 1 FROM lines WHERE id = $1 AND in_service)",
+                id,
+            ),
             DisruptionScope::Stop(id) => (
                 "SELECT EXISTS (SELECT 1 FROM stops WHERE id = $1 AND in_service)",
                 id,

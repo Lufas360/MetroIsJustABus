@@ -395,3 +395,128 @@ async fn device_keys_stop_working_when_the_key_or_the_device_is_disabled(pool: P
         .unwrap();
     assert_eq!(call().await.status, StatusCode::UNAUTHORIZED);
 }
+
+/// 005 T032 (SC-006): the 20 network editing routes refuse passengers, devices and anonymous
+/// callers with real bodies, and a refused call changes nothing; the scaffold
+/// `POST /api/v1/admin/schedules` is gone for everyone (research R13).
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn network_editing_is_staff_only_and_a_refused_call_changes_nothing(pool: PgPool) {
+    core_api::network::load::load(
+        &pool,
+        &common::network::bytes(&common::network::mini_snapshot()),
+    )
+    .await
+    .unwrap();
+    let api = Api::new(state(pool.clone()));
+    let fixture = fixture(&pool).await;
+    let bodies = [
+        (
+            "lines",
+            "S1",
+            json!({ "id": "L6", "code": "L6", "name": "Linha 6", "color": "#123456" }),
+        ),
+        (
+            "stops",
+            "s1-a",
+            json!({ "id": "new-stop", "name": "New", "lat": 40.12, "lon": -8.42 }),
+        ),
+        (
+            "variants",
+            "S1-out",
+            json!({
+                "id": "S1-new", "line_id": "S1", "direction": "outbound",
+                "stops": [
+                    { "stop_id": "s1-a", "lat": 40.10, "lon": -8.42 },
+                    { "stop_id": "s1-b", "lat": 40.20, "lon": -8.42 }
+                ],
+                "shape": [[-8.42, 40.10], [-8.42, 40.20]]
+            }),
+        ),
+        (
+            "timetables",
+            "S1.wd.official",
+            json!({ "id": "S1.wd.derived", "line_id": "S1", "day_type": "working_day", "kind": "derived", "valid_from": "2026-09-10" }),
+        ),
+        (
+            "trips",
+            "S1-out.wd.1",
+            json!({
+                "id": "S1-out.wd.9", "timetable_id": "S1.wd.official", "variant_id": "S1-out",
+                "stop_times": [
+                    { "position": 1, "departure_local_time": "12:00:00", "arrival_local_time": null },
+                    { "position": 2, "departure_local_time": "12:05:00", "arrival_local_time": null },
+                    { "position": 3, "departure_local_time": "12:10:00", "arrival_local_time": null }
+                ]
+            }),
+        ),
+    ];
+    let digest = |pool: PgPool| async move {
+        let mut values = Vec::new();
+        for sql in [
+            "SELECT count(*) FROM lines WHERE in_service",
+            "SELECT count(*) FROM stops WHERE in_service",
+            "SELECT count(*) FROM route_variants WHERE in_service",
+            "SELECT count(*) FROM timetables WHERE in_service",
+            "SELECT count(*) FROM planned_trips WHERE in_service",
+            "SELECT coalesce(sum(version), 0) FROM planned_trips",
+            "SELECT count(*) FROM network_edits",
+            "SELECT count(*) FROM audit_log",
+        ] {
+            values.push(common::count(&pool, sql).await);
+        }
+        values
+    };
+    let before = digest(pool.clone()).await;
+    let mut checked = 0;
+    for caller in [
+        Caller::Anonymous,
+        Caller::Passenger,
+        Caller::Bus,
+        Caller::Validator,
+    ] {
+        let headers: Vec<(&str, String)> = credential(&fixture, caller).into_iter().collect();
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        for (kind, id, body) in &bodies {
+            let mut edit = body.clone();
+            edit.as_object_mut().unwrap().remove("id");
+            edit["expected_version"] = json!(1);
+            for (method, path, body) in [
+                ("POST", format!("/api/v1/admin/{kind}"), Some(body.clone())),
+                ("GET", format!("/api/v1/admin/{kind}/{id}"), None),
+                ("PUT", format!("/api/v1/admin/{kind}/{id}"), Some(edit)),
+                (
+                    "POST",
+                    format!("/api/v1/admin/{kind}/{id}/retire"),
+                    Some(json!({ "expected_version": 1 })),
+                ),
+            ] {
+                let reply = api.call(method, &path, &headers, body).await;
+                let expected = if matches!(caller, Caller::Anonymous) {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(reply.status, expected, "{method} {path} as {caller:?}");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 4 * 5 * 4);
+    assert_eq!(digest(pool.clone()).await, before);
+    for caller in CALLERS {
+        let headers: Vec<(&str, String)> = credential(&fixture, caller).into_iter().collect();
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let reply = api
+            .post("/api/v1/admin/schedules", &headers, json!({}))
+            .await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{caller:?}");
+    }
+    // An operator is served by every one of them.
+    let operator = [("authorization", fixture.operator.as_str())];
+    for (kind, id, _) in &bodies {
+        let reply = api
+            .get(&format!("/api/v1/admin/{kind}/{id}"), &operator)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{kind} {id}: {}", reply.json);
+    }
+}

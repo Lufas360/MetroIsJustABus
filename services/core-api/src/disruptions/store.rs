@@ -817,7 +817,7 @@ async fn widened(
         Filter::Line(id) => (
             "line",
             id,
-            "SELECT EXISTS (SELECT 1 FROM lines WHERE id = $1 AND $2 <> '')",
+            "SELECT EXISTS (SELECT 1 FROM lines WHERE id = $1 AND in_service AND $2 <> '')",
             "SELECT DISTINCT 'stop', vs.stop_id FROM route_variants v
                  JOIN variant_stops vs ON vs.variant_id = v.id
                  WHERE v.line_id = $1 AND v.in_service

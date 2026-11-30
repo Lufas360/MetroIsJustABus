@@ -297,3 +297,91 @@ fn arrival_problems_of_several_trips_are_reported_together() {
     );
     assert!(problems.iter().any(|p| p.failed.contains("S1-out.wd.2")));
 }
+
+// ---------------------------------------------------------------------------------------------
+// 005 T035: the staff-edit rules flag skips the five-lines rule (NET-001, NET-004's "all five
+// lines are present") and accepts a staff-entered stop position without an OpenStreetMap
+// relation; every other check still applies (research R11, Clarifications 2026-11-29, owner
+// decision 2026-11-30).
+
+use core_api::network::validate::{Rules, validate_with};
+
+const STAFF: Rules = Rules { staff_edit: true };
+
+fn sixth_line(snapshot: &mut Snapshot) {
+    snapshot.lines.push(Line {
+        id: "L6".into(),
+        code: "L6".into(),
+        name: "Linha 6".into(),
+        color: "#123456".into(),
+    });
+}
+
+#[test]
+fn a_sixth_line_passes_staff_rules_and_fails_snapshot_rules() {
+    let mut snapshot = mini_snapshot();
+    sixth_line(&mut snapshot);
+    assert_eq!(validate_with(&snapshot, STAFF), Vec::<Problem>::new());
+    assert!(validate(&snapshot).iter().any(|p| p.failed.contains("L6")));
+    assert_eq!(
+        validate(&snapshot),
+        validate_with(&snapshot, Rules::default())
+    );
+}
+
+#[test]
+fn a_missing_one_of_the_five_lines_passes_staff_rules_only() {
+    let mut snapshot = mini_without_timetables();
+    snapshot.variants.retain(|v| v.line_id != "U3");
+    snapshot.lines.retain(|l| l.id != "U3");
+    assert_eq!(validate_with(&snapshot, STAFF), Vec::<Problem>::new());
+    assert!(validate(&snapshot).iter().any(|p| p.failed.contains("U3")));
+}
+
+#[test]
+fn a_position_without_a_relation_passes_staff_rules_only_when_it_has_coordinates() {
+    let mut snapshot = mini_without_timetables();
+    hub_position(&mut snapshot).relation = None;
+    assert_eq!(validate_with(&snapshot, STAFF), Vec::<Problem>::new());
+    assert!(validate(&snapshot).iter().any(|p| p.failed.contains("hub")));
+    hub_position(&mut snapshot).lat = None;
+    assert!(
+        validate_with(&snapshot, STAFF)
+            .iter()
+            .any(|p| p.failed.contains("hub"))
+    );
+}
+
+#[test]
+fn every_other_check_still_applies_under_staff_rules() {
+    type Mutation = fn(&mut Snapshot);
+    let cases: [(Mutation, &str); 8] = [
+        (|s| s.stops[1].lat = Some(41.5), "s1-a"),
+        (|s| s.variants[0].line_id = "X9".into(), "X9"),
+        (|s| s.variants[0].stops.truncate(1), "S1-out"),
+        (|s| hub_position(s).lon = Some(-8.36), "hub"),
+        (|s| s.timetables[0].trips[0].times[1] = 0, "S1-out.wd.1"),
+        (
+            |s| s.timetables[0].trips[0].arrivals[1] = Some(s.timetables[0].trips[0].times[1] + 1),
+            "S1-out.wd.1",
+        ),
+        (
+            |s| s.timetables[0].trips[0].times[2] = 129_601,
+            "S1-out.wd.1",
+        ),
+        (
+            |s| s.timetables[1].trips[0].id = s.timetables[0].trips[0].id.clone(),
+            "S1-out.wd.1",
+        ),
+    ];
+    for (mutate, item) in cases {
+        let mut snapshot = mini_snapshot();
+        sixth_line(&mut snapshot);
+        mutate(&mut snapshot);
+        let problems = validate_with(&snapshot, STAFF);
+        assert!(
+            problems.iter().any(|p| p.failed.contains(item)),
+            "{item}: {problems:?}"
+        );
+    }
+}

@@ -4,8 +4,9 @@ use chrono::NaiveDate;
 use contracts::{
     api::LineSummary,
     network::{
-        Availability, Direction, Gap, LineDetail, Source, SourcesAnswer, StopSummary, StopTime,
-        TimetableRef, Trip, TripAnswer, TripsAnswer, Validation, Variant, VariantStop,
+        Availability, Direction, Gap, LineDetail, STAFF_EDITS_NOTE, Source, SourcesAnswer,
+        StaffEdits, StopSummary, StopTime, TimetableRef, Trip, TripAnswer, TripsAnswer, Validation,
+        Variant, VariantStop,
     },
 };
 use sqlx::{Postgres, Transaction};
@@ -26,10 +27,10 @@ pub fn direction(text: &str) -> Direction {
     }
 }
 
-/// The five lines (FR-01).
+/// The in-service lines (FR-01): the five of the snapshot and any created by staff (005).
 pub async fn lines(tx: &mut Tx) -> Answer<Vec<LineSummary>> {
     let rows = sqlx::query_as::<_, (String, String, String, String)>(
-        "SELECT id, code, name, color FROM lines ORDER BY code",
+        "SELECT id, code, name, color FROM lines WHERE in_service ORDER BY code",
     )
     .fetch_all(&mut **tx)
     .await?;
@@ -44,10 +45,10 @@ pub async fn lines(tx: &mut Tx) -> Answer<Vec<LineSummary>> {
         .collect())
 }
 
-/// A line with its in-service variants, or `None` if it does not exist.
+/// A line with its in-service variants, or `None` if it does not exist or was retired (005).
 pub async fn line(tx: &mut Tx, id: &str) -> Answer<Option<LineDetail>> {
     let Some((id, code, name, color)) = sqlx::query_as::<_, (String, String, String, String)>(
-        "SELECT id, code, name, color FROM lines WHERE id = $1",
+        "SELECT id, code, name, color FROM lines WHERE id = $1 AND in_service",
     )
     .bind(id)
     .fetch_optional(&mut **tx)
@@ -137,8 +138,8 @@ pub async fn stop(tx: &mut Tx, id: &str) -> Answer<Option<StopSummary>> {
     Ok(row.map(summary))
 }
 
-/// Timetables of `lines` for a day type and the active kind. A timetable with no in-service
-/// trip counts as absent, because the table has no in-service column (data model).
+/// In-service timetables of `lines` for a day type and the active kind. A timetable with no
+/// in-service trip also counts as absent (001 data model; 005 NED-002).
 async fn timetables(
     tx: &mut Tx,
     lines: &[String],
@@ -147,7 +148,7 @@ async fn timetables(
 ) -> Answer<Vec<(String, String, NaiveDate)>> {
     Ok(sqlx::query_as(
         "SELECT t.id, t.line_id, t.valid_from FROM timetables t
-         WHERE t.line_id = ANY($1) AND t.day_type = $2 AND t.kind = $3
+         WHERE t.line_id = ANY($1) AND t.day_type = $2 AND t.kind = $3 AND t.in_service
            AND EXISTS (SELECT 1 FROM planned_trips p
                        WHERE p.timetable_id = t.id AND p.in_service)",
     )
@@ -252,10 +253,11 @@ pub async fn trips_of_line(
     date: NaiveDate,
     active: ActiveTimetable,
 ) -> Answer<TripsAnswer> {
-    let exists: Option<bool> = sqlx::query_scalar("SELECT true FROM lines WHERE id = $1")
-        .bind(line)
-        .fetch_optional(&mut **tx)
-        .await?;
+    let exists: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM lines WHERE id = $1 AND in_service")
+            .bind(line)
+            .fetch_optional(&mut **tx)
+            .await?;
     if exists.is_none() {
         return Err(http::not_found("no such line").into());
     }
@@ -414,7 +416,8 @@ type SourceRow = (
     Option<String>,
 );
 
-/// The source record of the loaded snapshot (NET-007).
+/// The source record of the loaded snapshot (NET-007), with the staff edits made since (005
+/// NED-010).
 pub async fn sources(tx: &mut Tx, active: ActiveTimetable) -> Answer<SourcesAnswer> {
     let (snapshot_date, area, shape_tolerance_m): (NaiveDate, serde_json::Value, i32) =
         sqlx::query_as("SELECT snapshot_date, area, shape_tolerance_m FROM network_snapshot")
@@ -450,6 +453,20 @@ pub async fn sources(tx: &mut Tx, active: ActiveTimetable) -> Answer<SourcesAnsw
             },
         )
         .collect();
+    let staff_edits = sqlx::query_as::<_, (i64, Option<chrono::DateTime<chrono::Utc>>)>(
+        "SELECT count(*), max(occurred_at) FROM network_edits",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let staff_edits = match staff_edits {
+        (count, Some(at)) if count > 0 => Some(StaffEdits {
+            count,
+            last_edited_at: at,
+            last_edited_local: at.with_timezone(&chrono_tz::Europe::Lisbon).fixed_offset(),
+            note: STAFF_EDITS_NOTE.to_owned(),
+        }),
+        _ => None,
+    };
     let mut attributions: Vec<String> = sources
         .iter()
         .filter_map(|source| source.attribution.clone())
@@ -475,5 +492,6 @@ pub async fn sources(tx: &mut Tx, active: ActiveTimetable) -> Answer<SourcesAnsw
                 source_id,
             })
             .collect(),
+        staff_edits,
     })
 }

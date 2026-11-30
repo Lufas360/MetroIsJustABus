@@ -73,6 +73,7 @@ fn sources_answer() -> SourcesAnswer {
             handling: "Recorded".into(),
             source_id: "osm-network".into(),
         }],
+        staff_edits: None,
     }
 }
 
