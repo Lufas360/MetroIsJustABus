@@ -1,8 +1,8 @@
 //! A small valid snapshot for the database-backed tests, and the producer-side contract check.
 
 use core_api::network::snapshot::{
-    GapRecord, Line, PlannedTrip, RouteVariant, Snapshot, SourceRecord, Stop, Timetable,
-    VariantStop,
+    GapRecord, Line, PlannedTrip, RouteVariant, SCHEMA_VERSION, Snapshot, SourceRecord, Stop,
+    Timetable, VariantStop,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -68,7 +68,14 @@ fn trip(id: String, variant_id: String, start: i32) -> PlannedTrip {
         variant_id,
         source_ref: Some("1".to_owned()),
         times: vec![start, start + 300, start + 600],
+        arrivals: vec![Some(start), Some(start + 300), Some(start + 600)],
     }
+}
+
+/// Replaces a trip's departures, with arrivals equal to them as in the real export (001b).
+pub fn set_times(trip: &mut PlannedTrip, times: Vec<i32>) {
+    trip.arrivals = times.iter().copied().map(Some).collect();
+    trip.times = times;
 }
 
 /// Five lines, each with one variant per direction through a shared stop, `hub`.
@@ -113,7 +120,7 @@ pub fn mini_without_timetables() -> Snapshot {
         ));
     }
     Snapshot {
-        schema_version: 1,
+        schema_version: SCHEMA_VERSION,
         snapshot_date: "2026-11-09".parse().unwrap(),
         area: contracts::network::Area {
             min_lat: 40.0,

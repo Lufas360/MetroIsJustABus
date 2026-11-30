@@ -47,7 +47,7 @@ class GeometryTest(unittest.TestCase):
     def test_lines_stops_and_variants_are_built(self):
         build = Build(self)
         self.assertEqual(build.status, 0, build.errors)
-        self.assertEqual(build.snapshot["schema_version"], 1)
+        self.assertEqual(build.snapshot["schema_version"], 2)
         self.assertEqual([l["id"] for l in build.snapshot["lines"]], ["S1", "U1"])
         self.assertEqual(build.snapshot["lines"][0]["name"], "Suburbano 1")
         self.assertEqual(build.snapshot["timetables"], [])
@@ -240,6 +240,38 @@ class SourceRecordTest(unittest.TestCase):
         first = Build(self).out.with_name("SOURCES.md").read_bytes()
         second = Build(self).out.with_name("SOURCES.md").read_bytes()
         self.assertEqual(first, second)
+
+
+ARRIVAL_STATEMENT = (
+    "Arrivals come from ArrivalTime with ArrivalDayOffset, and departures from DepartureTime with "
+    "DepartureDayOffset. The PDFs publish one time per stop and are compared with departures only (001b)."
+)
+
+
+class ArrivalSourceRecordTest(unittest.TestCase):
+    """001b NET-042, SC-016: where arrivals come from, and every unknown one, in the record."""
+
+    def test_the_netex_method_ends_with_the_arrival_statement(self):
+        build = Build(self)
+        netex = next(s for s in build.snapshot["sources"] if s["id"] == "netex-metro-mondego")
+        self.assertTrue(netex["method"].endswith(ARRIVAL_STATEMENT), netex["method"])
+        record = build.out.with_name("SOURCES.md").read_text(encoding="utf8")
+        self.assertIn(ARRIVAL_STATEMENT, record)
+
+    def test_the_readable_record_lists_every_arrival_gap(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_network_timetables import HOUR8, P8, Run, short, sub
+
+        no_departure = builders.trip("31", "U1-out", "11", 6 * 3600)
+        no_departure["arrivals"] = list(no_departure["times"])
+        no_departure["times"] = [None, no_departure["times"][1]]
+        replaced = short("7", HOUR8)
+        replaced["times"] = [28800, 28920, 29100]
+        run = Run(self, [no_departure, replaced], [sub(1, P8), sub(4, ("10:00", "10:02", "10:04"))])
+        self.assertEqual(run.status, 0, run.errors)
+        record = run.out.with_name("SOURCES.md").read_text(encoding="utf8")
+        for subject in ("trip:31:departure:1", "trip:7:arrival:3", "trip:p4:arrivals"):
+            self.assertIn(f"| {subject} |", record)
 
 
 class UnreadableInputTest(unittest.TestCase):

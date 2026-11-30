@@ -158,11 +158,21 @@ async fn timetables(
     .await?)
 }
 
-type TripRow = (String, String, String, String, i32, String, String, i32);
+type TripRow = (
+    String,
+    String,
+    String,
+    String,
+    i32,
+    String,
+    String,
+    i32,
+    Option<i32>,
+);
 
 const TRIP_ROWS: &str =
     "SELECT p.id, t.line_id, p.variant_id, v.direction, st.position, st.stop_id, s.name,
-            st.elapsed_seconds
+            st.elapsed_seconds, st.arrival_elapsed_seconds
      FROM planned_trips p
      JOIN timetables t ON t.id = p.timetable_id
      JOIN route_variants v ON v.id = p.variant_id
@@ -173,7 +183,7 @@ const TRIP_ROWS: &str =
 /// first row, which is what the answers are sorted by.
 fn assemble(rows: Vec<TripRow>, date: NaiveDate, active: ActiveTimetable) -> Vec<(i32, Trip)> {
     let mut trips: Vec<(i32, Trip)> = Vec::new();
-    for (id, line, variant, way, position, stop_id, name, elapsed) in rows {
+    for (id, line, variant, way, position, stop_id, name, elapsed, arrival) in rows {
         if trips
             .last()
             .is_none_or(|(_, trip)| trip.planned_trip_id != id)
@@ -192,6 +202,15 @@ fn assemble(rows: Vec<TripRow>, date: NaiveDate, active: ActiveTimetable) -> Vec
             ));
         }
         let (expected_local, expected_at) = time::expected(date, elapsed);
+        // 001b R9: a known arrival follows the same rule as the departure, and an unknown one
+        // stays null in both fields.
+        let (arrival_local, arrival_at) = match arrival {
+            Some(arrival) => {
+                let (local, at) = time::expected(date, arrival);
+                (Some(local), Some(at))
+            }
+            None => (None, None),
+        };
         if let Some((_, trip)) = trips.last_mut() {
             trip.stop_times.push(StopTime {
                 position,
@@ -199,6 +218,8 @@ fn assemble(rows: Vec<TripRow>, date: NaiveDate, active: ActiveTimetable) -> Vec
                 name,
                 expected_local,
                 expected_at,
+                arrival_local,
+                arrival_at,
             });
         }
     }

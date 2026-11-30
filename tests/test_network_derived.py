@@ -83,5 +83,53 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual(source["retrieved_on"], "2026-11-09")
 
 
+def with_dwell(trip_id, start, first_arrival=True):
+    """A trip on S1-short whose arrivals come 20 and 40 seconds before its departures."""
+    trip = short(trip_id, start)
+    trip["arrivals"] = [start if first_arrival else None, start + 100, start + 200]
+    return trip
+
+
+class DerivedArrivalTest(unittest.TestCase):
+    """001b NET-038, NET-039, R10: derived trips carry arrivals like official ones."""
+
+    def test_a_kept_official_trip_has_the_official_times_and_arrivals(self):
+        run = Run(self, [with_dwell("1", HOUR8), with_dwell("2", HOUR8 + 300)])
+        official = run.trips("official")
+        for number in ("1", "2"):
+            kept = run.trips("derived")[f"{SHORT}.wd.{number}.d0"]
+            self.assertEqual(kept["times"], official[f"{SHORT}.wd.{number}"]["times"])
+            self.assertEqual(kept["arrivals"], official[f"{SHORT}.wd.{number}"]["arrivals"])
+
+    def test_an_inserted_trip_keeps_the_dwell_and_running_times_of_the_trip_it_copies(self):
+        run = Run(self, [with_dwell("1", HOUR8), with_dwell("2", HOUR8 + 300)])
+        inserted = run.trips("derived")[f"{SHORT}.wd.1.d1"]
+        self.assertEqual(inserted["times"], [HOUR8 + 150, HOUR8 + 270, HOUR8 + 390])
+        self.assertEqual(inserted["arrivals"], [HOUR8 + 150, HOUR8 + 250, HOUR8 + 350])
+
+    def test_an_unknown_arrival_stays_unknown_on_the_inserted_trip(self):
+        run = Run(self, [with_dwell("1", HOUR8, False), with_dwell("2", HOUR8 + 300)])
+        inserted = run.trips("derived")[f"{SHORT}.wd.1.d1"]
+        self.assertEqual(inserted["arrivals"], [None, HOUR8 + 250, HOUR8 + 350])
+
+    def test_arrivals_do_not_change_the_derived_ids(self):
+        plain = Run(self, [short("1", HOUR8), short("2", HOUR8 + 3600)])
+        dwell = Run(self, [with_dwell("1", HOUR8), with_dwell("2", HOUR8 + 3600)])
+        self.assertEqual(sorted(plain.trips("derived")), sorted(dwell.trips("derived")))
+
+    def test_a_trip_is_under_way_until_its_last_arrival(self):
+        import derive
+
+        entry = {"times": [100, 400, 1000], "arrivals": [100, 400, 700]}
+        self.assertEqual(derive.spans_of({"v": [entry]}), [(100, 700)])
+        unknown = {"times": [100, 400, 1000], "arrivals": [100, 400, None]}
+        self.assertEqual(derive.spans_of({"v": [unknown]}), [(100, 1000)])
+
+    def test_the_method_says_how_arrivals_are_derived(self):
+        run = Run(self, [short("1", HOUR8), short("2", HOUR8 + 300)])
+        source = next(s for s in run.snapshot["sources"] if s["id"] == "derived-demo")
+        self.assertIn("last arrival", source["method"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ mod common;
 use axum::http::StatusCode;
 use common::{
     Api, count,
-    network::{bytes, mini_snapshot},
+    network::{bytes, mini_snapshot, set_times},
     state,
 };
 use contracts::network::{Availability, TripsAnswer};
@@ -66,7 +66,10 @@ async fn a_removed_trip_is_not_listed_at_a_stop(pool: PgPool) {
 async fn a_trip_with_only_its_times_changed_keeps_its_id(pool: PgPool) {
     load(&pool, &bytes(&mini_snapshot())).await.unwrap();
     let mut next = mini_snapshot();
-    next.timetables[0].trips[0].times = vec![28_860, 29_160, 29_460];
+    set_times(
+        &mut next.timetables[0].trips[0],
+        vec![28_860, 29_160, 29_460],
+    );
     load(&pool, &bytes(&next)).await.unwrap();
     let api = Api::new(state(pool.clone()));
     let answer = trips(&api, "line=S1&date=2026-11-10").await;
@@ -91,5 +94,32 @@ async fn a_timetable_with_no_in_service_trip_counts_as_none(pool: PgPool) {
     assert_eq!(
         trips(&api, "line=S1&date=2026-11-10").await.availability,
         Availability::NoTimetable
+    );
+}
+
+/// 001b NET-040: a change limited to arrivals keeps the trip's id and replaces its arrivals.
+#[sqlx::test(migrator = "core_api::MIGRATOR")]
+async fn a_trip_with_only_its_arrivals_changed_keeps_its_id(pool: PgPool) {
+    load(&pool, &bytes(&mini_snapshot())).await.unwrap();
+    let mut next = mini_snapshot();
+    next.timetables[0].trips[0].arrivals = vec![Some(28_780), Some(29_080), Some(29_380)];
+    load(&pool, &bytes(&next)).await.unwrap();
+    let api = Api::new(state(pool.clone()));
+    let answer = trips(&api, "line=S1&date=2026-11-10").await;
+    let trip = answer
+        .trips
+        .iter()
+        .find(|t| t.planned_trip_id == "S1-out.wd.1")
+        .unwrap();
+    assert_eq!(
+        trip.stop_times[0]
+            .arrival_local
+            .map(|t| t.to_rfc3339())
+            .as_deref(),
+        Some("2026-11-10T07:59:40+00:00")
+    );
+    assert_eq!(
+        trip.stop_times[0].expected_local.to_rfc3339(),
+        "2026-11-10T08:00:00+00:00"
     );
 }

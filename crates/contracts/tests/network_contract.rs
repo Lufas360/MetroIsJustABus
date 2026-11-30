@@ -35,6 +35,8 @@ fn trip() -> Trip {
             name: "A".into(),
             expected_local: local,
             expected_at: local.with_timezone(&Utc),
+            arrival_local: None,
+            arrival_at: None,
         }],
     }
 }
@@ -134,6 +136,54 @@ fn a_missing_trip_round_trips_as_null() {
 fn expected_local_is_rfc3339_with_its_offset() {
     let local: DateTime<FixedOffset> = "2026-07-01T08:30:00+01:00".parse().unwrap();
     assert_eq!(json!(local), json!("2026-07-01T08:30:00+01:00"));
+}
+
+fn stop_time(arrival: Option<&str>) -> StopTime {
+    let departure: DateTime<FixedOffset> = "2026-07-01T08:31:30+01:00".parse().unwrap();
+    let arrival: Option<DateTime<FixedOffset>> = arrival.map(|text| text.parse().unwrap());
+    StopTime {
+        position: 2,
+        stop_id: "b".into(),
+        name: "B".into(),
+        expected_local: departure,
+        expected_at: departure.with_timezone(&Utc),
+        arrival_local: arrival,
+        arrival_at: arrival.map(|time| time.with_timezone(&Utc)),
+    }
+}
+
+/// An unknown arrival is shown by both fields being null, never by their absence (001b NET-034).
+#[test]
+fn an_unknown_arrival_serialises_both_fields_as_null() {
+    let value = serde_json::to_value(stop_time(None)).unwrap();
+    let object = value.as_object().unwrap();
+    assert_eq!(object.get("arrival_local"), Some(&Value::Null));
+    assert_eq!(object.get("arrival_at"), Some(&Value::Null));
+}
+
+#[test]
+fn a_known_arrival_round_trips_with_its_offset() {
+    let stop = stop_time(Some("2026-07-01T08:30:00+01:00"));
+    let value = serde_json::to_value(&stop).unwrap();
+    assert_eq!(value["arrival_local"], json!("2026-07-01T08:30:00+01:00"));
+    assert_eq!(value["arrival_at"], json!("2026-07-01T07:30:00Z"));
+    round_trip(&stop);
+}
+
+/// A consumer on the new types can still read an answer from a producer without the fields
+/// (001b research R1). This test is the guarantee, not the `serde(default)` attribute.
+#[test]
+fn a_stop_time_without_arrival_fields_reads_as_unknown() {
+    let stop: StopTime = serde_json::from_value(json!({
+        "position": 1,
+        "stop_id": "a",
+        "name": "A",
+        "expected_local": "2026-07-01T08:30:00+01:00",
+        "expected_at": "2026-07-01T07:30:00Z"
+    }))
+    .unwrap();
+    assert_eq!(stop.arrival_local, None);
+    assert_eq!(stop.arrival_at, None);
 }
 
 #[test]

@@ -51,7 +51,7 @@ fn an_empty_timetable_list_is_valid() {
 
 #[test]
 fn an_unsupported_schema_version_is_refused() {
-    refused(|s| s.schema_version = 2, "schema version");
+    refused(|s| s.schema_version = 1, "schema version");
 }
 
 #[test]
@@ -218,10 +218,82 @@ fn a_duplicate_identifier_is_refused() {
 fn several_problems_are_reported_together() {
     let problems = refused(
         |s| {
-            s.schema_version = 2;
+            s.schema_version = 1;
             s.stops[0].lat = Some(91.0);
         },
         "hub",
     );
     assert!(problems.iter().any(|p| p.failed.contains("schema version")));
+}
+
+// 001b NET-032, SC-012. The first trip of the mini snapshot is `S1-out.wd.1`, over `s1-a`, `hub`
+// and `s1-b`, with departures 28800, 29100 and 29400.
+
+/// Mutates the first trip and asserts one problem names the trip, the stop and its position.
+fn refused_at(mutate: impl FnOnce(&mut snapshot::PlannedTrip), stop: &str, position: usize) {
+    let problems = refused(|s| mutate(&mut s.timetables[0].trips[0]), "S1-out.wd.1");
+    assert!(
+        problems.iter().any(|p| p.failed.contains("S1-out.wd.1")
+            && p.failed.contains(stop)
+            && p.failed.contains(&format!("position {position}"))),
+        "no problem names the trip, {stop} and position {position}: {problems:?}"
+    );
+}
+
+#[test]
+fn arrivals_with_a_value_missing_are_refused() {
+    refused(
+        |s| {
+            s.timetables[0].trips[0].arrivals.pop();
+        },
+        "S1-out.wd.1",
+    );
+}
+
+#[test]
+fn an_arrival_outside_the_range_is_refused() {
+    refused_at(|t| t.arrivals[0] = Some(-1), "s1-a", 1);
+    refused_at(|t| t.arrivals[2] = Some(129_601), "s1-b", 3);
+}
+
+#[test]
+fn an_arrival_after_its_departure_is_refused() {
+    refused_at(|t| t.arrivals[1] = Some(29_101), "hub", 2);
+}
+
+#[test]
+fn an_arrival_before_the_previous_departure_is_refused() {
+    refused_at(|t| t.arrivals[1] = Some(28_700), "hub", 2);
+}
+
+#[test]
+fn departures_that_decrease_name_the_stop() {
+    refused_at(
+        |t| {
+            t.times[2] = 29_000;
+            t.arrivals[2] = Some(29_000);
+        },
+        "s1-b",
+        3,
+    );
+}
+
+#[test]
+fn an_unknown_arrival_is_skipped() {
+    let mut snapshot = mini_snapshot();
+    snapshot.timetables[0].trips[0].arrivals[0] = None;
+    snapshot.timetables[0].trips[0].arrivals[1] = Some(29_000);
+    assert_eq!(validate(&snapshot), vec![]);
+}
+
+#[test]
+fn arrival_problems_of_several_trips_are_reported_together() {
+    let problems = refused(
+        |s| {
+            s.timetables[0].trips[0].arrivals[1] = Some(29_101);
+            s.timetables[0].trips[1].arrivals.pop();
+        },
+        "S1-out.wd.1",
+    );
+    assert!(problems.iter().any(|p| p.failed.contains("S1-out.wd.2")));
 }

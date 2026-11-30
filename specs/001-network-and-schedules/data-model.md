@@ -102,9 +102,15 @@ Index on `(timetable_id) WHERE in_service`.
 | --- | --- | --- |
 | `planned_trip_id`, `position` | text, integer | composite primary key |
 | `stop_id` | text | references `stops`; duplicated from the variant for stop queries |
-| `elapsed_seconds` | integer | since local midnight of the service date; 0 to 129600 |
+| `elapsed_seconds` | integer | the departure, since local midnight of the service date; 0 to 129600 |
+| `arrival_elapsed_seconds` | integer, nullable | (001b, migration `0008`) the arrival, same origin and unit; null when unknown; checks: null or 0 to 129600, and null or not after `elapsed_seconds` |
 
 Index on `(stop_id, planned_trip_id)`.
+
+(001b) The order of a trip's times (arrival, departure, arrival, departure, ..., unknown arrivals
+skipped) spans rows, so the validator checks it, not the table. Arrival gaps use the ids
+`trip:{ref}:arrival:{position}` (a PDF time replaced the departure), `trip:{ref}:arrivals` (a trip from
+the PDFs only) and `trip:{ref}:departure:{position}` (the NeTEx publishes no departure).
 
 ## Not stored
 

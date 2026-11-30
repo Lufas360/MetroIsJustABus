@@ -8,7 +8,9 @@ METHOD = (
     "For each line and day type, every official trip is kept and one trip is inserted at the "
     "midpoint between consecutive trips of the same variant, with the running times of the "
     "earlier trip. Rounds repeat until no 10-minute window of the service period lacks a trip "
-    "under way on that line, with at least one round and at most four (R12)."
+    "under way on that line, with at least one round and at most four (R12). "
+    "An inserted trip keeps the arrival and departure at every stop of the earlier trip, shifted "
+    "together, and a trip is under way from its first departure to its last arrival."
 )
 
 
@@ -37,20 +39,39 @@ def insert_round(entries):
         result.append(earlier)
         midpoint = (earlier["times"][0] + later["times"][0]) // 2
         offset = midpoint - earlier["times"][0]
-        result.append({"official": False, "times": [t + offset for t in earlier["times"]]})
+        result.append(
+            {
+                "official": False,
+                "times": [t + offset for t in earlier["times"]],
+                # Arrivals move with the departures, and an unknown one stays unknown (001b R10).
+                "arrivals": [None if a is None else a + offset for a in earlier["arrivals"]],
+            }
+        )
     result.append(entries[-1])
     return result
 
 
 def spans_of(by_variant):
-    return [(e["times"][0], e["times"][-1]) for entries in by_variant.values() for e in entries]
+    """When each trip is under way: from its first departure to its last arrival, or to its last
+    departure when that arrival is unknown (001b NET-039)."""
+    return [
+        (e["times"][0], e["times"][-1] if e["arrivals"][-1] is None else e["arrivals"][-1])
+        for entries in by_variant.values()
+        for e in entries
+    ]
 
 
 def derive_group(trips):
     """Returns (entries by variant, whether a window is still empty)."""
     by_variant = {}
     for trip in sorted(trips, key=lambda t: (t["times"][0], t["id"])):
-        entry = {"official": True, "id": trip["id"], "source_ref": trip["source_ref"], "times": trip["times"]}
+        entry = {
+            "official": True,
+            "id": trip["id"],
+            "source_ref": trip["source_ref"],
+            "times": trip["times"],
+            "arrivals": trip["arrivals"],
+        }
         by_variant.setdefault(trip["variant"], []).append(entry)
     rounds = 0
     while True:
@@ -75,7 +96,15 @@ def numbered(by_variant):
             else:
                 count += 1
                 identifier, ref = f"{current}.d{count}", None
-            result.append({"id": identifier, "variant_id": variant, "source_ref": ref, "times": entry["times"]})
+            result.append(
+                {
+                    "id": identifier,
+                    "variant_id": variant,
+                    "source_ref": ref,
+                    "times": entry["times"],
+                    "arrivals": entry["arrivals"],
+                }
+            )
     return sorted(result, key=lambda t: (t["times"][0], t["id"]))
 
 

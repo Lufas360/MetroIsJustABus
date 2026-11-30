@@ -134,9 +134,19 @@ pub struct StopTime {
     pub position: i32,
     pub stop_id: String,
     pub name: String,
-    /// RFC 3339 with the Europe/Lisbon offset and the real calendar date (NET-014).
+    /// Departure at this stop: when the trip is due to leave it. Where the source publishes no
+    /// departure, it is the arrival (001b NET-030). RFC 3339 with the Europe/Lisbon offset and the
+    /// real calendar date (NET-014).
     pub expected_local: DateTime<FixedOffset>,
+    /// The same instant as `expected_local`, in UTC.
     pub expected_at: DateTime<Utc>,
+    /// Arrival at this stop, or null when no recorded source publishes one; never filled from the
+    /// departure (001b NET-029, NET-034). Same format as `expected_local`.
+    #[serde(default)]
+    pub arrival_local: Option<DateTime<FixedOffset>>,
+    /// The same instant as `arrival_local`, in UTC, or null together with it.
+    #[serde(default)]
+    pub arrival_at: Option<DateTime<Utc>>,
 }
 
 /// `GET /api/v1/network/sources`.

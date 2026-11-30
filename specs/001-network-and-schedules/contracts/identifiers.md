@@ -17,6 +17,8 @@ Characters are limited to ASCII letters, digits, `-` and `.`, and `@` in dated t
 
 - A dated trip belongs to the service date of its table, even after midnight (NET-014). Show the real
   time from `expected_local`.
+- `expected_local` is the departure at a stop, and `arrival_local` the arrival, or `null` when no
+  source publishes one (001b). Each carries its own calendar date, so the two can differ.
 - At 00:20, the next departures may belong to the previous service date. A client showing "next
   departures" MUST ask for both the current and the previous service date.
 - History MUST keep the scheduled time it compared against (FR-44). `stop_times` of a planned trip can

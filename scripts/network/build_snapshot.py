@@ -49,6 +49,8 @@ def source_records(config, data, relations):
         record = {field: source.get(field) for field in SOURCE_FIELDS}
         if source["id"] == netex.SOURCE_ID:
             record["checksum"] = f"sha1:{data.sha1}"
+            # 001b NET-042: where arrivals come from, appended to the configured method.
+            record["method"] = " ".join(part for part in (record["method"], netex.ARRIVAL_METHOD) if part)
         elif source["id"] == osm.SOURCE_ID:
             versions = ",".join(f"{r.id}@{r.version}" for r in sorted(relations.values(), key=lambda r: r.id))
             record["checksum"] = f"relation-versions:{versions}"
@@ -185,6 +187,7 @@ def build_timetables(config, trips):
                         "variant_id": t["variant"],
                         "source_ref": t["source_ref"],
                         "times": t["times"],
+                        "arrivals": t["arrivals"],
                     }
                     for t in sorted(group, key=lambda t: (t["times"][0], t["id"]))
                 ],
@@ -207,7 +210,7 @@ def build(args):
         timetables = build_timetables(config, trips)
         timetables += derive.derived_timetables(config, timetables, trips, reporter)
     snapshot = {
-        "schema_version": 1,
+        "schema_version": 2,
         "snapshot_date": config["snapshot_date"],
         "area": config["area"],
         "shape_tolerance_m": config["shape_tolerance_m"],

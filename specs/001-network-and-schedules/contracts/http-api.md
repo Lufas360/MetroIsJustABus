@@ -52,7 +52,8 @@ timetable    { kind: "official"|"derived", valid_from } | null
 
 Trip         { planned_trip_id, dated_trip_id, line_id, variant_id, direction,
                timetable_kind: "official"|"derived", stop_times: [ StopTime ] }
-StopTime     { position, stop_id, name, expected_local, expected_at }
+StopTime     { position, stop_id, name, expected_local, expected_at,
+               arrival_local, arrival_at }                    # arrival_*: 001b
 
 SourcesAnswer { snapshot_date, active_timetable, attributions: [ text ], validation: Validation,
                 sources: [ Source ], gaps: [ Gap ] }
@@ -63,6 +64,14 @@ Gap           { id, subject, description, handling, source_id }
 
 - `expected_local` is RFC 3339 with the Europe/Lisbon offset and the real calendar date.
   `expected_at` is the same instant in UTC (NET-014).
+- (001b) `expected_local` and `expected_at` are the departure at the stop: when the trip is due to
+  leave it. Where the source publishes no departure, they hold the arrival, recorded as a gap.
+- (001b) `arrival_local` and `arrival_at` are the arrival at the stop, in the same formats. Both are
+  always present, and both are `null` when no recorded source publishes an arrival there; never one
+  without the other, and never filled from the departure. Arrival and departure may fall on
+  different calendar dates, because each has its own day offset.
+- (001b) A zero offset is written as `Z`, so in winter `expected_local` and `arrival_local` read, for
+  example, `2026-11-30T07:20:00Z`. Both are still RFC 3339.
 - Times keep seconds, because the NeTEx publishes them. Rounding for display belongs to the consumer.
 - In `StopSummary`, `lines` is sorted by line id, ascending, without duplicates.
 - `GET /lines` is ordered by `code`. `GET /stops`, `variants`, `sources` and `gaps` are ordered by `id`.
@@ -74,6 +83,31 @@ Gap           { id, subject, description, handling, source_id }
 - With `GET /trips/{id}`, `stop_times` has every stop in travel order.
 - `timetable_kind` is on every trip, so a derived trip is always labelled (NET-012).
 - There is no field marking urban times as simplified or estimated (NET-011).
+
+## Rules for consumers (001b)
+
+From `specs/001b-arrival-departure/contracts/http-api.md` (NET-036, NET-037).
+
+**One arrival time per stop.** Use `arrival_at` when it is not `null`, else `expected_at`. This is the
+rule agreed on issue #64.
+
+**Duration.** From stop A to a later stop B of the same trip in one answer:
+
+```text
+duration = (B.arrival_at ?? B.expected_at) − A.expected_at
+```
+
+A whole trip runs from its first to its last stop. Never combine stop times of two trips. Use the UTC
+fields, so a clock change does not add or remove an hour. Instants follow the GTFS rule (local noon
+of the service date minus 12 hours, plus the elapsed time, NET-014), so a later stop time of a trip
+is never an earlier instant, and on a clock-change date the duration stays the timetable's: on
+2026-03-29 a departure at 01:55 and an arrival at 02:05 are 00:55Z and 01:05Z, 10 minutes. On that
+date the local times before the change read an hour off the timetable (00:55 for 01:55). Example: A `expected_at` 07:20:00Z, B
+`arrival_at` 08:24:00Z and `expected_at` 08:25:00Z → 64 minutes. With B's arrival `null`, the same
+trip gives 65 minutes, and the answer still shows the arrival as unknown. There is no duration field.
+
+**Showing an unknown arrival.** The contract marks it with `null` in both `arrival_local` and
+`arrival_at`; the wording shown to passengers belongs to 009.
 
 ## Availability
 

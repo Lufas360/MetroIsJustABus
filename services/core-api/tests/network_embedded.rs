@@ -173,3 +173,19 @@ fn the_derived_timetable_is_dense_and_larger_than_the_official_one() {
         assert!(table.trips.len() > official.trips.len(), "{}", table.id);
     }
 }
+
+/// 001b SC-010: the current export publishes every arrival equal to its departure, so every stop
+/// time of the embedded snapshot, official and derived, has a known arrival equal to it.
+#[test]
+fn every_embedded_arrival_is_known_and_equal_to_its_departure() {
+    let snapshot = embedded();
+    let mut trips = [0, 0];
+    for table in &snapshot.timetables {
+        trips[usize::from(table.kind == "derived")] += table.trips.len();
+        for trip in &table.trips {
+            let departures: Vec<Option<i32>> = trip.times.iter().copied().map(Some).collect();
+            assert_eq!(trip.arrivals, departures, "trip {}", trip.id);
+        }
+    }
+    assert_eq!(trips, [979, 2842]);
+}

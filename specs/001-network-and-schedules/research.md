@@ -163,11 +163,19 @@ The team approved the NeTEx as the timetable source (ASM-25).
 
 - **Decision**: stop times are stored as whole seconds elapsed since local midnight of the service
   date, with values above 86400 for trips after midnight. Instants are computed with the IANA rules
-  for Europe/Lisbon, through the `chrono-tz` crate (new dependency in `core-api`). A local time that
-  does not exist moves forward by the gap, and an ambiguous one uses its first occurrence.
+  for Europe/Lisbon, through the `chrono-tz` crate (new dependency in `core-api`), by the GTFS rule:
+  local noon of the service date minus 12 hours, plus the elapsed seconds. Noon is never in a clock
+  change, so every instant is defined, and the gap between two times of a trip is always the gap
+  between their elapsed times. Revised on 2026-11-30 after André's review of #89: the first
+  decision (a local time that does not exist moves forward by the gap, an ambiguous one uses its
+  first occurrence) mapped a departure at 01:55 and an arrival at 02:05 on the spring date to
+  instants 50 minutes apart in the wrong order, and a consumer dropped the trip.
 - **Rationale**: elapsed time orders trips correctly across midnight (NET-018) and makes the decreasing
   check trivial. Seconds are kept because the NeTEx publishes them.
-- **Alternatives**: fixed offsets (wrong for half the year); stored UTC per day (rejected by ASM-09).
+- **Alternatives**: fixed offsets (wrong for half the year); stored UTC per day (rejected by ASM-09);
+  wall-clock times resolved one by one (the first decision: right on the clock, but durations
+  across a change can be an hour off or negative); marking such trips unavailable on change dates
+  (loses service the timetable publishes).
 
 ## R11. Holiday calendar (NET-010, ASM-22)
 

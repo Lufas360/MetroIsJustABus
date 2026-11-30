@@ -219,6 +219,117 @@ class PrecedenceTest(unittest.TestCase):
         self.assertFalse(out.exists())
 
 
+class ArrivalTest(unittest.TestCase):
+    """001b: arrivals kept next to departures, each with its own day offset (NET-030, R3, R4)."""
+
+    def test_an_arrival_and_its_departure_keep_their_own_day_offsets(self):
+        trip = builders.trip("31", "U1-out", "11", 86420)
+        trip["arrivals"] = [86380, trip["times"][1]]
+        run = Run(self, [trip])
+        self.assertEqual(run.status, 0, run.errors)
+        written = run.trips()[f"{URBAN}.wd.31"]
+        self.assertEqual(written["arrivals"][0], 86380)
+        self.assertEqual(written["times"][0], 86420)
+
+    def test_every_trip_has_one_arrival_per_stop_written_after_its_times(self):
+        run = Run(self, [short("7", HOUR8), short("8", HOUR8 + 3600)])
+        self.assertEqual(run.status, 0, run.errors)
+        for kind in ("official", "derived"):
+            for written in run.trips(kind).values():
+                self.assertEqual(list(written), ["id", "variant_id", "source_ref", "times", "arrivals"])
+                self.assertEqual(len(written["arrivals"]), len(written["times"]))
+
+
+class ImportRuleTest(unittest.TestCase):
+    """001b R4: passing times with a missing arrival, a missing departure, or neither (NET-030)."""
+
+    def test_a_passing_time_without_an_arrival_gives_none(self):
+        trip = builders.trip("31", "U1-out", "11", 6 * 3600)
+        trip["arrivals"] = [None, trip["times"][1]]
+        run = Run(self, [trip])
+        self.assertEqual(run.status, 0, run.errors)
+        self.assertEqual(run.trips()[f"{URBAN}.wd.31"]["arrivals"], [None, trip["times"][1]])
+        self.assertEqual([g for g in run.snapshot["gaps"] if g["subject"].startswith("trip:31:")], [])
+
+    def test_a_passing_time_without_a_departure_takes_the_arrival_and_is_recorded(self):
+        trip = builders.trip("31", "U1-out", "11", 6 * 3600)
+        trip["arrivals"] = list(trip["times"])
+        trip["times"] = [None, trip["times"][1]]
+        run = Run(self, [trip])
+        self.assertEqual(run.status, 0, run.errors)
+        written = run.trips()[f"{URBAN}.wd.31"]
+        self.assertEqual(written["times"][0], 6 * 3600)
+        self.assertEqual(written["arrivals"][0], 6 * 3600)
+        self.assertEqual(len(run.gap("trip:31:departure:1")), 1)
+        self.assertIn("trip:31:departure:1", run.errors)
+
+    def test_positions_count_after_the_excluded_stop_and_its_times_are_ignored(self):
+        # S1-full is a-up, b, alto, c, d; Alto de São João is excluded, so c is position 3.
+        trip = builders.trip("41", "S1-full", "11", 6 * 3600)
+        trip["arrivals"] = list(trip["times"])
+        trip["times"][2] = None
+        trip["arrivals"][2] = None
+        trip["times"][3] = None
+        run = Run(self, [trip])
+        self.assertEqual(run.status, 0, run.errors)
+        self.assertEqual(len(run.gap("trip:41:departure:3")), 1)
+
+    def test_a_passing_time_with_neither_time_stops_the_tool(self):
+        trip = builders.trip("31", "U1-out", "11", 6 * 3600)
+        trip["times"] = [None, trip["times"][1]]
+        trip["arrivals"] = [None, trip["times"][1]]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        args, out = builders.write_inputs(folder.name, netex_with([trip]))
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            build_snapshot.main(args + ["--pdf-reference", str(Path(folder.name) / "pdf")])
+        self.assertIn("31", errors.getvalue())
+        self.assertIn("Beta", errors.getvalue())
+        self.assertIn("HOW TO FIX", errors.getvalue())
+        self.assertFalse(out.exists())
+
+
+class ArrivalPrecedenceTest(unittest.TestCase):
+    """001b R5: the PDFs verify departures only, and a replaced departure clears its arrival."""
+
+    def test_a_difference_of_30_s_or_less_keeps_both_netex_times(self):
+        run = Run(self, [short("7", HOUR8 + 30)], [sub(1, P8)])
+        written = run.trips()[f"{SHORT}.wd.7"]
+        self.assertEqual(written["arrivals"], written["times"])
+        self.assertEqual([g for g in run.snapshot["gaps"] if ":arrival" in g["subject"]], [])
+
+    def test_a_replaced_departure_clears_only_that_arrival_and_is_recorded(self):
+        trip = short("7", HOUR8)
+        trip["times"] = [28800, 28920, 29100]
+        run = Run(self, [trip], [sub(1, P8)])
+        written = run.trips()[f"{SHORT}.wd.7"]
+        self.assertEqual(written["times"], [28800, 28920, 29040])
+        self.assertEqual(written["arrivals"], [28800, 28920, None])
+        self.assertEqual(len(run.gap("trip:7:arrival:3")), 1)
+        self.assertEqual(run.gap("trip:7:arrival:1"), [])
+
+    def test_an_urban_pdf_departure_clears_only_the_first_arrival(self):
+        run = PrecedenceTest.urban_run(self, "05:59", "24:12")
+        first = run.trips()[f"{URBAN}.wd.21"]
+        self.assertEqual(first["arrivals"], [None, 21720])
+        self.assertEqual(len(run.gap("trip:21:arrival:1")), 1)
+        self.assertIsNone(run.trips()[f"{URBAN}.wd.22"]["arrivals"][0])
+
+    def test_a_pdf_only_trip_has_every_arrival_unknown_and_one_gap(self):
+        run = Run(self, [], [sub(4, P8)])
+        self.assertEqual(run.trips()[f"{SHORT}.wd.p4"]["arrivals"], [None, None, None])
+        self.assertEqual(len(run.gap("trip:p4:arrivals")), 1)
+
+    def test_arrivals_take_no_part_in_recognising_a_renumbered_trip(self):
+        first = Run(self, [short("7", HOUR8)])
+        renumbered = short("70", HOUR8)
+        renumbered["arrivals"] = [t - 20 for t in renumbered["times"]]
+        second = Run(self, [renumbered], previous=first.snapshot)
+        self.assertEqual(list(second.trips()), [f"{SHORT}.wd.7"])
+        self.assertEqual(second.trips()[f"{SHORT}.wd.7"]["arrivals"], renumbered["arrivals"])
+
+
 class IdentifierTest(unittest.TestCase):
     def test_the_official_id_is_variant_day_and_trip_number(self):
         self.assertIn(f"{SHORT}.wd.7", Run(self, [short("7", HOUR8)]).trips())

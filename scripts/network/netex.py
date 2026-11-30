@@ -46,7 +46,7 @@ class Trip:
     source_ref: str
     pattern: Pattern
     service: str
-    # (stop base name, elapsed seconds) in travel order.
+    # (stop base name, departure, arrival or None) in elapsed seconds, in travel order (001b R4).
     times: list = field(default_factory=list)
 
 
@@ -72,6 +72,36 @@ def read_root(path):
 def seconds(clock, offset):
     hours, minutes, secs = (int(part) for part in clock.split(":"))
     return hours * 3600 + minutes * 60 + secs + 86400 * int(offset or 0)
+
+
+ARRIVAL_METHOD = (
+    "Arrivals come from ArrivalTime with ArrivalDayOffset, and departures from DepartureTime with "
+    "DepartureDayOffset. The PDFs publish one time per stop and are compared with departures only (001b)."
+)
+
+
+def passing_time(journey, ref, name, position, passing, reporter):
+    """(name, departure, arrival or None) of one passing time, by the rules of 001b R4."""
+    departure_text = text(passing, "DepartureTime")
+    arrival_text = text(passing, "ArrivalTime")
+    if departure_text is None and arrival_text is None:
+        report.stop(
+            f"Trip {ref or journey.get('id')} has no time at stop {name}.",
+            "A passing time needs an arrival or a departure.",
+            "Check this trip in the NeTEx file, or use another export.",
+        )
+    arrival = None if arrival_text is None else seconds(arrival_text, text(passing, "ArrivalDayOffset"))
+    if departure_text is None:
+        # A trip with no number is left out later with its own warning (R3), so no gap for it.
+        if ref is not None:
+            reporter.warn(
+                f"trip:{ref}:departure:{position}",
+                f"NeTEx trip {ref} publishes an arrival and no departure at stop {name}.",
+                "The departure takes the arrival (NET-030).",
+                SOURCE_ID,
+            )
+        return name, arrival, arrival
+    return name, seconds(departure_text, text(passing, "DepartureDayOffset")), arrival
 
 
 def read(path, config, reporter):
@@ -139,13 +169,13 @@ def read(path, config, reporter):
         pattern = patterns[journey.find(q("ServiceJourneyPatternRef")).get("ref")]
         references = journey.find(q("dayTypes"))
         service = services.get(references[0].get("ref")) if len(references) else None
+        ref = key_values(journey).get("gtfs:trip_id")
         times = []
         for passing in journey.find(q("passingTimes")):
             name = point_stop[passing.find(q("StopPointInJourneyPatternRef")).get("ref")]
+            # Excluded stops are skipped whatever times they have; positions count after them.
             if name not in EXCLUDED_STOPS:
-                times.append(
-                    (name, seconds(text(passing, "DepartureTime"), text(passing, "DepartureDayOffset")))
-                )
-        trips.append(Trip(key_values(journey).get("gtfs:trip_id"), pattern, service, times))
+                times.append(passing_time(journey, ref, name, len(times) + 1, passing, reporter))
+        trips.append(Trip(ref, pattern, service, times))
 
     return Netex(digest, colours, sorted(patterns.values(), key=lambda p: p.id), trips)
