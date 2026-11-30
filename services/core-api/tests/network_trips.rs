@@ -537,8 +537,9 @@ async fn a_duration_runs_from_a_departure_to_a_later_arrival_of_the_same_trip(po
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
 async fn a_duration_across_the_spring_change_is_measured_on_utc(pool: PgPool) {
     let mut snapshot = mini_snapshot();
-    // 2027-03-28 is a Sunday: 00:50 from s1-a, s1-b reached at 01:10, which does not exist and is
-    // shown as 02:10+01:00. On UTC the journey still takes 20 minutes.
+    // 2027-03-28 is a Sunday: 00:50 from s1-a, s1-b reached at 01:10, which does not exist on the
+    // clock. By the GTFS rule (NET-014) the service day counts from noon minus 12 hours, 23:00Z the
+    // day before, so 01:10 is 00:10Z, shown as 00:10 WET, and the journey takes 20 minutes.
     let trip = &mut snapshot.timetables[2].trips[0];
     assert_eq!(trip.id, "S1-out.sh.1");
     trip.times = vec![3_000, 3_600, 4_300];
@@ -548,7 +549,7 @@ async fn a_duration_across_the_spring_change_is_measured_on_utc(pool: PgPool) {
     let stops = &answer.stop_times;
     assert_eq!(
         rfc3339(stops[2].arrival_local).as_deref(),
-        Some("2027-03-28T02:10:00+01:00")
+        Some("2027-03-28T00:10:00+00:00")
     );
     assert_eq!(duration(&stops[0], &stops[2]).num_minutes(), 20);
 }

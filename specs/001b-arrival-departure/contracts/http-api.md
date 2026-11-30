@@ -40,7 +40,12 @@ duration = (B.arrival_at ?? B.expected_at) − A.expected_at
 ```
 
 A whole trip runs from its first to its last stop. Never combine stop times of two trips. Use the UTC
-fields, so a clock change does not add or remove an hour. Example: A `expected_at` 07:20:00Z, B
+fields, so a clock change does not add or remove an hour. Arrivals and departures follow the 001
+GTFS rule (local noon of the service date minus 12 hours, plus the elapsed time, NET-014,
+NET-033), so B's arrival is never an earlier instant than A's departure, and the duration across a
+clock change is the timetable's: on 2026-03-29 a departure at 01:55 at A and an arrival at 02:05 at
+B give 00:55Z and 01:05Z, 10 minutes. On that date the local times before the change read an hour
+off the timetable (00:55 for 01:55). Example: A `expected_at` 07:20:00Z, B
 `arrival_at` 08:24:00Z and `expected_at` 08:25:00Z → 64 minutes. With B's arrival `null`, the same
 trip gives 65 minutes, and the answer still shows the arrival as unknown. There is no duration field.
 

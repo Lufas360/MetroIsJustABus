@@ -199,10 +199,13 @@ every case where an arrival is unknown, with its reason.
 - A trip added from the PDFs only: every arrival on it is unknown.
 - An urban first or last trip whose PDF departure replaces the NeTEx one at the first stop: the other
   stops keep both NeTEx times; only the first stop's arrival becomes unknown.
-- Clock changes: arrival and departure each follow the 001 rule. Because a time in the spring gap
-  moves forward by an hour, an arrival in the gap can map to a later instant than a departure just
-  after it, as two consecutive stops already can in 001. Ordering is checked on elapsed time from the
-  start of the service date, not on instants.
+- Clock changes: arrival and departure each follow the 001 rule, local noon of the service date
+  minus 12 hours plus the elapsed time (NET-014, the GTFS rule). Instants keep the order and the
+  gaps of the elapsed times, so an arrival is never an earlier instant than the departure before
+  it, and a duration across the change is the timetable's (2026-03-29: departure 01:55 at A,
+  arrival 02:05 at B, 10 minutes). Ordering is checked on elapsed time from the start of the
+  service date. (Changed on 2026-11-30 after André's review of #89: under the earlier rule a time in
+  the spring gap moved forward by an hour, and that example gave −50 minutes.)
 - A new snapshot that changes only arrivals: the trip keeps its identifier and its times are replaced.
 - A data store upgraded but not yet loaded with a snapshot carrying arrivals: arrivals are unknown,
   never copied from departures.

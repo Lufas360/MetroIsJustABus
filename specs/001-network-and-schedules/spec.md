@@ -263,9 +263,14 @@ over 10-minute windows, and confirm that every exposure of it carries the derive
   or ends after midnight on the next calendar date, and even if that next date has another day
   type. A consultation for a date returns it only for its service date, last in the answer. The
   official tables contain trips that depart after midnight.
-- Clock changes: a timetable time that does not exist on the spring-forward date moves forward by
-  the size of the gap, and one that occurs twice on the autumn date uses its first occurrence. The
-  official Saturday tables run past 01:00, so both cases can occur.
+- Clock changes: every instant counts from local noon of the service date minus 12 hours (NET-014,
+  the GTFS rule), so each hour of timetable time is one real hour and a later time of a trip is
+  never an earlier instant. On a change date, times before the change are therefore an hour off
+  the wall clock: on the spring date 01:55 is 00:55 WET, and on the autumn date 00:30 is 01:30
+  WEST. A trip of the day before that runs past midnight counts from that day's noon, so it crosses
+  the change in real time. The official Saturday tables run past 01:00, so these cases occur.
+  (Changed on 2026-11-30 after André's review of #89: the earlier rule moved a time in the spring
+  gap forward by an hour and gave a negative duration between two stops.)
 - A date at the boundary between day types, evaluated in Europe/Lisbon time and not in UTC.
 - A public holiday on a working day or a Saturday uses the Sundays and holidays timetable, even
   where the NeTEx calendar assigns it another service.
@@ -387,7 +392,9 @@ over 10-minute windows, and confirm that every exposure of it carries the derive
   and traceable when the derived one is active.
 - **NET-014** (NFR-11): Timetable times MUST be held as Europe/Lisbon local times of a service date.
   Every concrete instant calculated from them MUST be stored in UTC and displayed in Europe/Lisbon
-  time. Timetables MUST NOT rely on an accelerated clock. A trip MUST belong to the service date of
+  time. The instant of a time is local noon of the service date minus 12 hours, plus the time's
+  elapsed seconds (the GTFS rule), so times along a trip never go backwards across a clock change.
+  Timetables MUST NOT rely on an accelerated clock. A trip MUST belong to the service date of
   the day-type table that lists it, including when it departs after midnight.
 - **NET-028** (FR-01.5, A-01): A timetable MUST hold the valid-from date the official PDFs publish,
   even where the NeTEx calendar starts earlier. A date before it MUST be answered as having no
