@@ -95,7 +95,7 @@ end the trip, and check disruptions, history and outbox rows (spec Story 1)
 - [X] T012 [P] [US1] Unit tests in `services/core-api/src/disruptions/rules.rs` (`#[cfg(test)]`) for the pure state machine: a crossing is "a delay change that takes the trip's current delay from 300 seconds or less, or unknown, to more than 300 seconds" (DIS-003); 299, 300, 301; unknown and negative delays; hold started by a delay at or below 300 and by `trip_ended` with `silence` or `vehicle_moved_on`, cancelled by a crossing, completed when entry times pass the hold; `last_stop` closes at once; reopen of the same id after a telemetry close (hold end, last stop) and a new disruption after an operator close, a closed takeover or `replaced_by`; no open after a dismissal; DIS-026 blocks only for an operator `cancellation` or `delay` with the trip's planned trip id and a period covering the entry time; net result of a batch (SC-001, SC-010)
 - [X] T013 [P] [US1] Feed tests in `services/core-api/tests/disruptions_feed.rs`: an insert into `trip_delay_log` marks the trip in the same transaction and a rolled-back insert leaves no mark; the seq-11 race on two connections (005 has read to 10, 004 commits 11 before the conditional delete): the mark stays with `latest_seq` 11 and `first_pending_at` moves to 11's `created_at`; a worker stopped while entries for an open automatic disruption commit with `created_at` days in the past, then restarted: they are applied and it closes; 150 unread entries applied in one transaction; two workers in parallel apply each entry once (`SKIP LOCKED`); a crash before commit leaves cursor and mark unchanged; backfill: insert entries, delete their marks, call `disruption_feed_backfill()` and expect one mark per trip with `max(seq)` and `min(created_at)` (R2; no partial migration run, since `sqlx::migrate::Migrator`'s fields are `#[doc(hidden)]` and semver-exempt in sqlx-core 0.8.6)
 - [X] T014 [P] [US1] Scenario tests in `services/core-api/tests/disruptions_auto.rs` for every row of quickstart section 2 (Story 1 scenarios 1 to 11): one disruption and one `active` outbox row on 240 to 301 with scope the planned trip id and `source` telemetry; 20 changes above 300 add no outbox row (SC-005); dip within the hold publishes nothing; completed hold publishes one `closed` and a later 305 reopens the same id; `silence` then `trip_activated` at 320 within the hold publishes nothing; a backlog that opens and closes publishes nothing (DIS-007); a backlog 301 then 250 read in one batch, never published, publishes nothing while the hold runs, nothing when it completes, and `active` if a later 320 cancels it (R3 "Never published yet"); without any backlog, 301 then 250 applied in the same worker pass also publishes nothing, which is intentional (DIS-007) and fixed by this test; a reopen after a completed hold keeps the id, sets `starts_at` to the reopen time and clears `ends_at`, with the earlier period in `disruption_changes`; the generated description is "Trip delayed by more than 5 minutes." and `delay_minutes` is rounded up
-- [ ] T015 [P] [US1] Event tests in `services/core-api/tests/disruptions_events.rs`: outbox payloads deserialize as `DisruptionChanged` version 1 with `starts_at` set and `ends_at` set on the closed event; with NATS stopped, disruptions are still created and every event is published after NATS returns (count before and after, SC-009, NFR-13)
+- [X] T015 [P] [US1] Event tests in `services/core-api/tests/disruptions_events.rs`: outbox payloads deserialize as `DisruptionChanged` version 1 with `starts_at` set and `ends_at` set on the closed event; with NATS stopped, disruptions are still created and every event is published after NATS returns (count before and after, SC-009, NFR-13)
 
 ### Implementation for User Story 1
 
@@ -134,10 +134,10 @@ closed) and read the list with each filter (spec Story 2)
   modules `feed`, `auto`, `events`, `read` and `support`), not the separate
   `tests/disruptions_*.rs` files named above. Reason: 004 merged its tests into one binary because
   separate binaries filled the CI runner's disk on #66 (`tests/live/main.rs`).
-- T015 is open: its NATS-outage half (every event published after NATS returns) needs a running
-  relay and stream. As in the purchase tests, the outbox is only a table here; the case is left to
-  the Compose scenario (T040). What runs: payloads, period fields, event ids, and events waiting in
-  the outbox with no relay.
+- T015's NATS-outage half (every event published after NATS returns) needs a running relay and
+  stream. As in the purchase tests, the outbox is only a table here; the case is checked by the
+  Compose scenario (T040, done 2026-11-30, see Phase 7 notes). What runs here: payloads, period
+  fields, event ids, and events waiting in the outbox with no relay.
 - `0009` allows `ends_at = starts_at` for automatic disruptions only: 004 logs `delay_changed` and
   `trip_ended` for a last stop in one transaction with one `created_at`, so a disruption can open
   and close at the same instant. Staff input keeps `ends_at > starts_at` (DIS-008).
@@ -258,13 +258,59 @@ merges (Working rules)
 
 ## Phase 7: Polish and cross-cutting concerns
 
-- [ ] T040 [P] Write `scripts/disruptions_e2e.py`: on Compose, delay a bus by more than 5 minutes through the simulator control API, then check the passenger list, the staff list and, with notifications running, the inbox entry (008); record the time from the stop event to the list entry for SC-002, or print `not measured` when a step cannot run
-- [ ] T041 [P] Document `DISRUPTIONS_CLOSE_HOLD_SECONDS` and `DISRUPTIONS_LAG_THRESHOLD_SECONDS` with their defaults and meaning in `README.md`
-- [ ] T042 [P] Prepare the 004 contract line for the 004 branch's final rebase: "each insert into `trip_delay_log` also marks its dated trip pending for 005, in the same transaction (005 migration `0009`)", to be added to `specs/004-live-tracking-delays/contracts/delay-feed.md` on `004-live-tracking-delays` (plan.md), and list it in the PR description; do not edit it from this branch
-- [ ] T043 [P] Write the 008 notice for the PR description: `starts_at` and `ends_at` added to `DisruptionChanged`, version 1, and the publication rules of `specs/005-disruptions/contracts/events.md` (ASM-06); record in the PR whether 008 (Ivo) has a consumer test deserializing payloads with and without `starts_at` and `ends_at` (constitution III, consumer side), and if not, the date it was asked for
-- [ ] T044 Run every check of quickstart sections 1 to 7 (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo build --workspace --locked`, `cargo test -p core-api --test live --locked`, `docker compose up --build -d --wait` with a distinct `-p` and `IMAGE_TAG`, `python3 scripts/smoke.py`, `python3 scripts/disruptions_e2e.py`) and record each result; anything blocked by the environment is reported as unverified
-- [ ] T045 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections and the owner's review; elapsed times `not measured` unless measured
-- [ ] T046 Before merging, re-check the migration numbers (R15): if `0009` or `0010` is taken on `main`, or 004's migration was renumbered above them, renumber 005's files so they stay after 004's, never after merging
+- [X] T040 [P] Write `scripts/disruptions_e2e.py`: on Compose, delay a bus by more than 5 minutes through the simulator control API, then check the passenger list, the staff list and, with notifications running, the inbox entry (008); record the time from the stop event to the list entry for SC-002, or print `not measured` when a step cannot run
+- [X] T041 [P] Document `DISRUPTIONS_CLOSE_HOLD_SECONDS` and `DISRUPTIONS_LAG_THRESHOLD_SECONDS` with their defaults and meaning in `README.md`
+- [X] T042 [P] Prepare the 004 contract line for the 004 branch's final rebase: "each insert into `trip_delay_log` also marks its dated trip pending for 005, in the same transaction (005 migration `0009`)", to be added to `specs/004-live-tracking-delays/contracts/delay-feed.md` on `004-live-tracking-delays` (plan.md), and list it in the PR description; do not edit it from this branch
+- [X] T043 [P] Write the 008 notice for the PR description: `starts_at` and `ends_at` added to `DisruptionChanged`, version 1, and the publication rules of `specs/005-disruptions/contracts/events.md` (ASM-06); record in the PR whether 008 (Ivo) has a consumer test deserializing payloads with and without `starts_at` and `ends_at` (constitution III, consumer side), and if not, the date it was asked for
+- [X] T044 Run every check of quickstart sections 1 to 7 (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo build --workspace --locked`, `cargo test -p core-api --test live --locked`, `docker compose up --build -d --wait` with a distinct `-p` and `IMAGE_TAG`, `python3 scripts/smoke.py`, `python3 scripts/disruptions_e2e.py`) and record each result; anything blocked by the environment is reported as unverified
+- [X] T045 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections and the owner's review; elapsed times `not measured` unless measured
+- [X] T046 Before merging, re-check the migration numbers (R15): if `0009` or `0010` is taken on `main`, or 004's migration was renumbered above them, renumber 005's files so they stay after 004's, never after merging
+
+**Implementation notes (Phase 7, 2026-11-30)**:
+
+- Started after `but pull` put the stack on `main` with 004 merged (#65, #66): the two 004 branches
+  were integrated, and the 005 commits rebased with identical patches.
+- T040: `scripts/disruptions_e2e.py`. The simulator's fault route still answers `501` on `main` (its
+  control API is in #56), so the bus is delayed by posting a stop event through the gateway, as
+  `scripts/live_e2e.py` does (owner's instruction). Notifications on `main` answers `501` for its
+  inbox and does not consume disruption events (FR-33, FR-34), so the inbox check prints "not
+  verified" and the script exits 2. Two runs on Compose (`-p metro-005`, `IMAGE_TAG=005`): 0
+  failed, 1 not verified each; SC-002 measured 1.1 s and 0.8 s from the stop event to the list entry
+  (illustrative target 10 s); with NATS and notifications stopped, an operator disruption was
+  created, listed and closed, its two events waited in the outbox and were published after NATS
+  returned. This closes T015's NATS half.
+- T041: a "Disruptions" section in `README.md` with both settings and the script.
+- T042: 004 is on `main`, so the line is guarantee 6 of
+  `specs/004-live-tracking-delays/contracts/delay-feed.md`, edited on this branch (owner's
+  instruction, replacing "do not edit it from this branch"). The PR-description line is drafted for
+  the owner, not posted.
+- T043: the 008 notice is already in the #90 description. #83 (008) holds documents only and has no
+  consumer test for `starts_at` and `ends_at`, and `specs/008-notifications-inbox/contracts/events.md`
+  does not list them; the request to Ivo is drafted as a #83 comment for the owner, not sent, so no
+  date asked is recorded yet.
+- T044: `cargo fmt --check` and Clippy `-D warnings` clean; `cargo test --workspace --locked
+  --no-fail-fast` 57 suites, 749 passed, 0 failed (live binary 62, disruptions 85); `cargo build`;
+  Compose up with migrations 1 to 10, `smoke.py` passed, `disruptions_e2e.py` as in T040.
+- T046: on `main` (`81d5161`) the migrations are `0001` to `0008`, so `0009` and `0010` are free.
+  Of the open PRs only #77 adds one (`0007_ticket_validation.sql`, which clashes with `main`'s
+  `0007` and renumbers when it merges). Repeat before merging if `main` moves.
+- Mutation testing with cargo-mutants 27.1.0 (owner-authorised) on
+  `services/core-api/src/disruptions/`, 295 mutants. First run with 3 jobs and only the
+  `disruptions` binary: 176 caught, 59 missed, 18 timeouts, 42 unviable, in 1 h 35 min. sqlx 0.8
+  names test databases after the test, so parallel jobs running one test drop each other's
+  database: a 3-job "caught" can be a collision, not a failing assertion (two such were found). A
+  1-job run was stopped by the owner at 150 of 295 (122 caught, 12 missed, 16 unviable, 1 h 56 min);
+  it found the two collisions (the `telemetry` and `line` arms of the staff query). Across the runs
+  63 distinct mutants survived: 10 are caught by the library unit tests (`mod.rs`, `rules.rs`, one
+  `||` in `parse_passenger_query`; re-checked with the library tests, which use no database); 47 are
+  caught by 19 tests added to `tests/disruptions/` (`operator`, `auto`, `read`), each shown by
+  re-running only the survivors with 1 job (48 of 49 caught in 22 min); 6 are equivalent:
+  `unauthenticated` (the access layer guarantees an account and role on staff routes), and five
+  `||` to `&&` in `publish`, `apply_trip` and `update_automatic`, because an automatic
+  disruption's period only changes together with its status (rules: close sets status and end,
+  reopen sets status, start and end), timers never change an operator disruption's period, and only
+  staff edits (which always publish) change scopes. One test added while checking, a period that
+  ends on its own, covers a case the existing period test bypassed by moving `ends_at` in SQL.
 - [ ] T047 When the reviews of T001 are in, tick 005 Spec and Plan in `docs/team-plan.md` in the PR that delivers them, and Built only after the implementation merges with CI green and the evidence row (team plan, Progress tracker)
 
 ---
