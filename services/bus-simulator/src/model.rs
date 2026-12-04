@@ -1,10 +1,15 @@
 use chrono::{DateTime, Utc};
 use contracts::{
-    network::{Trip, Variant},
+    network::{StopTime, Trip, Variant},
     telemetry::TelemetryMessage,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// Planned arrival instant at a stop, falling back to departure when 001 has no arrival (001b).
+pub fn stop_arrival(stop: &StopTime) -> DateTime<Utc> {
+    stop.arrival_at.unwrap_or(stop.expected_at)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Journey {
@@ -60,6 +65,8 @@ pub struct VehicleState {
     pub sequence: i64,
     pub journey: Option<Journey>,
     pub next_stop: usize,
+    #[serde(default)]
+    pub arrived_at_next_stop: bool,
     pub onboard: u32,
     pub delay_ms: i64,
     pub fault: Option<Fault>,

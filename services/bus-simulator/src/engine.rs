@@ -1,7 +1,7 @@
 //! Deterministic real-clock motion and door fixtures (FR-09/10/11/16, FR-30).
 use crate::{
     geometry::Geometry,
-    model::{FaultRequest, Journey, VehicleState},
+    model::{FaultRequest, Journey, VehicleState, stop_arrival},
 };
 use chrono::{DateTime, Utc};
 use contracts::telemetry::{
@@ -79,6 +79,7 @@ pub fn advance(
         };
         s.journey = Some(run);
         s.next_stop = 0;
+        s.arrived_at_next_stop = false;
         s.onboard = 0;
         s.delay_ms = 0;
         out.push(TelemetryMessage::Status(VehicleStatusReport {
@@ -90,20 +91,28 @@ pub fn advance(
     }
     let j = s.journey.as_ref().expect("assigned");
     let trip_id = &j.trip.dated_trip_id;
-    let effective = now - chrono::Duration::milliseconds(s.delay_ms);
+    let delay = chrono::Duration::milliseconds(s.delay_ms);
+    let effective = now - delay;
     while let Some(stop) = j.trip.stop_times.get(s.next_stop) {
+        if !s.arrived_at_next_stop {
+            let arrival = stop_arrival(stop);
+            if arrival > effective {
+                break;
+            }
+            out.push(TelemetryMessage::Stop(StopEvent {
+                vehicle_id: id.into(),
+                trip_id: trip_id.clone(),
+                stop_id: stop.stop_id.clone(),
+                event: StopEventKind::Arrival,
+                recorded_at: arrival + delay,
+                sequence: 0,
+            }));
+            s.arrived_at_next_stop = true;
+        }
         if stop.expected_at > effective {
             break;
         }
-        let at = stop.expected_at + chrono::Duration::milliseconds(s.delay_ms);
-        out.push(TelemetryMessage::Stop(StopEvent {
-            vehicle_id: id.into(),
-            trip_id: trip_id.clone(),
-            stop_id: stop.stop_id.clone(),
-            event: StopEventKind::Arrival,
-            recorded_at: at,
-            sequence: 0,
-        }));
+        let departure = stop.expected_at + delay;
         let (boarded, alighted) = door_counts(s.next_stop, j.trip.stop_times.len(), s.onboard);
         s.onboard = s.onboard - alighted + boarded;
         out.push(TelemetryMessage::PassengerCount(PassengerCount {
@@ -112,7 +121,7 @@ pub fn advance(
             stop_id: stop.stop_id.clone(),
             boarded,
             alighted,
-            recorded_at: at,
+            recorded_at: departure,
             sequence: 0,
         }));
         out.push(TelemetryMessage::Stop(StopEvent {
@@ -120,19 +129,20 @@ pub fn advance(
             trip_id: trip_id.clone(),
             stop_id: stop.stop_id.clone(),
             event: StopEventKind::Departure,
-            recorded_at: at,
+            recorded_at: departure,
             sequence: 0,
         }));
         s.next_stop += 1;
+        s.arrived_at_next_stop = false;
     }
     let n = s.next_stop.min(j.distances.len() - 1);
-    let d = if n == 0 {
-        j.distances[0]
+    let d = if s.arrived_at_next_stop || n == 0 || s.next_stop == j.trip.stop_times.len() {
+        j.distances[n]
     } else {
         let a = &j.trip.stop_times[n - 1];
         let b = &j.trip.stop_times[n];
-        let span = b
-            .expected_at
+        let b_arrival = stop_arrival(b);
+        let span = b_arrival
             .signed_duration_since(a.expected_at)
             .num_milliseconds();
         let t = if span > 0 {
@@ -161,6 +171,7 @@ pub fn advance(
     }));
     if s.next_stop == j.trip.stop_times.len() {
         s.journey = None;
+        s.arrived_at_next_stop = false;
         out.push(TelemetryMessage::Status(VehicleStatusReport {
             vehicle_id: id.into(),
             status: VehicleStatus::OutOfService,
