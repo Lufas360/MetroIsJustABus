@@ -6,7 +6,9 @@ set -euo pipefail
 
 ALLOWED_REPOSITORY="Lufas360/MetroIsJustABus"
 ALLOWED_EVENT_NAME="push"
-ALLOWED_REF="refs/heads/main"
+# Each host sets the branch it deploys in its systemd drop-in (ADR 0005): staging develop, production main.
+ALLOWED_REF="${METRO_RUNNER_ALLOWED_REF:-refs/heads/main}"
+case "$ALLOWED_REF" in refs/heads/main|refs/heads/develop) ;; *) echo "runner job-started hook: METRO_RUNNER_ALLOWED_REF must be refs/heads/main or refs/heads/develop" >&2; exit 1 ;; esac
 
 repo="${GITHUB_REPOSITORY:-}"
 event="${GITHUB_EVENT_NAME:-}"
