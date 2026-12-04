@@ -1,0 +1,5 @@
+scripts:
+  # New workspaces connect the DEI VPN and check SSH to the staging/production VMs.
+  # Non-fatal so workspaces still start off the DEI network or on another machine.
+  setup: |
+    bash scripts/vm-connect.sh || echo "vm-connect: VMs not reachable; run scripts/vm-connect.sh when needed"

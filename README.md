@@ -203,7 +203,8 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
 CI works without deployment infrastructure. The deployment job is disabled until
 the runner and variables are configured. Production deployment is a documented
 next step, not an implemented workflow. GitHub Pages cannot host these backend
-processes. See [infrastructure setup](docs/infrastructure.md).
+processes. See [infrastructure setup](docs/infrastructure.md) and the
+[DEI VM setup](docs/vm-setup.md) for the running staging deployment.
 
 ## Start the project work
 
