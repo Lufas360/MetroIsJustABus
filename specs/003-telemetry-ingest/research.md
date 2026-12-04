@@ -25,6 +25,13 @@ seconds and may replay the original identity after a lost acknowledgement. Fault
 use transaction-scoped key locks plus vehicle row locks. The pool stays capped at ten.
 PostgreSQL tests exercise competing engines, queue claims, rollback and idempotency.
 
+The implemented upgrade range floor uses UTC epoch milliseconds only as a minimum
+when registering a vehicle; per-event allocation is still transactional and the stored
+maximum prevents a backward clock from lowering it. Pending message identities are
+never rewritten. This avoids collisions with the old scaffold's small in-memory
+counter without adding an epoch wire field. Losing/restoring the journal requires an
+explicit recovery decision or a new device identity.
+
 ## R3: Preserve v1 and separate position ordering from operational history
 
 Keep existing event id/fields/subjects. Set envelope occurred_at from recorded_at for

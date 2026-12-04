@@ -1,10 +1,11 @@
 """FR-12/16: real local simulator controls, restart and pending-delivery recovery.
 
-Run with the same Compose project/ports as the stack. --outages stops/restarts only
+Run with the same COMPOSE_FILE, project, IMAGE_TAG and ports as the stack. --outages stops/restarts only
 that project's gateway/simulator and exercises a >30-second offline fault when a
 scheduled bus is active. No clock acceleration or fabricated production trips.
 """
 import argparse
+import json
 import os
 import subprocess
 import time
@@ -45,10 +46,31 @@ def compose(*args):
     subprocess.run(['docker', 'compose', *args], check=True, capture_output=True, timeout=90)
 
 
+def validate_compose_service(service, image, port, records):
+    assert len(records) == 1, f'{service}: use an isolated one-instance test project'
+    record = records[0]
+    assert record.get('Image') == image, f'{service}: running image differs from Compose; set the tested IMAGE_TAG/COMPOSE_FILE'
+    assert any(int(p.get('PublishedPort', 0)) == port for p in record.get('Publishers') or []), f'{service}: published port differs from the test API target'
+
+
+def check_compose_context():
+    config = json.loads(subprocess.run(['docker', 'compose', 'config', '--format', 'json'], check=True, capture_output=True, text=True).stdout)
+    for service, variable, default in [('telemetry-gateway', 'GATEWAY_PORT', '8083'), ('bus-simulator', 'SIMULATOR_PORT', '8084')]:
+        raw = subprocess.run(['docker', 'compose', 'ps', '--format', 'json', service], check=True, capture_output=True, text=True).stdout.strip()
+        try:
+            parsed = json.loads(raw)
+            records = [parsed] if isinstance(parsed, dict) else parsed
+        except json.JSONDecodeError:
+            records = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        validate_compose_service(service, config['services'][service]['image'], int(os.environ.get(variable, default)), records)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--outages', action='store_true')
     args = parser.parse_args()
+    if args.outages:
+        check_compose_context()
     eventually('simulator ready with real schedule data', lambda: call('GET', SIM + '/readyz')[0] == 200)
     assert call('GET', SIM + '/api/v1/vehicles')[0] == 401
     values = fleet()

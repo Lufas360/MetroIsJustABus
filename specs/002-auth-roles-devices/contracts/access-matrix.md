@@ -63,7 +63,7 @@ Miguel approved the two trip rows on #65 (2026-11-14) and the `GET /api/v1/live`
 | notifications: `GET /healthz`, `GET /readyz` | P | none |
 | telemetry-gateway: telemetry ingest | Dv(bus) | `POST /internal/v1/device-keys/verify`, 120 s cache, `device_id` equals `vehicle_id` |
 | payment-mock: charge endpoint | not an end-user route | `core-api` is the intended caller; Compose's shared network does not enforce caller identity |
-| bus-simulator: control API | not an end-user route | out of scope for 002; decision for 003/Luís |
+| bus-simulator: `GET /api/v1/vehicles`, `POST /api/v1/vehicles/{id}/faults` | Svc | 003/Luís: `X-Service-Token`, no nginx route; shared-auth review pending |
 
 ## Rules the table encodes
 
