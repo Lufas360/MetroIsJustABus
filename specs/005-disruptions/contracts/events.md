@@ -16,8 +16,7 @@ notifications (008). Requirements: DIS-015 to DIS-018, FR-34. Type
   "source": "telemetry",
   "delay_minutes": 6,
   "description": "Trip delayed by more than 5 minutes.",
-  "starts_at": "2026-12-01T08:21:40Z",
-  "ends_at": null
+  "starts_at": "2026-12-01T08:21:40Z"
 }
 ```
 
