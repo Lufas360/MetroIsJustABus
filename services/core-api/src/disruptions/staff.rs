@@ -74,6 +74,19 @@ pub enum Outcome {
 // ---------------------------------------------------------------------------------------------
 // Validation (DIS-008, DIS-025)
 
+/// The input with its times at the store's precision. PostgreSQL keeps microseconds and a request
+/// may carry nanoseconds, so every check and comparison works on what will be stored: a period
+/// shorter than a microsecond is refused as invalid instead of failing the database check, and a
+/// save that repeats the stored times changes nothing (Luís's review of #93, 2026-12-04).
+fn at_store_precision(input: &DisruptionInput) -> DisruptionInput {
+    use chrono::SubsecRound;
+    DisruptionInput {
+        starts_at: input.starts_at.trunc_subsecs(6),
+        ends_at: input.ends_at.map(|end| end.trunc_subsecs(6)),
+        ..input.clone()
+    }
+}
+
 fn validate(input: &DisruptionInput) -> Result<(), StaffError> {
     let invalid = |message: &str| Err(StaffError::Invalid(message.to_owned()));
     let characters = input.description.chars().count();
@@ -265,6 +278,7 @@ pub async fn create(
     key: Uuid,
     input: &DisruptionInput,
 ) -> Result<Outcome, StaffError> {
+    let input = &at_store_precision(input);
     validate(input)?;
     let digest = request_sha256(input)?;
     loop {
@@ -373,7 +387,7 @@ pub async fn edit(
     if stored.status == DisruptionStatus::Dismissed {
         return Err(StaffError::DismissedIsFinal);
     }
-    let input = &edit.input;
+    let input = &at_store_precision(&edit.input);
     let status = match edit.status {
         None => stored.status,
         Some(DisruptionStatus::Active) => DisruptionStatus::Active,

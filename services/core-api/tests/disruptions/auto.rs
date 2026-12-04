@@ -213,7 +213,7 @@ async fn a_backlog_ending_in_a_running_hold_waits_and_a_later_crossing_publishes
         events(&pool).await.is_empty(),
         "nothing while the hold runs"
     );
-    delay(&pool, 320, chrono::Utc::now()).await;
+    delay(&pool, 320, now_micros()).await;
     pass(&pool).await;
     assert_eq!(statuses(&events(&pool).await), [DisruptionStatus::Active]);
 }

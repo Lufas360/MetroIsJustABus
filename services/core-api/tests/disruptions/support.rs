@@ -1,7 +1,7 @@
 //! Helpers for the 005 tests: 004 rows written directly in SQL (the feed contract is the table,
 //! 004 delay-feed.md), worker passes one at a time, and the outbox read back as events.
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 use contracts::{
     Envelope,
     core_events::{DisruptionChanged, DisruptionScope},
@@ -15,8 +15,15 @@ pub use crate::common::live::{MONDAY, S1_TRIP, load_network};
 /// The planned trip of [`S1_TRIP`].
 pub const S1_PLANNED: &str = "S1-out.wd.1";
 
+/// The current time at PostgreSQL's precision. Linux clocks give nanoseconds and `timestamptz`
+/// keeps microseconds, so a time a test writes and reads back must be truncated first (Luís's
+/// review of #93; macOS clocks give microseconds, which hid it).
+pub fn now_micros() -> DateTime<Utc> {
+    Utc::now().trunc_subsecs(6)
+}
+
 pub fn ago(minutes: i64) -> DateTime<Utc> {
-    Utc::now() - Duration::minutes(minutes)
+    now_micros() - Duration::minutes(minutes)
 }
 
 /// A `live_trips` row, as 004 writes it when a dated trip becomes active.

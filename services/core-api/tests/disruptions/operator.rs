@@ -319,9 +319,9 @@ async fn a_takeover_stays_active_and_blocks_new_automatic_ones_until_closed(pool
         staff.action(id, "close", version).await.status,
         StatusCode::OK
     );
-    delay(&pool, 200, chrono::Utc::now()).await;
+    delay(&pool, 200, now_micros()).await;
     pass(&pool).await;
-    delay(&pool, 420, chrono::Utc::now()).await;
+    delay(&pool, 420, now_micros()).await;
     pass(&pool).await;
     let rows = automatic(&pool, S1_TRIP).await;
     assert_eq!(rows.len(), 2);
@@ -475,9 +475,9 @@ async fn a_started_trip_cancellation_closes_the_open_automatic_one_and_blocks_cr
     );
     assert_eq!(events.len(), 3);
     // While the cancellation covers the trip, crossings open nothing (DIS-026).
-    delay(&pool, 200, chrono::Utc::now()).await;
+    delay(&pool, 200, now_micros()).await;
     pass(&pool).await;
-    delay(&pool, 450, chrono::Utc::now()).await;
+    delay(&pool, 450, now_micros()).await;
     pass(&pool).await;
     assert_eq!(automatic(&pool, S1_TRIP).await.len(), 1);
 }
@@ -1272,7 +1272,7 @@ async fn a_period_that_ends_on_its_own_publishes_the_close(pool: PgPool) {
     setup(&pool).await;
     let staff = staff(&pool).await;
     let mut request = body("other", json!([{ "kind": "line", "id": "U1" }]), ago(10));
-    request["ends_at"] = json!(chrono::Utc::now() + chrono::Duration::seconds(2));
+    request["ends_at"] = json!(now_micros() + chrono::Duration::seconds(2));
     let created = staff.create(Uuid::new_v4(), request).await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -1310,4 +1310,55 @@ async fn a_scope_id_of_64_characters_is_accepted(pool: PgPool) {
         )
         .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Times at the store's precision (Luís's review of #93, 2026-12-04). PostgreSQL keeps
+// microseconds; a request may carry nanoseconds.
+
+/// A period shorter than a microsecond is refused as invalid, not stored and failed by the
+/// database check (`503`).
+#[sqlx::test]
+async fn a_period_shorter_than_a_microsecond_is_refused_as_invalid(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let request = json!({
+        "kind": "other",
+        "scopes": [{ "kind": "line", "id": "U1" }],
+        "description": "Operator notice",
+        "starts_at": "2026-12-01T08:00:00.000000100Z",
+        "ends_at": "2026-12-01T08:00:00.000000900Z",
+    });
+    let reply = staff.create(Uuid::new_v4(), request).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        reply.json
+    );
+    assert_eq!(reply.json["message"], "ends_at must be after starts_at");
+}
+
+/// A save that repeats the stored times with more digits than the store keeps changes nothing:
+/// no new version and no event.
+#[sqlx::test]
+async fn a_save_repeating_the_stored_times_in_nanoseconds_changes_nothing(pool: PgPool) {
+    setup(&pool).await;
+    let staff = staff(&pool).await;
+    let mut request = body("other", json!([{ "kind": "line", "id": "U1" }]), ago(10));
+    request["starts_at"] = json!("2026-12-01T08:00:00.123456Z");
+    request["ends_at"] = json!("2099-12-01T08:00:00.654321Z");
+    let created = staff.create(Uuid::new_v4(), request).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+    let repeat = edit(
+        &created.json,
+        json!({
+            "starts_at": "2026-12-01T08:00:00.123456789Z",
+            "ends_at": "2099-12-01T08:00:00.654321999Z",
+        }),
+    );
+    let saved = staff.put(id_of(&created), repeat).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.json);
+    assert_eq!(saved.json["version"], 1, "{}", saved.json);
+    assert_eq!(events(&pool).await.len(), 1);
 }
