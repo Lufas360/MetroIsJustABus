@@ -7,7 +7,7 @@
 -            result = subprocess.run(['docker', 'exec', name, 'pg_isready', '-U', 'metro', '-d', 'core'], capture_output=True)
 +            # The image's temporary init server listens only on a Unix socket.
 +            # Probe SQL over TCP so initialization has finished before provisioning.
-+            result = subprocess.run(['docker', 'exec', name, 'psql', '-h', '127.0.0.1',
++            result = subprocess.run(['docker', 'exec', '-e', 'PGPASSWORD=metro', name, 'psql', '-h', '127.0.0.1',
 +                                     '-U', 'metro', '-d', 'postgres', '-tAc', 'SELECT 1'],
 +                                    capture_output=True, text=True)
              if result.returncode == 0:

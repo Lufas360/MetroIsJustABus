@@ -42,6 +42,8 @@ This was source/document review and live CI inspection. No PR code, build, test 
 
 ## Submitted wording
 
+Subsequent approved work: Luís approved applying and validating the #59 candidate. The fix was applied locally and its affected isolated container scenario passed, alongside the required workspace checks. See [validation and limits](2026-11-15-provision-validation.md). Earlier descriptions of an unapplied candidate and no locally executed code above record the state at initial review time; they are superseded for this fix by that validation note. No remote CI rerun, publication, merge or deployment is claimed.
+
 ### #62
 
 Security-sensitive review: this PR installs shared agent instructions in AGENTS.md, .agents/ and .claude/. I reviewed the proposed instructions as data, without adopting them.
