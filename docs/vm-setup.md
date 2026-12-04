@@ -11,7 +11,7 @@ Passwords and secrets are deliberately not in this file.
 | Staging | DEI private network | `metro-staging` | Development environment; its GitHub runner deploys every push to `main` (see *CI/CD*) |
 | Production | DEI private network | `metro-prod` | Production environment (see *CI/CD* for how releases reach it) |
 
-Both: Ubuntu 22.04.5 x86-64, 2 vCPU, 3.8 GiB RAM, 12 GB disk (about 2.6 GB free on staging
+Both: Ubuntu 22.04.5 x86-64, 2 vCPU, 3.8 GiB RAM, 12 GB disk (about 2.6 GB free on each
 after the first deploy). The machines sit on DEI's private network: they can reach the
 internet, but nothing on the internet can reach them.
 
@@ -51,11 +51,11 @@ internet, but nothing on the internet can reach them.
 | Item | Staging | Production |
 | --- | --- | --- |
 | Docker Engine + Compose plugin | official Docker apt repo (29.10 / Compose 5.8) | same |
-| `metro-runner` user | runs the GitHub runner; groups `docker` | created; groups `docker` |
+| `metro-runner` user | runs the GitHub runner; groups `docker` | same |
 | Operator user | groups `docker`, `metro-runner` | same |
-| State directory | `/srv/metroisjustabus/staging` (`metro-runner`, setgid group) | `/srv/metroisjustabus/production` (empty) |
-| Host env file | `/srv/metroisjustabus/staging/metro.env` (mode 640) | not created |
-| GitHub runner | `/home/metro-runner/actions-runner`, systemd unit `actions.runner.Lufas360-MetroIsJustABus.metro-staging` | none |
+| State directory | `/srv/metroisjustabus/staging` (`metro-runner`, setgid group) | `/srv/metroisjustabus/production` (same layout) |
+| Host env file | `/srv/metroisjustabus/staging/metro.env` (mode 640) | `/srv/metroisjustabus/production/metro.env` (mode 640) |
+| GitHub runner | `/home/metro-runner/actions-runner`, systemd unit `actions.runner.Lufas360-MetroIsJustABus.metro-staging`, label `metro-dev` | same path, unit `...metro-prod`, label `metro-prod` |
 
 State directory contents (written by `scripts/deploy.sh`): `current-sha` (deployed commit),
 `compose-<sha>.yaml` (Compose file of each deployed commit, used for rollback) and
@@ -63,11 +63,20 @@ State directory contents (written by `scripts/deploy.sh`): `current-sha` (deploy
 
 **`metro.env`** holds the staging values for Compose: `BIND_HOST=127.0.0.1`,
 `LOG_FORMAT=json`, random 32-byte values for `POSTGRES_PASSWORD`, `AUTH_SESSION_SECRET`,
-`AUTH_SERVICE_TOKEN`, `AUDIT_FINGERPRINT_SECRET` and `PURCHASE_FINGERPRINT_SECRET`, and
+`AUTH_SERVICE_TOKEN`, `AUDIT_FINGERPRINT_SECRET`, `PURCHASE_FINGERPRINT_SECRET` and
+`QR_SIGNING_SECRET` (at least 32 bytes; required in production once feature 007 merges), and
 `SEED_DEV_IDENTITIES=true`. Staging therefore runs core-api in **development mode with the
 README demo accounts**. Never copy this file into git, GitHub secrets or chat. Changing
 `POSTGRES_PASSWORD` after the first start does not change the password of the existing
 database volume.
+
+**Production `metro.env`** has its own random values for the same secrets plus
+`APP_ENV=production`, `SEED_DEV_IDENTITIES=false`, `INITIAL_ADMIN_EMAIL` /
+`INITIAL_ADMIN_PASSWORD` (the first administrator, created only while none exists) and
+random `DEVICE_KEYS` for the simulated buses. In production core-api refuses to start with
+development secrets or demo identities, so the README demo accounts do not exist there. Read
+the admin password on the VM:
+`sudo -u metro-runner grep INITIAL_ADMIN /srv/metroisjustabus/production/metro.env`.
 
 All published ports bind to `127.0.0.1` (core 8080, notifications 8081, web 8082, gateway
 8083, simulator 8084, payment-mock 8085, Postgres 5432, NATS 4222). Use the SSH tunnel to
@@ -79,20 +88,59 @@ reboot.
 
 `.github/workflows/ci.yml` (repository public since 2026-12-04, so hosted Actions are free):
 
-1. Every PR, push to `main` and manual run: Rust checks and web checks on GitHub-hosted
-   runners, then container checks (build, smoke, end-to-end, outage/recovery).
-2. Push to `main` only: the tested images, Compose file and scripts are uploaded as the
-   `deployment-<sha>` artifact.
-3. Push to `main` with repository variable `ENABLE_DEV_DEPLOY=true`: job *Deploy
-   development* runs on the self-hosted runner (labels `self-hosted, Linux, X64, metro-dev`)
-   in the `development` environment. It loads `$DEPLOY_STATE_DIR/metro.env`, then
-   `scripts/deploy.sh` loads the images, starts the stack, runs `scripts/smoke.py`, and on
-   failure restores the previous commit's images and Compose file.
+1. Every PR, push to `main` and manual run: security checks (gitleaks, `cargo audit`,
+   `npm audit`), Rust checks and web checks on GitHub-hosted runners, then container checks
+   (build, smoke, end-to-end, outage/recovery).
+2. Push to `main` only: the tested images, Compose file and scripts are uploaded once as the
+   `deployment-<sha>` artifact (build once, deploy the same bundle everywhere).
+3. *Deploy development* (continuous deployment to staging): runs automatically on the
+   `metro-dev` runner, loads `$DEPLOY_STATE_DIR/metro.env`, and `scripts/deploy.sh` starts the
+   stack, runs `scripts/smoke.py` and on failure restores the previous commit.
+4. *Deploy production* (continuous delivery): waits for staging to succeed, then for an
+   approval of the `production` environment, then promotes the **same** artifact on the
+   `metro-prod` runner with the production `metro.env`.
 
-Repository variables: `ENABLE_DEV_DEPLOY=true`, `DEPLOY_STATE_DIR=/srv/metroisjustabus/staging`.
-Actions setting: fork pull requests from all outside contributors need approval before
-running. The self-hosted runner only receives the deploy job for pushes to `main`; PR code
-never runs on the VM. Keep it that way while the repository is public.
+Traceability: commit SHA → `deployment-<sha>` artifact → images tagged `<sha>` →
+`current-sha` in each state directory.
+
+Repository variables: `ENABLE_DEV_DEPLOY=true`, `DEPLOY_STATE_DIR=/srv/metroisjustabus/staging`,
+`ENABLE_PROD_DEPLOY=true`, `PROD_DEPLOY_STATE_DIR=/srv/metroisjustabus/production`.
+
+Repository settings: `main` requires a PR, one approving code-owner review (never the
+author), resolved conversations and passing Rust/Web/Container checks, with no force-push.
+`.github/CODEOWNERS` gives pipeline and infrastructure paths to Luis and Miguel. The
+`production` environment accepts approval from any collaborator except whoever triggered the
+run, and only for `main`. Fork pull requests from outside contributors need approval before
+running; secret scanning with push protection and Dependabot security updates are on.
+
+**Self-hosted runner defence (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).** Deploying over SSH from
+GitHub-hosted runners is not possible here because both VMs sit inside DEI's private network
+(`gw-vpn.dei.uc.pt`) and are unreachable from the public internet. Workflow-level guards alone
+are not sufficient while the repository uses self-hosted runners: a same-repo pull request runs
+its own copy of `.github/workflows/ci.yml`, so a collaborator's PR that edits the workflow could
+drop `if: github.event_name == 'push'` and `environment: production` while still targeting
+`[self-hosted, Linux, X64, metro-dev]` or `[self-hosted, Linux, X64, metro-prod]` before review.
+To enforce main-only pushes independently of `ci.yml`, each VM installs
+`deploy/runner/job-started.sh` via `ACTIONS_RUNNER_HOOK_JOB_STARTED`. The hook runs before any
+workflow step and fails closed unless `GITHUB_REPOSITORY` is `Lufas360/MetroIsJustABus`,
+`GITHUB_EVENT_NAME` is `push`, and `GITHUB_REF` is `refs/heads/main`. Both the script and the
+systemd drop-in are owned by `root`, so `metro-runner` cannot tamper with either:
+
+```sh
+# Run on each VM with <runner> = metro-staging (staging) or metro-prod (production):
+sudo install -o root -g root -m 0755 deploy/runner/job-started.sh \
+  /usr/local/libexec/metro-runner-job-started.sh
+sudo install -d -o root -g root -m 0755 \
+  /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d
+sudo tee /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf >/dev/null <<'EOF'
+[Service]
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/libexec/metro-runner-job-started.sh
+EOF
+sudo chown root:root /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf
+sudo chmod 0644 /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf
+sudo systemctl daemon-reload
+sudo systemctl restart actions.runner.Lufas360-MetroIsJustABus.<runner>.service
+```
 
 ## Operating
 
@@ -117,7 +165,8 @@ IMAGE_TAG=<full sha> DEPLOY_STATE_DIR=/srv/metroisjustabus/staging bash scripts/
 repos/Lufas360/MetroIsJustABus/actions/runners/registration-token`): as `metro-runner` in
 `~/actions-runner`, `./config.sh --unattended --replace --url
 https://github.com/Lufas360/MetroIsJustABus --token <token> --name metro-staging --labels
-metro-dev`, then `sudo ./svc.sh install metro-runner && sudo ./svc.sh start`.
+metro-dev` (production: `--name metro-prod --labels metro-prod`), then
+`sudo ./svc.sh install metro-runner && sudo ./svc.sh start`.
 
 **Disk.** Each deploy loads about 750 MB of tagged images and nothing prunes them.
 After confirming a deploy, delete images of commits older than the previous one
@@ -126,8 +175,8 @@ rollback.
 
 ## Not done yet
 
-- **Production deploy.** `compose.yaml` does not pass `APP_ENV` or `INITIAL_ADMIN_*` to
-  core-api, so production mode (no demo accounts) cannot be started yet.
+- **Deployment strategy.** `scripts/deploy.sh` recreates the stack (big bang) with automated
+  rollback; a blue-green switch behind the web proxy is the planned replacement.
 - **Internet access / domain.** Needs DEI approval; a Cloudflare Tunnel from the VM to the
   passenger web container is the proposed route.
 - **Database backups**, TLS, monitoring and automatic image pruning.

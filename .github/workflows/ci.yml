@@ -194,3 +194,33 @@ jobs:
           test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
           set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
           bash scripts/deploy.sh
+
+  # Continuous delivery to production: the bundle already deployed and smoke-tested on staging
+  # is promoted unchanged, after a human approves the `production` environment (any team member
+  # except the person who triggered the run). The runner on the production VM only runs this job.
+  deploy-production:
+    name: Deploy production
+    needs: [deploy-development]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PROD_DEPLOY == 'true'
+    runs-on: [self-hosted, Linux, X64, metro-prod]
+    environment:
+      name: production
+    timeout-minutes: 15
+    concurrency:
+      group: metro-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_STATE_DIR: ${{ vars.PROD_DEPLOY_STATE_DIR }}
+      DEPLOY_PROJECT_NAME: metro-production
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: deployment-${{ github.sha }}
+          path: ${{ runner.temp }}/metro-${{ github.sha }}
+      - name: Deploy the bundle validated on staging
+        working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
+        run: |
+          : "${DEPLOY_STATE_DIR:?DEPLOY_STATE_DIR must be set}"
+          test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
+          set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
+          bash scripts/deploy.sh
