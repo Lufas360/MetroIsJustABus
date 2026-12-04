@@ -53,6 +53,15 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Unit and documentation tests
         run: cargo test --workspace --locked
+      - name: Verify retention migration with NATS 2.11
+        run: |
+          docker run -d --name metro-retention-ci -p 127.0.0.1:4222:4222 nats:2.11-alpine -js -m 8222
+          trap 'docker rm -f metro-retention-ci >/dev/null' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec metro-retention-ci wget -q -O- http://127.0.0.1:8222/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          NATS_TEST_CONTAINER=metro-retention-ci NATS_URL=nats://127.0.0.1:4222 cargo test -p telemetry-gateway --test retention --locked -- --ignored
       - name: Build all service binaries
         run: cargo build --workspace --locked
       - name: Service integration and failure tests
