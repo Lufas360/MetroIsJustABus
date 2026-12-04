@@ -57,9 +57,12 @@ internet, but nothing on the internet can reach them.
 | Host env file | `/srv/metroisjustabus/staging/metro.env` (mode 640) | `/srv/metroisjustabus/production/metro.env` (mode 640) |
 | GitHub runner | `/home/metro-runner/actions-runner`, systemd unit `actions.runner.Lufas360-MetroIsJustABus.metro-staging`, label `metro-dev` | same path, unit `...metro-prod`, label `metro-prod` |
 
-State directory contents (written by `scripts/deploy.sh`): `current-sha` (deployed commit),
-`compose-<sha>.yaml` (Compose file of each deployed commit, used for rollback) and
-`bundles/<sha>/` (the first deploy, done by hand).
+State directory contents (written by `deploy/bluegreen/deploy.sh`): `active-color` (`blue` or
+`green`), `current-sha` (commit serving traffic), `releases/<sha>/` (Compose files of each
+release), `releases/<color>.sha` (commit in each color), `data/` (the data layer's Compose
+files, copied once), `edge/default.conf` (generated router config) and `bundles/` (bundles
+deployed by hand). Files from the earlier recreate deployments (`compose-<sha>.yaml`) are no
+longer used.
 
 **`metro.env`** holds the staging values for Compose: `BIND_HOST=127.0.0.1`,
 `LOG_FORMAT=json`, random 32-byte values for `POSTGRES_PASSWORD`, `AUTH_SESSION_SECRET`,
@@ -78,11 +81,23 @@ development secrets or demo identities, so the README demo accounts do not exist
 the admin password on the VM:
 `sudo -u metro-runner grep INITIAL_ADMIN /srv/metroisjustabus/production/metro.env`.
 
-All published ports bind to `127.0.0.1` (core 8080, notifications 8081, web 8082, gateway
-8083, simulator 8084, payment-mock 8085, Postgres 5432, NATS 4222). Use the SSH tunnel to
-reach them. Compose project name: `metro-development`. Containers use
-`restart: unless-stopped` and Docker is enabled at boot, so the stack comes back after a
-reboot.
+### Blue-green layout ([ADR 0004](adr/0004-blue-green-deployment.md))
+
+| Compose project | Containers | Swapped on release? |
+| --- | --- | --- |
+| `metro-data` | `postgres`, `nats`, `bus-simulator`, `edge` (nginx router) | no |
+| `metro-blue` / `metro-green` | `core-api`, `notifications`, `telemetry-gateway`, `payment-mock`, `passenger-web` | yes: one active, the other stopped and kept for rollback |
+
+Stable ports, all on `127.0.0.1` and served by the edge for the active color: core 8080,
+notifications 8081, web 8082, gateway 8083, payment-mock 8085. The simulator publishes 8084,
+Postgres 5432 and NATS 4222. Direct color ports, used for the pre-switch checks: blue
+9080–9085, green 9180–9185. Each color has its own Docker network (`metro-blue`,
+`metro-green`); the deploy script attaches `postgres`, `nats` and `edge` to both. The data
+layer reuses the volumes `metro-development_pgdata` and `metro-development_natsdata` from
+before blue-green, so Compose prints a harmless "volume already exists" warning. Use the SSH
+tunnel to reach the ports. Containers use `restart: unless-stopped` and Docker is enabled at
+boot, so the active color and the data layer come back after a reboot; a stopped color stays
+stopped.
 
 ## CI/CD
 
@@ -94,16 +109,18 @@ reboot.
 2. Push to `main` only: the tested images, Compose file and scripts are uploaded once as the
    `deployment-<sha>` artifact (build once, deploy the same bundle everywhere).
 3. *Deploy development* (continuous deployment to staging): runs automatically on the
-   `metro-dev` runner, loads `$DEPLOY_STATE_DIR/metro.env`, and `scripts/deploy.sh` starts the
-   stack, runs `scripts/smoke.py` and on failure restores the previous commit. The same job
+   `metro-dev` runner, loads `$DEPLOY_STATE_DIR/metro.env`, and `deploy/bluegreen/deploy.sh`
+   starts the release in the idle color, smoke-tests it on its own ports, switches the edge,
+   smoke-tests through the stable ports and keeps the previous color for rollback; any failure
+   leaves (or switches back to) the previous color. The same job
    then runs the **integration and system tests against the deployed staging stack**
    (`network_e2e.py`, `auth_e2e.py`) on our own infrastructure. Destructive suites (outages,
    purchase recovery, the audit suite that creates many devices) run only in Container checks.
    `auth_e2e.py` leaves one revoked `e2e-bus-<time>` device per run on staging.
 4. *Deploy production* (continuous delivery): waits for staging and its system tests to
    succeed, then for an
-   approval of the `production` environment, then promotes the **same** artifact on the
-   `metro-prod` runner with the production `metro.env`.
+   approval of the `production` environment, then promotes the **same** artifact with the same
+   blue-green script on the `metro-prod` runner with the production `metro.env`.
 
 Traceability: commit SHA → `deployment-<sha>` artifact → images tagged `<sha>` →
 `current-sha` in each state directory.
@@ -151,8 +168,8 @@ sudo systemctl restart actions.runner.Lufas360-MetroIsJustABus.<runner>.service
 
 ```sh
 ssh metro-staging 'docker ps --format "{{.Names}} {{.Status}}"'      # health
-ssh metro-staging 'cat /srv/metroisjustabus/staging/current-sha'       # deployed commit
-ssh metro-staging 'docker compose -p metro-development logs --tail 100 core-api'
+ssh metro-staging 'cat /srv/metroisjustabus/staging/{active-color,current-sha}'  # live color + commit
+ssh metro-staging 'docker logs --tail 100 metro-$(cat /srv/metroisjustabus/staging/active-color)-core-api-1'
 ssh metro-staging 'systemctl status actions.runner.Lufas360-MetroIsJustABus.metro-staging'
 ```
 
@@ -163,8 +180,28 @@ assemble the bundle exactly as the *Package* step in `ci.yml`, copy it to the VM
 
 ```sh
 set -a; . /srv/metroisjustabus/staging/metro.env; set +a
-IMAGE_TAG=<full sha> DEPLOY_STATE_DIR=/srv/metroisjustabus/staging bash scripts/deploy.sh
+IMAGE_TAG=<full sha> DEPLOY_STATE_DIR=/srv/metroisjustabus/staging bash deploy/bluegreen/deploy.sh
 ```
+
+**Roll back** to the previous color (seconds, no rebuild), as `metro-runner` with the env loaded:
+`DEPLOY_STATE_DIR=/srv/metroisjustabus/<env> bash deploy/bluegreen/deploy.sh rollback` from any
+release directory, e.g. `/srv/metroisjustabus/<env>/releases/<sha>`.
+
+**Change the data layer** (PostgreSQL, NATS, edge or simulator settings) deliberately: update
+`<state>/data/compose.yaml` and `<state>/data/deploy/`, then run
+`docker compose -p metro-data --project-directory <state>/data -f <state>/data/compose.yaml
+-f <state>/data/deploy/bluegreen/data.yaml up -d --no-deps postgres nats edge bus-simulator`
+with the env and `EDGE_CONF_DIR=<state>/edge` set. Recreating `postgres` briefly stops the
+database for both colors.
+
+**Database migrations** must stay compatible with the previous release: both colors share the
+database during a release and after a rollback (expand now, remove in a later release).
+
+**Simulated buses stuck "stale".** On `main` the simulator restarts its sequence at 1 when its
+container restarts, and core-api ignores older sequences. If that happens, clear the three
+simulated rows: `docker exec metro-data-postgres-1 psql -U metro -d core -c "delete from
+vehicle_live where vehicle_id in ('bus-01','bus-02','bus-03')"` (done once on both hosts
+after the blue-green cutover on 2026-12-04; open PR #55 persists the sequence).
 
 **Re-register the runner** (new token from `gh api -X POST
 repos/Lufas360/MetroIsJustABus/actions/runners/registration-token`): as `metro-runner` in
@@ -180,8 +217,8 @@ rollback.
 
 ## Not done yet
 
-- **Deployment strategy.** `scripts/deploy.sh` recreates the stack (big bang) with automated
-  rollback; a blue-green switch behind the web proxy is the planned replacement.
+- **Real client address behind the edge.** The web proxy sees the edge as the client, so the
+  sign-in limiter groups everyone; fix before any public entry point (ADR 0004).
 - **Internet access / domain.** Needs DEI approval; a Cloudflare Tunnel from the VM to the
   passenger web container is the proposed route.
 - **Database backups**, TLS, monitoring and automatic image pruning.

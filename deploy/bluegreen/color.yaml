@@ -1,0 +1,18 @@
+# Blue-green application layer (ADR 0004): one copy per color, in project `metro-<color>`:
+#   COLOR=green docker compose -p metro-green -f compose.yaml -f deploy/bluegreen/color.yaml \
+#     up -d --no-deps core-api notifications telemetry-gateway payment-mock passenger-web
+# Each color has its own network, so `core-api`, `notifications` and `payment-mock` resolve
+# inside that color only. deploy.sh attaches the shared postgres and nats to it under their
+# usual names, and attaches the edge router to reach the color by container name.
+networks:
+  default:
+    name: metro-${COLOR:?set COLOR to blue or green}
+    external: true
+
+# compose.yaml declares the database volumes; name them like the data layer so a color never
+# creates empty copies (no color service mounts them).
+volumes:
+  pgdata:
+    name: ${PGDATA_VOLUME:-metro-development_pgdata}
+  natsdata:
+    name: ${NATSDATA_VOLUME:-metro-development_natsdata}

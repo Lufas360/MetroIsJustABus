@@ -186,14 +186,14 @@ jobs:
         with:
           name: deployment-${{ github.sha }}
           path: ${{ runner.temp }}/metro-${{ github.sha }}
-      - name: Deploy the exact tested images
+      - name: Blue-green deploy of the exact tested images (ADR 0004)
         working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
         # Host secrets live only on the runner host (docs/vm-setup.md), never in GitHub or git.
         run: |
           : "${DEPLOY_STATE_DIR:?DEPLOY_STATE_DIR must be set}"
           test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
           set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
-          bash scripts/deploy.sh
+          bash deploy/bluegreen/deploy.sh
       # Acceptance stage on the development environment (brief p.9, T03 CDE): integration and
       # system tests run on our own infrastructure against the deployed staging stack. Only
       # non-destructive suites run here; outage, purchase and audit suites stay in Container
@@ -205,10 +205,9 @@ jobs:
           path: src
       - name: System tests against staging
         working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
-        env:
-          COMPOSE_PROJECT_NAME: metro-development
         run: |
           set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
+          COMPOSE_PROJECT_NAME="metro-$(cat "$DEPLOY_STATE_DIR/active-color")"; export COMPOSE_PROJECT_NAME
           python3 "$GITHUB_WORKSPACE/src/scripts/network_e2e.py"
           python3 "$GITHUB_WORKSPACE/src/scripts/auth_e2e.py"
 
@@ -228,16 +227,15 @@ jobs:
       cancel-in-progress: false
     env:
       DEPLOY_STATE_DIR: ${{ vars.PROD_DEPLOY_STATE_DIR }}
-      DEPLOY_PROJECT_NAME: metro-production
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: deployment-${{ github.sha }}
           path: ${{ runner.temp }}/metro-${{ github.sha }}
-      - name: Deploy the bundle validated on staging
+      - name: Blue-green deploy of the bundle validated on staging (ADR 0004)
         working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
         run: |
           : "${DEPLOY_STATE_DIR:?DEPLOY_STATE_DIR must be set}"
           test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
           set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
-          bash scripts/deploy.sh
+          bash deploy/bluegreen/deploy.sh

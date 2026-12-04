@@ -57,10 +57,27 @@ pub fn connect_db_with_max_connections(
         .connect_lazy(url)
 }
 
+/// Runs `migrator` while tolerating newer applied migrations already recorded in the database
+/// (expand/contract rollbacks, ADR 0004). Dirty migrations and checksum mismatches on known
+/// migrations still return errors.
+pub async fn run_migrations(
+    pool: &PgPool,
+    migrator: &'static sqlx::migrate::Migrator,
+) -> Result<(), sqlx::migrate::MigrateError> {
+    let mut tolerant = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Borrowed(migrator.migrations.as_ref()),
+        ignore_missing: true,
+        locking: migrator.locking,
+        no_tx: migrator.no_tx,
+    };
+    tolerant.set_ignore_missing(true);
+    tolerant.run(pool).await
+}
+
 /// Runs migrations, retrying until the database is reachable.
 pub async fn migrate_with_retry(pool: PgPool, migrator: &'static sqlx::migrate::Migrator) {
     loop {
-        match migrator.run(&pool).await {
+        match run_migrations(&pool, migrator).await {
             Ok(()) => {
                 tracing::info!("database migrations applied");
                 return;
