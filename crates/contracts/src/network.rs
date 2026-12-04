@@ -158,6 +158,22 @@ pub struct SourcesAnswer {
     pub validation: Validation,
     pub sources: Vec<Source>,
     pub gaps: Vec<Gap>,
+    /// Added by 005 (NED-010, research R14): staff edits since the network was first loaded, or
+    /// null before the first one. Additive under the versioning rule.
+    #[serde(default)]
+    pub staff_edits: Option<StaffEdits>,
+}
+
+/// The note of [`StaffEdits`]: fixed English text (005 R14).
+pub const STAFF_EDITS_NOTE: &str = "Staff have edited the network after the snapshot was loaded; the audit log records each change.";
+
+/// That staff edits may have changed the loaded data, and where each change is recorded (NED-010).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffEdits {
+    pub count: i64,
+    pub last_edited_at: DateTime<Utc>,
+    pub last_edited_local: DateTime<FixedOffset>,
+    pub note: String,
 }
 
 /// The area and tolerance NET-004 validated the data against.

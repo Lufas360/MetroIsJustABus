@@ -24,6 +24,25 @@ pub async fn enqueue<T: Event>(
     Ok(())
 }
 
+/// Like [`enqueue`], but stamps the row with the time of this statement instead of the start of
+/// the transaction. The relay publishes in `created_at` order, so a caller that holds a row lock
+/// while it calls this gets its events published in lock order, even when a transaction that
+/// started earlier takes the lock later (005 research R7, DIS-018).
+pub async fn enqueue_now<T: Event>(
+    tx: &mut Transaction<'_, Postgres>,
+    envelope: &Envelope<T>,
+) -> Result<(), BoxError> {
+    sqlx::query(
+        "INSERT INTO outbox (id, subject, payload, created_at) VALUES ($1, $2, $3, clock_timestamp())",
+    )
+    .bind(envelope.event_id)
+    .bind(envelope.data.subject())
+    .bind(serde_json::to_value(envelope)?)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub async fn relay(db: PgPool, js: jetstream::Context) {
     messaging::ensure_stream_with_retry(
         &js,

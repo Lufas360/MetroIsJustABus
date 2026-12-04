@@ -56,6 +56,13 @@ pub fn kind_name(kind: SecurityEventKind) -> &'static str {
         SecurityEventKind::DeviceDisabled => "device_disabled",
         SecurityEventKind::DeviceKeyIssued => "device_key_issued",
         SecurityEventKind::DeviceKeyRevoked => "device_key_revoked",
+        SecurityEventKind::DisruptionCreated => "disruption_created",
+        SecurityEventKind::DisruptionEdited => "disruption_edited",
+        SecurityEventKind::DisruptionClosed => "disruption_closed",
+        SecurityEventKind::DisruptionDismissed => "disruption_dismissed",
+        SecurityEventKind::NetworkItemCreated => "network_item_created",
+        SecurityEventKind::NetworkItemEdited => "network_item_edited",
+        SecurityEventKind::NetworkItemRetired => "network_item_retired",
     }
 }
 
@@ -153,6 +160,13 @@ mod tests {
             SecurityEventKind::DeviceDisabled,
             SecurityEventKind::DeviceKeyIssued,
             SecurityEventKind::DeviceKeyRevoked,
+            SecurityEventKind::DisruptionCreated,
+            SecurityEventKind::DisruptionEdited,
+            SecurityEventKind::DisruptionClosed,
+            SecurityEventKind::DisruptionDismissed,
+            SecurityEventKind::NetworkItemCreated,
+            SecurityEventKind::NetworkItemEdited,
+            SecurityEventKind::NetworkItemRetired,
         ] {
             assert_eq!(
                 serde_json::to_value(kind).unwrap(),

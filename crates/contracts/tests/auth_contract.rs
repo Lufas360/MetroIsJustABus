@@ -183,6 +183,22 @@ fn security_event_kinds_are_snake_case() {
         (SecurityEventKind::DeviceDisabled, "device_disabled"),
         (SecurityEventKind::DeviceKeyIssued, "device_key_issued"),
         (SecurityEventKind::DeviceKeyRevoked, "device_key_revoked"),
+        (SecurityEventKind::DisruptionCreated, "disruption_created"),
+        (SecurityEventKind::DisruptionEdited, "disruption_edited"),
+        (SecurityEventKind::DisruptionClosed, "disruption_closed"),
+        (
+            SecurityEventKind::DisruptionDismissed,
+            "disruption_dismissed",
+        ),
+        (
+            SecurityEventKind::NetworkItemCreated,
+            "network_item_created",
+        ),
+        (SecurityEventKind::NetworkItemEdited, "network_item_edited"),
+        (
+            SecurityEventKind::NetworkItemRetired,
+            "network_item_retired",
+        ),
     ];
     for (kind, name) in expected {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(name));

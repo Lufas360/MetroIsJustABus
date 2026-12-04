@@ -4,7 +4,7 @@ use async_nats::jetstream;
 use core_api::{
     AppState, MIGRATOR, access, bootstrap,
     bootstrap::{AuthConfig, PurchaseConfig},
-    live, network, outbox, purchase,
+    disruptions, live, network, outbox, purchase,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
 
@@ -28,6 +28,10 @@ async fn main() -> Result<(), BoxError> {
     let active = network::ActiveTimetable::from_lookup(|name| std::env::var(name).ok())
         .inspect_err(|error| tracing::error!("{error}"))?;
 
+    // Refuse invalid disruption settings before touching any dependency (005 research R16).
+    let disruptions_config = disruptions::Config::from_lookup(|name| std::env::var(name).ok())
+        .inspect_err(|error| tracing::error!("{error}"))?;
+
     // The lease must outlast the provider call; refuse a combination that breaks that.
     let purchase_config = match PurchaseConfig::from_env() {
         Ok(config) => config,
@@ -46,7 +50,8 @@ async fn main() -> Result<(), BoxError> {
 
     let state = AppState::new(db.clone(), config)?
         .with_active_timetable(active)
-        .with_purchase_config(purchase_config);
+        .with_purchase_config(purchase_config)
+        .with_disruptions_config(disruptions_config);
     tokio::spawn({
         let (db, config) = (db.clone(), state.config.clone());
         let (passwords, status) = (state.passwords.clone(), state.bootstrap.clone());
@@ -60,6 +65,7 @@ async fn main() -> Result<(), BoxError> {
         }
     });
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
+    tokio::spawn(disruptions::worker::run(db.clone(), disruptions_config));
     tokio::spawn(purchase::reconcile::run(state.clone()));
     tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
     tokio::spawn(live::consume_operational(js, db.clone(), active));

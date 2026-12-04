@@ -231,6 +231,63 @@ pub enum SecurityEventKind {
     DeviceDisabled,
     DeviceKeyIssued,
     DeviceKeyRevoked,
+    /// Staff changes to disruptions (feature 005, DIS-014).
+    DisruptionCreated,
+    DisruptionEdited,
+    DisruptionClosed,
+    DisruptionDismissed,
+    /// Staff changes to the network (feature 005, NED-006). The full values are in
+    /// `network_edits`; the entry carries a [`NetworkEditSummary`] pointing to them.
+    NetworkItemCreated,
+    NetworkItemEdited,
+    NetworkItemRetired,
+}
+
+/// The editable values of a disruption, the `before` and `after` of its audit entries (005 R8).
+/// At most 20 scopes and 500 characters of description, so an entry stays under the audit log's
+/// 4096-byte cap.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisruptionValues {
+    pub kind: crate::core_events::DisruptionKind,
+    pub status: crate::core_events::DisruptionStatus,
+    pub scopes: Vec<crate::core_events::DisruptionScope>,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub description: String,
+}
+
+/// What kind of network item a network audit entry is about (005 NED-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkItemKind {
+    Line,
+    Stop,
+    Variant,
+    Timetable,
+    Trip,
+}
+
+impl NetworkItemKind {
+    /// The `subject_kind` stored in `audit_log`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Line => "line",
+            Self::Stop => "stop",
+            Self::Variant => "variant",
+            Self::Timetable => "timetable",
+            Self::Trip => "trip",
+        }
+    }
+}
+
+/// The `after` of a network audit entry: which `network_edits` row holds the full values, which
+/// fields changed, and a digest of the new values (005 research R8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkEditSummary {
+    pub item_kind: NetworkItemKind,
+    pub edit_id: i64,
+    pub fields: Vec<String>,
+    pub sha256: String,
 }
 
 /// `actor` and `subject` are ids (account uuid, device id, key uuid). For a failed or
@@ -394,6 +451,147 @@ impl SecurityEvent {
             .about(key_id);
         event.after = Some(serde_json::json!({ "device_id": device_id, "key_hint": key_hint }));
         event
+    }
+
+    fn staff_disruption(
+        kind: SecurityEventKind,
+        actor: Uuid,
+        role: Role,
+        disruption: Uuid,
+        before: Option<&DisruptionValues>,
+        after: Option<&DisruptionValues>,
+    ) -> Self {
+        let mut event = Self::new(kind).by_account(actor, role).about(disruption);
+        let json = |values: &DisruptionValues| {
+            serde_json::to_value(values).expect("disruption values serialise")
+        };
+        event.before = before.map(json);
+        event.after = after.map(json);
+        event
+    }
+
+    pub fn disruption_created(
+        actor: Uuid,
+        role: Role,
+        disruption: Uuid,
+        after: &DisruptionValues,
+    ) -> Self {
+        Self::staff_disruption(
+            SecurityEventKind::DisruptionCreated,
+            actor,
+            role,
+            disruption,
+            None,
+            Some(after),
+        )
+    }
+
+    pub fn disruption_edited(
+        actor: Uuid,
+        role: Role,
+        disruption: Uuid,
+        before: &DisruptionValues,
+        after: &DisruptionValues,
+    ) -> Self {
+        Self::staff_disruption(
+            SecurityEventKind::DisruptionEdited,
+            actor,
+            role,
+            disruption,
+            Some(before),
+            Some(after),
+        )
+    }
+
+    pub fn disruption_closed(
+        actor: Uuid,
+        role: Role,
+        disruption: Uuid,
+        before: &DisruptionValues,
+        after: &DisruptionValues,
+    ) -> Self {
+        Self::staff_disruption(
+            SecurityEventKind::DisruptionClosed,
+            actor,
+            role,
+            disruption,
+            Some(before),
+            Some(after),
+        )
+    }
+
+    pub fn disruption_dismissed(
+        actor: Uuid,
+        role: Role,
+        disruption: Uuid,
+        before: &DisruptionValues,
+        after: &DisruptionValues,
+    ) -> Self {
+        Self::staff_disruption(
+            SecurityEventKind::DisruptionDismissed,
+            actor,
+            role,
+            disruption,
+            Some(before),
+            Some(after),
+        )
+    }
+
+    fn staff_network(
+        kind: SecurityEventKind,
+        actor: Uuid,
+        role: Role,
+        item_id: &str,
+        summary: &NetworkEditSummary,
+    ) -> Self {
+        let mut event = Self::new(kind).by_account(actor, role).about(item_id);
+        event.after = Some(serde_json::to_value(summary).expect("a summary serialises"));
+        event
+    }
+
+    pub fn network_item_created(
+        actor: Uuid,
+        role: Role,
+        item_id: &str,
+        summary: &NetworkEditSummary,
+    ) -> Self {
+        Self::staff_network(
+            SecurityEventKind::NetworkItemCreated,
+            actor,
+            role,
+            item_id,
+            summary,
+        )
+    }
+
+    pub fn network_item_edited(
+        actor: Uuid,
+        role: Role,
+        item_id: &str,
+        summary: &NetworkEditSummary,
+    ) -> Self {
+        Self::staff_network(
+            SecurityEventKind::NetworkItemEdited,
+            actor,
+            role,
+            item_id,
+            summary,
+        )
+    }
+
+    pub fn network_item_retired(
+        actor: Uuid,
+        role: Role,
+        item_id: &str,
+        summary: &NetworkEditSummary,
+    ) -> Self {
+        Self::staff_network(
+            SecurityEventKind::NetworkItemRetired,
+            actor,
+            role,
+            item_id,
+            summary,
+        )
     }
 
     pub fn device_key_revoked(admin: Uuid, key_id: Uuid) -> Self {

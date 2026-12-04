@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod audit;
 pub mod bootstrap;
 pub mod devices;
+pub mod disruptions;
 pub mod http;
 pub mod live;
 pub mod network;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub purchase: Arc<bootstrap::PurchaseConfig>,
     /// Live push state of this instance (feature 004, research R7).
     pub live: live::hub::Hub,
+    /// Settings of feature 005 (research R16).
+    pub disruptions: disruptions::Config,
 }
 
 impl AppState {
@@ -65,6 +68,7 @@ impl AppState {
             payment: Arc::new(payment),
             purchase: Arc::new(purchase),
             live: live::hub::Hub::default(),
+            disruptions: disruptions::Config::default(),
         })
     }
 
@@ -82,6 +86,12 @@ impl AppState {
             config.payment_timeout,
         ));
         self.purchase = Arc::new(config);
+        self
+    }
+
+    /// Replaces the settings of feature 005.
+    pub fn with_disruptions_config(mut self, config: disruptions::Config) -> Self {
+        self.disruptions = config;
         self
     }
 

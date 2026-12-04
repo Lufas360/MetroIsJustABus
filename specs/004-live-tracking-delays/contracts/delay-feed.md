@@ -35,6 +35,10 @@ Columns are in [data-model.md](../data-model.md#trip_delay_log--feed-for-005-app
    entries with `seq > cursor` in `seq` order. This is safe because, per trip, `seq` follows commit
    order. An index on `(dated_trip_id, seq)` serves these reads.
 5. Rows are never updated or deleted.
+6. Each insert into `trip_delay_log` also marks its dated trip pending for 005, in the same
+   transaction (005 migration `0009`, trigger `trip_delay_log_marks_pending` on
+   `disruption_feed_pending`). If the trigger fails, 004's telemetry transaction fails and its
+   message is redelivered (005 research R2). Added by 005.
 
 ## After a core outage
 

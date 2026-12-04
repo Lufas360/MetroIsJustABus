@@ -56,7 +56,8 @@ StopTime     { position, stop_id, name, expected_local, expected_at,
                arrival_local, arrival_at }                    # arrival_*: 001b
 
 SourcesAnswer { snapshot_date, active_timetable, attributions: [ text ], validation: Validation,
-                sources: [ Source ], gaps: [ Gap ] }
+                sources: [ Source ], gaps: [ Gap ], staff_edits: StaffEdits | null }   # staff_edits: 005
+StaffEdits    { count, last_edited_at, last_edited_local, note }
 Validation    { area: { min_lat, max_lat, min_lon, max_lon }, shape_tolerance_m }
 Source        { id, title, source, url, retrieved_on, licence, attribution, prepared_by, method }
 Gap           { id, subject, description, handling, source_id }
@@ -72,6 +73,11 @@ Gap           { id, subject, description, handling, source_id }
   different calendar dates, because each has its own day offset.
 - (001b) A zero offset is written as `Z`, so in winter `expected_local` and `arrival_local` read, for
   example, `2026-11-30T07:20:00Z`. Both are still RFC 3339.
+- (005, additive, NED-010) `staff_edits` is `null` until staff first edit the network through the
+  005 network editing routes. Then `count` is the number of applied staff edits, `last_edited_at`
+  and `last_edited_local` the time of the latest, and `note` the fixed text "Staff have edited the
+  network after the snapshot was loaded; the audit log records each change." Lines and timetables
+  retired by staff are not listed, and a retired line answers `404` (005 NED-002).
 - Times keep seconds, because the NeTEx publishes them. Rounding for display belongs to the consumer.
 - In `StopSummary`, `lines` is sorted by line id, ascending, without duplicates.
 - `GET /lines` is ordered by `code`. `GET /stops`, `variants`, `sources` and `gaps` are ordered by `id`.

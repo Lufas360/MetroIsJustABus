@@ -20,7 +20,7 @@ use contracts::{
         AUDIT_FILTER_MAX_LENGTH, AUDIT_PAGE_DEFAULT_LIMIT, AUDIT_PAGE_MAX_LIMIT, AuditActor,
         AuditEntryItem, AuditPage, AuditSubject,
     },
-    auth::{Role, SecurityEvent, SecurityEventKind},
+    auth::{NetworkEditSummary, Role, SecurityEvent, SecurityEventKind},
 };
 use futures::future::BoxFuture;
 use hmac::{Hmac, KeyInit, Mac};
@@ -69,11 +69,19 @@ fn actor_kind(event: &SecurityEvent) -> &'static str {
     }
 }
 
-/// What an entry's subject is, derived from the event kind.
+/// What an entry's subject is, derived from the event kind. A network edit's kind does not say
+/// which item kind it is about; [`subject_kind_of`] reads that from its summary.
 fn subject_kind(kind: SecurityEventKind) -> &'static str {
     match kind {
         SecurityEventKind::DeviceRegistered | SecurityEventKind::DeviceDisabled => "device",
         SecurityEventKind::DeviceKeyIssued | SecurityEventKind::DeviceKeyRevoked => "device_key",
+        SecurityEventKind::DisruptionCreated
+        | SecurityEventKind::DisruptionEdited
+        | SecurityEventKind::DisruptionClosed
+        | SecurityEventKind::DisruptionDismissed => "disruption",
+        SecurityEventKind::NetworkItemCreated
+        | SecurityEventKind::NetworkItemEdited
+        | SecurityEventKind::NetworkItemRetired => "network_item",
         SecurityEventKind::SignIn
         | SecurityEventKind::SignInFailed
         | SecurityEventKind::SignInThrottled
@@ -81,6 +89,18 @@ fn subject_kind(kind: SecurityEventKind) -> &'static str {
         | SecurityEventKind::AccountCreated
         | SecurityEventKind::AccountDisabled
         | SecurityEventKind::StaffPasswordSet => "account",
+    }
+}
+
+/// [`subject_kind`], with a network edit's item kind taken from its summary (005 research R8).
+fn subject_kind_of(event: &SecurityEvent) -> &'static str {
+    match subject_kind(event.kind) {
+        "network_item" => event
+            .after
+            .as_ref()
+            .and_then(|after| serde_json::from_value::<NetworkEditSummary>(after.clone()).ok())
+            .map_or("network_item", |summary| summary.item_kind.as_str()),
+        kind => kind,
     }
 }
 
@@ -114,7 +134,7 @@ impl SecurityEventSink for PgAuditSink {
         event: SecurityEvent,
     ) -> BoxFuture<'a, Result<(), sqlx::Error>> {
         Box::pin(async move {
-            let subject_kind = event.subject.as_ref().map(|_| subject_kind(event.kind));
+            let subject_kind = event.subject.as_ref().map(|_| subject_kind_of(&event));
             // `before` and `after` go in as text and are cast, which needs no JSON feature of
             // the database driver.
             let json_text =
@@ -563,6 +583,37 @@ mod tests {
         assert_eq!(subject_kind(DeviceDisabled), "device");
         assert_eq!(subject_kind(DeviceKeyIssued), "device_key");
         assert_eq!(subject_kind(DeviceKeyRevoked), "device_key");
+        for kind in [
+            DisruptionCreated,
+            DisruptionEdited,
+            DisruptionClosed,
+            DisruptionDismissed,
+        ] {
+            assert_eq!(subject_kind(kind), "disruption", "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_network_edit_takes_its_subject_kind_from_its_summary() {
+        use contracts::auth::{NetworkEditSummary, NetworkItemKind};
+        let summary = |item_kind| NetworkEditSummary {
+            item_kind,
+            edit_id: 1,
+            fields: vec!["name".into()],
+            sha256: String::new(),
+        };
+        let id = Uuid::from_u128(1);
+        for (item_kind, expected) in [
+            (NetworkItemKind::Line, "line"),
+            (NetworkItemKind::Stop, "stop"),
+            (NetworkItemKind::Variant, "variant"),
+            (NetworkItemKind::Timetable, "timetable"),
+            (NetworkItemKind::Trip, "trip"),
+        ] {
+            let event =
+                SecurityEvent::network_item_edited(id, Role::Operator, "x", &summary(item_kind));
+            assert_eq!(subject_kind_of(&event), expected);
+        }
     }
 
     #[test]

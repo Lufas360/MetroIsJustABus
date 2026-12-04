@@ -5,16 +5,19 @@
 
 use axum::{
     Router,
-    routing::{MethodRouter, delete, get, post},
+    routing::{MethodRouter, delete, get, post, put},
 };
-use contracts::auth::{Access, DeviceType, Principal, Role, SessionClaims};
+use contracts::{
+    auth::{Access, DeviceType, Principal, Role, SessionClaims},
+    network_edit::{LineValues, StopValues, TimetableValues, TripValues, VariantValues},
+};
 use futures::future::BoxFuture;
 use platform::{
     auth::{PrincipalResolver, Unavailable, authorize},
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, live, network, purchase};
+use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase};
 
 pub struct Entry {
     pub method: &'static str,
@@ -48,6 +51,9 @@ macro_rules! todo_route {
     (delete, $requirement:literal) => {
         || delete(|| async { not_implemented($requirement) })
     };
+    (put, $requirement:literal) => {
+        || put(|| async { not_implemented($requirement) })
+    };
 }
 
 const PASSENGER: Access = Access::Roles(&[Role::Passenger]);
@@ -65,7 +71,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/trips", Access::Public, || get(network::handlers::list_trips)),
     entry("GET", "/api/v1/trips/{id}", Access::Public, || get(network::handlers::get_trip)),
     entry("GET", "/api/v1/network/sources", Access::Public, || get(network::handlers::get_sources)),
-    entry("GET", "/api/v1/disruptions", Access::Public, todo_route!(get, "FR-02")),
+    entry("GET", "/api/v1/disruptions", Access::Public, || get(disruptions::handlers::list_public)),
     // Live data (FR-13, FR-15, FR-29). Miguel approved the two trip routes (#65, 2026-11-14) and
     // /api/v1/live (#65, 2026-11-16).
     entry("GET", "/api/v1/vehicles", Access::Public, || get(live::handlers::list_vehicles)),
@@ -88,10 +94,35 @@ pub static TABLE: &[Entry] = &[
     // Validators (FR-04, FR-24..28)
     entry("POST", "/api/v1/validations", VALIDATOR, todo_route!(post, "FR-04")),
     // Operations (FR-36..39, FR-29)
-    entry("POST", "/api/v1/admin/lines", STAFF, todo_route!(post, "FR-36")),
-    entry("POST", "/api/v1/admin/schedules", STAFF, todo_route!(post, "FR-36")),
-    entry("GET", "/api/v1/admin/disruptions", STAFF, todo_route!(get, "FR-37")),
-    entry("POST", "/api/v1/admin/disruptions", STAFF, todo_route!(post, "FR-37")),
+    // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
+    // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
+    entry("POST", "/api/v1/admin/lines", STAFF, || post(network::handlers::staff::create::<LineValues>)),
+    entry("GET", "/api/v1/admin/lines/{id}", STAFF, || get(network::handlers::staff::read::<LineValues>)),
+    entry("PUT", "/api/v1/admin/lines/{id}", STAFF, || put(network::handlers::staff::update::<LineValues>)),
+    entry("POST", "/api/v1/admin/lines/{id}/retire", STAFF, || post(network::handlers::staff::retire::<LineValues>)),
+    entry("POST", "/api/v1/admin/stops", STAFF, || post(network::handlers::staff::create::<StopValues>)),
+    entry("GET", "/api/v1/admin/stops/{id}", STAFF, || get(network::handlers::staff::read::<StopValues>)),
+    entry("PUT", "/api/v1/admin/stops/{id}", STAFF, || put(network::handlers::staff::update::<StopValues>)),
+    entry("POST", "/api/v1/admin/stops/{id}/retire", STAFF, || post(network::handlers::staff::retire::<StopValues>)),
+    entry("POST", "/api/v1/admin/variants", STAFF, || post(network::handlers::staff::create::<VariantValues>)),
+    entry("GET", "/api/v1/admin/variants/{id}", STAFF, || get(network::handlers::staff::read::<VariantValues>)),
+    entry("PUT", "/api/v1/admin/variants/{id}", STAFF, || put(network::handlers::staff::update::<VariantValues>)),
+    entry("POST", "/api/v1/admin/variants/{id}/retire", STAFF, || post(network::handlers::staff::retire::<VariantValues>)),
+    entry("POST", "/api/v1/admin/timetables", STAFF, || post(network::handlers::staff::create::<TimetableValues>)),
+    entry("GET", "/api/v1/admin/timetables/{id}", STAFF, || get(network::handlers::staff::read::<TimetableValues>)),
+    entry("PUT", "/api/v1/admin/timetables/{id}", STAFF, || put(network::handlers::staff::update::<TimetableValues>)),
+    entry("POST", "/api/v1/admin/timetables/{id}/retire", STAFF, || post(network::handlers::staff::retire::<TimetableValues>)),
+    entry("POST", "/api/v1/admin/trips", STAFF, || post(network::handlers::staff::create::<TripValues>)),
+    entry("GET", "/api/v1/admin/trips/{id}", STAFF, || get(network::handlers::staff::read::<TripValues>)),
+    entry("PUT", "/api/v1/admin/trips/{id}", STAFF, || put(network::handlers::staff::update::<TripValues>)),
+    entry("POST", "/api/v1/admin/trips/{id}/retire", STAFF, || post(network::handlers::staff::retire::<TripValues>)),
+    entry("GET", "/api/v1/admin/disruptions", STAFF, || get(disruptions::handlers::list_staff)),
+    entry("POST", "/api/v1/admin/disruptions", STAFF, || post(disruptions::handlers::create)),
+    // 005 (contracts/http-api.md): new rows, pending Miguel's review (T001).
+    entry("GET", "/api/v1/admin/disruptions/{id}", STAFF, || get(disruptions::handlers::get_staff)),
+    entry("PUT", "/api/v1/admin/disruptions/{id}", STAFF, || put(disruptions::handlers::edit)),
+    entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
+    entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
     entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
@@ -212,10 +243,34 @@ mod tests {
         ("GET", "/api/v1/tickets/{id}/qr", "Pa"),
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),
         ("POST", "/api/v1/validations", "Dv(validator)"),
+        // 005 network editing: new rows, pending Miguel's review; /admin/schedules removed.
         ("POST", "/api/v1/admin/lines", "Op"),
-        ("POST", "/api/v1/admin/schedules", "Op"),
+        ("GET", "/api/v1/admin/lines/{id}", "Op"),
+        ("PUT", "/api/v1/admin/lines/{id}", "Op"),
+        ("POST", "/api/v1/admin/lines/{id}/retire", "Op"),
+        ("POST", "/api/v1/admin/stops", "Op"),
+        ("GET", "/api/v1/admin/stops/{id}", "Op"),
+        ("PUT", "/api/v1/admin/stops/{id}", "Op"),
+        ("POST", "/api/v1/admin/stops/{id}/retire", "Op"),
+        ("POST", "/api/v1/admin/variants", "Op"),
+        ("GET", "/api/v1/admin/variants/{id}", "Op"),
+        ("PUT", "/api/v1/admin/variants/{id}", "Op"),
+        ("POST", "/api/v1/admin/variants/{id}/retire", "Op"),
+        ("POST", "/api/v1/admin/timetables", "Op"),
+        ("GET", "/api/v1/admin/timetables/{id}", "Op"),
+        ("PUT", "/api/v1/admin/timetables/{id}", "Op"),
+        ("POST", "/api/v1/admin/timetables/{id}/retire", "Op"),
+        ("POST", "/api/v1/admin/trips", "Op"),
+        ("GET", "/api/v1/admin/trips/{id}", "Op"),
+        ("PUT", "/api/v1/admin/trips/{id}", "Op"),
+        ("POST", "/api/v1/admin/trips/{id}/retire", "Op"),
         ("GET", "/api/v1/admin/disruptions", "Op"),
         ("POST", "/api/v1/admin/disruptions", "Op"),
+        // 005 (access-matrix.md): new rows, pending Miguel's review.
+        ("GET", "/api/v1/admin/disruptions/{id}", "Op"),
+        ("PUT", "/api/v1/admin/disruptions/{id}", "Op"),
+        ("POST", "/api/v1/admin/disruptions/{id}/close", "Op"),
+        ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
@@ -252,7 +307,7 @@ mod tests {
     fn every_entry_has_a_valid_method_and_an_api_or_internal_path() {
         for e in TABLE {
             assert!(
-                ["GET", "POST", "DELETE"].contains(&e.method),
+                ["GET", "POST", "PUT", "DELETE"].contains(&e.method),
                 "{}",
                 e.method
             );

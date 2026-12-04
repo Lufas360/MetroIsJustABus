@@ -5,7 +5,9 @@ pub mod api;
 pub mod audit;
 pub mod auth;
 pub mod core_events;
+pub mod disruptions;
 pub mod network;
+pub mod network_edit;
 pub mod payment;
 pub mod telemetry;
 

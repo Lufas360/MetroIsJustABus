@@ -3,6 +3,7 @@
 
 pub mod answers;
 pub mod calendar;
+pub mod edit;
 pub mod handlers;
 pub mod load;
 pub mod query;

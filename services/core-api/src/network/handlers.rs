@@ -139,3 +139,203 @@ pub async fn get_sources(State(state): State<AppState>) -> Response {
         .await,
     )
 }
+
+// ---------------------------------------------------------------------------------------------
+// Staff network editing (005 US4, T039; contracts/network-editing.md).
+
+pub mod staff {
+    use axum::{
+        Json,
+        extract::{Path, State},
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+    };
+    use contracts::{
+        auth::error as auth_error,
+        network_edit::{
+            Edit, InUse, Input, ItemKind, LineValues, RetireInput, StopValues, TimetableValues,
+            TripValues, ValidationFailed, VariantValues, error,
+        },
+    };
+    use platform::auth::{Caller, PrincipalExt};
+    use serde::de::DeserializeOwned;
+    use serde_json::json;
+
+    use crate::{
+        AppState,
+        http::{
+            ApiJson, client_address, conflict, database_unavailable, invalid_request, not_found,
+        },
+        network::{
+            answers::network_not_loaded,
+            edit::{self, Actor, EditError, Outcome, Values},
+        },
+    };
+
+    /// The values type of one kind of item, and its route segment.
+    pub trait Kind: DeserializeOwned + Send + 'static {
+        const KIND: ItemKind;
+        fn into_values(self) -> Values;
+    }
+
+    impl Kind for LineValues {
+        const KIND: ItemKind = ItemKind::Line;
+        fn into_values(self) -> Values {
+            Values::Line(self)
+        }
+    }
+
+    impl Kind for StopValues {
+        const KIND: ItemKind = ItemKind::Stop;
+        fn into_values(self) -> Values {
+            Values::Stop(self)
+        }
+    }
+
+    impl Kind for VariantValues {
+        const KIND: ItemKind = ItemKind::Variant;
+        fn into_values(self) -> Values {
+            Values::Variant(self)
+        }
+    }
+
+    impl Kind for TimetableValues {
+        const KIND: ItemKind = ItemKind::Timetable;
+        fn into_values(self) -> Values {
+            Values::Timetable(self)
+        }
+    }
+
+    impl Kind for TripValues {
+        const KIND: ItemKind = ItemKind::Trip;
+        fn into_values(self) -> Values {
+            Values::Trip(self)
+        }
+    }
+
+    fn unauthenticated() -> Response {
+        platform::error(
+            StatusCode::UNAUTHORIZED,
+            auth_error::UNAUTHENTICATED,
+            "a staff session is required",
+        )
+    }
+
+    fn no_such(kind: ItemKind) -> Response {
+        not_found(&format!("no such {}", kind.as_str()))
+    }
+
+    fn respond(kind: ItemKind, result: Result<Outcome, EditError>) -> Response {
+        match result {
+            Ok(Outcome::Created(item)) => {
+                (StatusCode::CREATED, Json(item.to_json())).into_response()
+            }
+            Ok(Outcome::Applied(item) | Outcome::Unchanged(item)) => {
+                Json(item.to_json()).into_response()
+            }
+            Err(EditError::NotFound) => no_such(kind),
+            Err(EditError::Invalid(message)) => invalid_request(&message),
+            Err(EditError::Validation(problems)) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ValidationFailed::new(problems)),
+            )
+                .into_response(),
+            Err(EditError::AlreadyExists(_)) => conflict(
+                error::ALREADY_EXISTS,
+                "an item with this id exists with other values; ids are never reused",
+            ),
+            Err(EditError::VersionConflict(current)) => (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": error::VERSION_CONFLICT,
+                    "message": "the item changed since it was read",
+                    "current": current.to_json(),
+                })),
+            )
+                .into_response(),
+            Err(EditError::InUse(used_by)) => {
+                (StatusCode::CONFLICT, Json(InUse::new(used_by))).into_response()
+            }
+            Err(EditError::NotLoaded) => network_not_loaded(),
+            Err(EditError::Database(cause)) => database_unavailable(&cause),
+        }
+    }
+
+    fn actor<'a>(state: &'a AppState, caller: &Caller, address: &'a str) -> Option<Actor<'a>> {
+        Some(Actor {
+            account: caller.0.account_id()?,
+            role: caller.0.role()?,
+            address,
+            sink: state.events.as_ref(),
+        })
+    }
+
+    /// `POST /api/v1/admin/{kind}` (Op, NED-001, NED-007).
+    pub async fn create<V: Kind>(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        caller: Caller,
+        ApiJson(input): ApiJson<Input<V>>,
+    ) -> Response {
+        let address = client_address(&headers);
+        let Some(actor) = actor(&state, &caller, &address) else {
+            return unauthenticated();
+        };
+        respond(
+            V::KIND,
+            edit::create(&state.db, &actor, &input.id, input.values.into_values()).await,
+        )
+    }
+
+    /// `GET /api/v1/admin/{kind}/{id}` (Op): in service or retired.
+    pub async fn read<V: Kind>(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+        match edit::get(&state.db, V::KIND, &id).await {
+            Ok(Some(item)) => Json(item.to_json()).into_response(),
+            Ok(None) => no_such(V::KIND),
+            Err(cause) => database_unavailable(&cause),
+        }
+    }
+
+    /// `PUT /api/v1/admin/{kind}/{id}` (Op, FR-44, NED-005, NED-008).
+    pub async fn update<V: Kind>(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        caller: Caller,
+        Path(id): Path<String>,
+        ApiJson(input): ApiJson<Edit<V>>,
+    ) -> Response {
+        let address = client_address(&headers);
+        let Some(actor) = actor(&state, &caller, &address) else {
+            return unauthenticated();
+        };
+        respond(
+            V::KIND,
+            edit::edit(
+                &state.db,
+                &actor,
+                &id,
+                input.values.into_values(),
+                input.expected_version,
+            )
+            .await,
+        )
+    }
+
+    /// `POST /api/v1/admin/{kind}/{id}/retire` (Op, NED-002, NED-004).
+    pub async fn retire<V: Kind>(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        caller: Caller,
+        Path(id): Path<String>,
+        ApiJson(input): ApiJson<RetireInput>,
+    ) -> Response {
+        let address = client_address(&headers);
+        let Some(actor) = actor(&state, &caller, &address) else {
+            return unauthenticated();
+        };
+        respond(
+            V::KIND,
+            edit::retire(&state.db, &actor, V::KIND, &id, input.expected_version).await,
+        )
+    }
+}

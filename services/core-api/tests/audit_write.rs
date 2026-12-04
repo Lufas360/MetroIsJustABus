@@ -574,3 +574,78 @@ async fn the_same_request_retried_after_a_timeout_changes_once_and_records_once(
     assert!(replies.iter().all(|r| r.status == StatusCode::NO_CONTENT));
     assert_eq!(audit_rows_of(&pool, "account_disabled").await.len(), 1);
 }
+
+/// 005 T009: the four disruption kinds are stored with subject kind `disruption` and read back by
+/// the audit page. The three network kinds need `0010`'s subject kinds and are tested with it.
+#[sqlx::test]
+async fn disruption_staff_changes_are_stored_and_read_back(pool: PgPool) {
+    use contracts::{
+        auth::{DisruptionValues, SecurityEvent},
+        core_events::{DisruptionKind, DisruptionScope, DisruptionStatus},
+    };
+    use core_api::{audit::PgAuditSink, security_events::SecurityEventSink};
+
+    let setup = setup(&pool).await;
+    let operator = insert_account(&pool, "operator@example.com", Role::Operator, PASSWORD).await;
+    let disruption = Uuid::new_v4();
+    let values = |status| DisruptionValues {
+        kind: DisruptionKind::Cancellation,
+        status,
+        scopes: vec![DisruptionScope::Trip("U1-out.wd.1".into())],
+        starts_at: "2026-12-01T08:00:00Z".parse().unwrap(),
+        ends_at: None,
+        description: "No service".into(),
+    };
+    let active = values(DisruptionStatus::Active);
+    let events = [
+        SecurityEvent::disruption_created(operator, Role::Operator, disruption, &active),
+        SecurityEvent::disruption_edited(operator, Role::Operator, disruption, &active, &active),
+        SecurityEvent::disruption_closed(
+            operator,
+            Role::Operator,
+            disruption,
+            &active,
+            &values(DisruptionStatus::Closed),
+        ),
+        SecurityEvent::disruption_dismissed(
+            operator,
+            Role::Operator,
+            disruption,
+            &active,
+            &values(DisruptionStatus::Dismissed),
+        ),
+    ];
+    let mut tx = pool.begin().await.unwrap();
+    for event in events {
+        PgAuditSink.record(&mut tx, event).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    for kind in [
+        "disruption_created",
+        "disruption_edited",
+        "disruption_closed",
+        "disruption_dismissed",
+    ] {
+        let rows = audit_rows_of(&pool, kind).await;
+        assert_eq!(rows.len(), 1, "{kind}");
+        assert_eq!(rows[0].subject_kind.as_deref(), Some("disruption"));
+        assert_eq!(
+            rows[0].subject_id.as_deref(),
+            Some(disruption.to_string().as_str())
+        );
+        assert_eq!(rows[0].actor_role.as_deref(), Some("operator"));
+        let page = setup
+            .api
+            .get(
+                &format!("/api/v1/admin/audit?kind={kind}"),
+                &[("authorization", &setup.admin)],
+            )
+            .await;
+        assert_eq!(page.status, StatusCode::OK, "{kind}");
+        assert_eq!(
+            page.json["items"][0]["subject"]["kind"],
+            json!("disruption")
+        );
+    }
+}

@@ -39,8 +39,23 @@ fn problem(failed: String, why: &str, how_to_fix: &str) -> Problem {
     }
 }
 
+/// Which rules apply. The default is a snapshot load's rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// A staff edit (005 research R11): NET-001 and "all five lines are present" are not applied
+    /// (Clarifications 2026-11-29), and a stop position entered by staff, which has coordinates
+    /// but no OpenStreetMap relation, is accepted (owner decision 2026-11-30). Every other check
+    /// applies.
+    pub staff_edit: bool,
+}
+
 /// Every problem of the snapshot; empty means it may be loaded.
 pub fn validate(snapshot: &Snapshot) -> Vec<Problem> {
+    validate_with(snapshot, Rules::default())
+}
+
+/// Every problem of the network under `rules`; empty means it may be stored.
+pub fn validate_with(snapshot: &Snapshot, rules: Rules) -> Vec<Problem> {
     let mut problems = Vec::new();
     if snapshot.schema_version != SCHEMA_VERSION {
         problems.push(problem(
@@ -53,7 +68,9 @@ pub fn validate(snapshot: &Snapshot) -> Vec<Problem> {
         ));
     }
     check_duplicates(snapshot, &mut problems);
-    check_lines(snapshot, &mut problems);
+    if !rules.staff_edit {
+        check_lines(snapshot, &mut problems);
+    }
     check_sources(snapshot, &mut problems);
     check_stops(snapshot, &mut problems);
     let variants: HashMap<&str, &RouteVariant> = snapshot
@@ -62,7 +79,7 @@ pub fn validate(snapshot: &Snapshot) -> Vec<Problem> {
         .map(|v| (v.id.as_str(), v))
         .collect();
     for variant in &snapshot.variants {
-        check_variant(snapshot, variant, &mut problems);
+        check_variant(snapshot, variant, rules, &mut problems);
     }
     check_timetables(snapshot, &variants, &mut problems);
     problems
@@ -231,7 +248,12 @@ fn project(lat: f64, lon: f64, shape: &[[f64; 2]]) -> (f64, f64) {
     best
 }
 
-fn check_variant(snapshot: &Snapshot, variant: &RouteVariant, problems: &mut Vec<Problem>) {
+fn check_variant(
+    snapshot: &Snapshot,
+    variant: &RouteVariant,
+    rules: Rules,
+    problems: &mut Vec<Problem>,
+) {
     let lines: HashSet<&str> = snapshot.lines.iter().map(|l| l.id.as_str()).collect();
     let stops: HashSet<&str> = snapshot.stops.iter().map(|s| s.id.as_str()).collect();
     let id = &variant.id;
@@ -293,7 +315,8 @@ fn check_variant(snapshot: &Snapshot, variant: &RouteVariant, problems: &mut Vec
                 REBUILD,
             ));
         }
-        let (Some(lat), Some(lon), Some(_)) = (stop.lat, stop.lon, stop.relation) else {
+        let traced = stop.relation.is_some() || rules.staff_edit;
+        let (Some(lat), Some(lon), true) = (stop.lat, stop.lon, traced) else {
             problems.push(problem(
                 format!("Stop {stop_id} has no position in variant {id}."),
                 "No coordinate may be made up (NET-003).",

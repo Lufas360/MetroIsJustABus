@@ -90,7 +90,8 @@ async fn an_admin_creates_an_operator_who_reaches_operator_routes_but_not_admin_
             json!({}),
         )
         .await;
-    assert_eq!(operator_route.status, StatusCode::NOT_IMPLEMENTED);
+    // Served: the route itself refuses the empty body (005 implemented it), not the access layer.
+    assert_eq!(operator_route.status, StatusCode::UNPROCESSABLE_ENTITY);
     let admin_route = s
         .api
         .get("/api/v1/admin/staff", &[("authorization", &auth)])
@@ -211,7 +212,8 @@ async fn disabling_staff_stops_sign_in_and_existing_tokens_at_the_next_request(p
             .await
             .status
     };
-    assert_eq!(call().await, StatusCode::NOT_IMPLEMENTED);
+    // Served: the route itself refuses the empty body (005 implemented it).
+    assert_eq!(call().await, StatusCode::UNPROCESSABLE_ENTITY);
 
     let disabled = s
         .api

@@ -1,12 +1,13 @@
 //! Domain events published by core-api through its outbox (NFR-09).
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::Event;
 
 /// What a disruption applies to (Brief p.7).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum DisruptionScope {
     Line(String),
@@ -50,6 +51,13 @@ pub struct DisruptionChanged {
     pub source: DisruptionSource,
     pub delay_minutes: Option<u32>,
     pub description: String,
+    /// The disruption's period after the change (005 DIS-016). Added after version 1 shipped,
+    /// so it is optional and the version stays 1: an older payload reads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<DateTime<Utc>>,
+    /// Absent while the period has no end; set on the closed event of an automatic disruption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<DateTime<Utc>>,
 }
 
 impl Event for DisruptionChanged {
@@ -99,5 +107,58 @@ impl Event for PassRenewal {
     const VERSION: u16 = 1;
     fn subject(&self) -> String {
         "core.v1.pass.renewal".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn changed(starts_at: Option<&str>, ends_at: Option<&str>) -> DisruptionChanged {
+        DisruptionChanged {
+            disruption_id: Uuid::from_u128(1),
+            scopes: vec![DisruptionScope::Trip("S1-out.wd.1".into())],
+            kind: DisruptionKind::Delay,
+            status: DisruptionStatus::Active,
+            source: DisruptionSource::Telemetry,
+            delay_minutes: Some(6),
+            description: "Trip delayed by more than 5 minutes.".into(),
+            starts_at: starts_at.map(|t| t.parse().unwrap()),
+            ends_at: ends_at.map(|t| t.parse().unwrap()),
+        }
+    }
+
+    #[test]
+    fn the_period_round_trips_and_absent_fields_are_omitted() {
+        for event in [
+            changed(None, None),
+            changed(Some("2026-12-01T08:21:40Z"), None),
+            changed(Some("2026-12-01T08:21:40Z"), Some("2026-12-01T08:40:00Z")),
+        ] {
+            let value = serde_json::to_value(&event).unwrap();
+            assert_eq!(value.get("starts_at").is_some(), event.starts_at.is_some());
+            assert_eq!(value.get("ends_at").is_some(), event.ends_at.is_some());
+            assert_eq!(
+                serde_json::from_value::<DisruptionChanged>(value).unwrap(),
+                event
+            );
+        }
+    }
+
+    #[test]
+    fn a_version_1_payload_without_the_period_still_deserialises() {
+        let old = json!({
+            "disruption_id": "00000000-0000-0000-0000-000000000001",
+            "scopes": [{ "kind": "trip", "id": "S1-out.wd.1" }],
+            "kind": "delay",
+            "status": "active",
+            "source": "telemetry",
+            "delay_minutes": 6,
+            "description": "Trip delayed by more than 5 minutes."
+        });
+        let event: DisruptionChanged = serde_json::from_value(old).unwrap();
+        assert_eq!(event, changed(None, None));
+        assert_eq!(DisruptionChanged::VERSION, 1);
     }
 }
