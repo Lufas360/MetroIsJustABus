@@ -1,0 +1,56 @@
+# Reviewed gitleaks false positives (2026-12-04): example tokens, UUID idempotency
+# keys, actor IDs, and test script names in tests/specs. Each allowlist entry uses
+# condition = "AND" and scopes exceptions to both the exact file path and the exact
+# literal secret value so real secrets in those files or elsewhere are still caught.
+# Add an entry only after verifying the match is not a real secret.
+
+title = "MetroIsJustABus gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Example UUID idempotency key in payment-mock contract and purchase unit test"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^specs/006b-payment-mock/contracts/http-api\.md$''',
+  '''^services/core-api/src/purchase/mod\.rs$''',
+]
+regexes = [
+  '''^123e4567-e89b-12d3-a456-426614174000$''',
+]
+
+[[allowlists]]
+description = "Example actor UUID in security_events unit test"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^services/core-api/src/security_events\.rs$''',
+]
+regexes = [
+  '''^6f0c1a52-27c1-4d5b-9a8e-0b6a0e7b5f11$''',
+]
+
+[[allowlists]]
+description = "Example signed QR token in validation contract tests and API spec"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^crates/contracts/tests/validation_contract\.rs$''',
+  '''^specs/007-qr-validation/contracts/validation-api\.md$''',
+]
+regexes = [
+  '''^v1\.0b6f6a52-27c1-4d5b-9a8e-0b6a0e7b5f11\.1794820800\.q3sZ5m0jX1n0e8QyD9x3kqk0hY0b2mW4c9Zp3tVfR7A$''',
+]
+
+[[allowlists]]
+description = "E2E test script filename matched by generic-api-key in 007 plan"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^specs/007-qr-validation/plan\.md$''',
+]
+regexes = [
+  '''^validation_e2e\.py$''',
+]

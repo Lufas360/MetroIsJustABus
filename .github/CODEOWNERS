@@ -1,0 +1,22 @@
+# Code owners (PL8). Branch protection on main requires one approving review from an owner of
+# every changed path; GitHub never counts the PR author's own approval.
+#
+# Default: any team member may review application code and documentation.
+*                         @Lufas360 @Solays @ivo-a2033 @Simao-Cavaleiro @AndreFonsecaRamos
+
+# Delivery pipeline, deployment and infrastructure: Luis (014 deployment pipeline) and Miguel
+# (VM provisioning). Two owners so neither can be blocked when the other is the author.
+/.github/                 @Lufas360 @Solays
+/.github/CODEOWNERS       @Lufas360 @Solays
+/.cargo/audit.toml        @Lufas360 @Solays
+/.gitleaksignore          @Lufas360 @Solays
+/compose.yaml             @Lufas360 @Solays
+/Dockerfile               @Lufas360 @Solays
+/web/Dockerfile           @Lufas360 @Solays
+/web/nginx.conf           @Lufas360 @Solays
+/deploy/                  @Lufas360 @Solays
+/scripts/deploy.sh        @Lufas360 @Solays
+/scripts/vm-connect.sh    @Lufas360 @Solays
+/orca.yaml                @Lufas360 @Solays
+/docs/infrastructure.md   @Lufas360 @Solays
+/docs/vm-setup.md         @Lufas360 @Solays

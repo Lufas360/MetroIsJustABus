@@ -1,0 +1,18 @@
+# cargo-audit exceptions, reviewed 2026-12-04. Each entry has no semver-compatible fix for the
+# pinned toolchain (Rust 1.93); remove it as soon as one exists. Everything else fails CI.
+[advisories]
+ignore = [
+  # crypto-bigint 0.5 timing variability: via jsonwebtoken -> p256/p384 (ES256/384), which we
+  # do not use; tokens are HMAC-signed. Fix needs crypto-bigint 0.7 (jsonwebtoken major bump).
+  "RUSTSEC-2026-0387",
+  # curve25519-dalek 4 AVX-512 scalar bug: via jsonwebtoken (EdDSA, unused). Fix is 5.x.
+  "RUSTSEC-2026-0620",
+  # rsa Marvin timing attack: via jsonwebtoken RSA algorithms, unused; no fixed rsa release.
+  "RUSTSEC-2023-0071",
+  # libsqlite3-sys bundled SQLite CVE: sqlx-sqlite is compiled in by sqlx macros but the services
+  # only open PostgreSQL connections. Fix needs sqlx 0.9.
+  "RUSTSEC-2026-0459",
+  # url Url::origin() stack overflow on nested blob: URLs: 2.5.9 requires a newer Rust than the
+  # pinned 1.93; we never call origin() on untrusted blob: URLs.
+  "RUSTSEC-2026-0592",
+]
