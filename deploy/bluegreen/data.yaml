@@ -1,0 +1,33 @@
+# Blue-green data layer (ADR 0004): the parts that are NOT swapped between versions.
+# Used as an override of compose.yaml in the `metro-data` project:
+#   docker compose -p metro-data -f compose.yaml -f deploy/bluegreen/data.yaml \
+#     up -d --no-deps postgres nats edge bus-simulator
+# Both colors share this database and message stream, so schema changes must stay compatible
+# with the previous release (expand first, remove in a later release).
+services:
+  edge:
+    # The only entry point: stable ports routed to the active color. Switching colors rewrites
+    # the mounted config and reloads nginx without dropping open connections. The directory is
+    # mounted (not the file) so an atomic rename of default.conf is visible inside.
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ${EDGE_CONF_DIR:?set by deploy/bluegreen/deploy.sh}:/etc/nginx/conf.d:ro
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
+      - "${BIND_HOST:-127.0.0.1}:${NOTIFICATIONS_PORT:-8081}:8081"
+      - "${BIND_HOST:-127.0.0.1}:${WEB_PORT:-8082}:8082"
+      - "${BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-8083}:8083"
+      - "${BIND_HOST:-127.0.0.1}:${PAYMENT_PORT:-8085}:8085"
+
+  bus-simulator:
+    # Stands in for real buses, which keep one address whatever version is live.
+    environment:
+      GATEWAY_URL: http://edge:8083
+
+volumes:
+  # Keep the volumes created before blue-green (Compose project `metro-development`).
+  pgdata:
+    name: ${PGDATA_VOLUME:-metro-development_pgdata}
+  natsdata:
+    name: ${NATSDATA_VOLUME:-metro-development_natsdata}

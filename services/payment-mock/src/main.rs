@@ -134,7 +134,12 @@ fn parse_pool_size(value: &str) -> Result<u32, String> {
 
 async fn migrate_until_ready(pool: PgPool, migrations_ready: Arc<AtomicBool>) {
     loop {
-        match timeout(DATABASE_OPERATION_TIMEOUT, MIGRATOR.run(&pool)).await {
+        match timeout(
+            DATABASE_OPERATION_TIMEOUT,
+            platform::run_migrations(&pool, &MIGRATOR),
+        )
+        .await
+        {
             Ok(Ok(())) => {
                 tracing::info!("payment-mock database migrations applied");
                 migrations_ready.store(true, Ordering::Release);
