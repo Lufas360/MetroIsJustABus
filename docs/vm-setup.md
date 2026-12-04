@@ -95,8 +95,13 @@ reboot.
    `deployment-<sha>` artifact (build once, deploy the same bundle everywhere).
 3. *Deploy development* (continuous deployment to staging): runs automatically on the
    `metro-dev` runner, loads `$DEPLOY_STATE_DIR/metro.env`, and `scripts/deploy.sh` starts the
-   stack, runs `scripts/smoke.py` and on failure restores the previous commit.
-4. *Deploy production* (continuous delivery): waits for staging to succeed, then for an
+   stack, runs `scripts/smoke.py` and on failure restores the previous commit. The same job
+   then runs the **integration and system tests against the deployed staging stack**
+   (`network_e2e.py`, `auth_e2e.py`) on our own infrastructure. Destructive suites (outages,
+   purchase recovery, the audit suite that creates many devices) run only in Container checks.
+   `auth_e2e.py` leaves one revoked `e2e-bus-<time>` device per run on staging.
+4. *Deploy production* (continuous delivery): waits for staging and its system tests to
+   succeed, then for an
    approval of the `production` environment, then promotes the **same** artifact on the
    `metro-prod` runner with the production `metro.env`.
 

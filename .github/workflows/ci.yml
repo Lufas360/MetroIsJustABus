@@ -194,6 +194,23 @@ jobs:
           test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
           set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
           bash scripts/deploy.sh
+      # Acceptance stage on the development environment (brief p.9, T03 CDE): integration and
+      # system tests run on our own infrastructure against the deployed staging stack. Only
+      # non-destructive suites run here; outage, purchase and audit suites stay in Container
+      # checks because they stop services or create many records. A failure blocks production.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          path: src
+      - name: System tests against staging
+        working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
+        env:
+          COMPOSE_PROJECT_NAME: metro-development
+        run: |
+          set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
+          python3 "$GITHUB_WORKSPACE/src/scripts/network_e2e.py"
+          python3 "$GITHUB_WORKSPACE/src/scripts/auth_e2e.py"
 
   # Continuous delivery to production: the bundle already deployed and smoke-tested on staging
   # is promoted unchanged, after a human approves the `production` environment (any team member
