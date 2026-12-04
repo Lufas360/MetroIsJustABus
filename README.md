@@ -24,7 +24,7 @@ Shared Rust code: `crates/platform` (server, health, DB/NATS helpers) and
 
 ## Start locally
 
-Install Rust via [rustup](https://rustup.rs/), Node.js 22+, and Docker with Compose v2.
+Install Rust via [rustup](https://rustup.rs/), Node.js 22.22.2+ (or 24.15+/26+), and Docker with Compose v2.
 The Rust toolchain is pinned in `rust-toolchain.toml`; commit `Cargo.lock` and
 `web/package-lock.json` changes.
 
