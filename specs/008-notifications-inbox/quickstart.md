@@ -23,13 +23,17 @@ claimed as run.
    passenger cannot delete it.
 4. **Owner isolation**: create a subscription and notification for passenger A; list and mark
    read as passenger B. B sees neither and cannot alter either.
-5. **Active disruption match**: persist subscriptions to multiple scopes, publish one active
-   `DisruptionChanged`, and verify one notification per matching passenger/event, even when a
-   passenger matches multiple scopes.
+5. **Disruption match and copy**: persist subscriptions to multiple scopes, publish active,
+   closed, and dismissed `DisruptionChanged` events, and verify one notification per matching
+   passenger/event, even when a passenger matches multiple scopes. Resolution copy says the
+   disruption "no longer applies"; automatic delay copy describes the threshold and points to
+   live tracking for the current delay. Include a future-start event and verify its notice shows
+   the start date in Europe/Lisbon time.
 6. **Redelivery and concurrency**: publish the same event id more than once and race duplicate
    handling; verify one processed marker and at most one notification per owner/event.
-7. **Non-active disruption**: publish a closed/dismissed event before 005 has approved
-   resolution notices; verify no resolution notice is created.
+7. **Closing notice redelivery**: publish a matching closed or dismissed event; verify the
+   passenger receives a "no longer applies" notice, then redeliver the same event id and verify
+   no duplicate notification is created.
 8. **Read state**: mark an owned item read; repeat and verify the same `read_at`. Verify another
    passenger cannot mark it read.
 9. **Live SSE and catch-up race**: open `/api/v1/notifications/stream` with the bearer header;

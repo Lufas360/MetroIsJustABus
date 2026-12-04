@@ -25,9 +25,15 @@ the persisted inbox from its cursor.
   includes inbox read state and an owner-only mark-read API.
   The existing `read_at` column makes this an API addition rather than a schema prerequisite.
   Feature 009c chooses when to use the API in its UI; UI work does not gate 008.
-- **Proposed D-20 (pending 005) / disruption states**: An active `DisruptionChanged` event is eligible for matching.
-  Closed/dismissed follow-ups are conditional on 005 Plan establishing that those events are
-  emitted and passenger-visible. 008 does not invent a resolution promise.
+- **Proposed D-20 / disruption states**: `active`, `closed`, and `dismissed` `DisruptionChanged`
+  events are eligible for matching against the same subscription scopes. Simão's 005 producer
+  contract in PR #90 (2026-11-26 and 2026-11-30) specifies these published changes; affected-owner
+  approval of the 008 proposal remains pending. Resolution notices say the disruption "no longer
+  applies". Automatic delay wording describes the threshold, not the current delay, and a future
+  disruption notice includes its start date.
+- **005 timing fields**: `starts_at` and `ends_at` are optional UTC fields arriving with 005's
+  `DisruptionChanged` contract. Consumer tests for these fields depend on that contract change
+  landing; omitted fields must deserialize as absent.
 - **Proposed D-21 / delivery and recovery**: SSE is best-effort live delivery; the persisted
   inbox is authoritative. The client opens the authenticated stream before paginating from a
   separate persisted recovery checkpoint, deduplicates HTTP/SSE items by notification id, and
@@ -50,9 +56,10 @@ the persisted inbox from its cursor.
 
 The rationale, rejected alternatives, and affected-owner conditions are recorded in
 [research.md](research.md). D-19, D-20, D-21, and D-22 are proposals in the shared requirements
-log, not approved decisions; D-20 is pending 005 and D-22 is pending 011. The extra decisions
-are feature-level decisions, not in the shared decision log. None of these labels indicates
-producer approval or a passed Plan gate.
+log, not approved decisions; 005's producer semantics for D-20 are specified in PR #90, while
+affected-owner approval remains pending; D-22 is pending 011. The extra decisions are
+feature-level decisions, not in the shared decision log. None of these labels indicates a passed
+Plan gate.
 
 ## User Scenarios & Testing
 
@@ -82,19 +89,21 @@ verify no duplicate target exists and another passenger cannot see or delete the
 
 ### User Story 2 - Receive Disruption Notifications (Priority: P1)
 
-As a passenger, I want an active disruption affecting a subscription to appear in my inbox so
-that I can react to service changes.
+As a passenger, I want disruption changes affecting a subscription to appear in my inbox so that
+I can react to service changes and know when a disruption no longer applies.
 
 **Why this priority**: This is the MVP event-to-notification path in FR-34 and the feature plan.
 
-**Independent Test**: Persist subscriptions, publish a versioned active disruption event, and
-verify that each matching passenger receives one persisted notification while unrelated
-passengers receive none.
+**Independent Test**: Persist subscriptions, publish versioned active, closed, and dismissed
+disruption events, and verify that each matching passenger receives one persisted notification
+while unrelated passengers receive none. Include a future disruption and redeliver a closing
+event to verify its start-date copy and idempotency.
 
 **Acceptance Scenarios**:
 
-1. **Given** one or more subscriptions matching an active disruption's scopes, **When** the
-   event is consumed, **Then** one notification is persisted for that passenger and event.
+1. **Given** one or more subscriptions matching an eligible disruption's scopes, **When** an
+  `active`, `closed`, or `dismissed` event is consumed, **Then** one notification is persisted
+  for that passenger and event.
 2. **Given** a passenger matches more than one scope or subscription in the same event, **When**
    matching completes, **Then** that passenger still receives at most one notification for the
    event.
@@ -102,8 +111,13 @@ passengers receive none.
    recorded as processed without creating a notification.
 4. **Given** a duplicate delivery of the same event, **When** it is consumed again, **Then** it
    creates no additional notification.
-5. **Given** a closed or dismissed event, **When** 005 has not approved passenger-visible
-   resolution notifications, **Then** 008 does not create a resolution notification.
+5. **Given** a matching `closed` or `dismissed` event, **When** it is consumed, **Then** the
+  passenger receives a notice saying the disruption "no longer applies".
+6. **Given** a matching automatic delay event, **When** a notice is created, **Then** it describes
+  the threshold (for example, "Delayed by more than 5 minutes. Check live tracking for the
+  current delay.") and does not present `delay_minutes` as the current delay.
+7. **Given** a matching disruption whose `starts_at` is in the future, **When** a notice is
+  created, **Then** its text includes the start date in Europe/Lisbon time.
 
 ### User Story 3 - Read and Receive Inbox Items (Priority: P1)
 
@@ -184,8 +198,8 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - The stream is bounded by the verified bearer token's `exp`: it emits an `auth_expired` event
   and closes at expiry. Reconnecting with that expired token returns `401`; the client stops
   retrying and invokes the existing sign-in flow.
-- Closed/dismissed disruption follow-ups and `RetryScheduled` renewal notices remain conditional
-  on affected-owner review, as described under Clarifications.
+- `RetryScheduled` renewal notices remain conditional on affected-owner review, as described
+  under Clarifications.
 
 ## Requirements
 
@@ -198,7 +212,8 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - **FR-008-03**: A duplicate subscription request for the same passenger and target MUST return
   the   existing subscription without creating a second row (feature-level extra decision, NFR-03).
 - **FR-008-04**: The service MUST create an in-app notification for each passenger whose
-  subscription matches an eligible active disruption event (FR-34).
+  subscription matches an eligible `active`, `closed`, or `dismissed` disruption event (FR-34,
+  proposed D-20).
 - **FR-008-05**: The service MUST create no more than one notification for a passenger and
   event, including when several scopes/subscriptions match or the event is redelivered (FR-35).
 - **FR-008-06**: A processed-event marker and all notifications for that event MUST be committed
@@ -228,6 +243,10 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - **FR-008-15**: An SSE stream MUST close at the verified bearer session's expiry; a reconnect
   with an expired token MUST return `401`. The client MUST stop retrying and hand off to the
   existing sign-in flow (proposed D-21, FR-43).
+- **FR-008-16**: Disruption notice text MUST describe an automatic delay threshold rather than
+  present `delay_minutes` as the current delay, MUST include the start date for a future
+  disruption, and MUST say a closed or dismissed disruption "no longer applies" (FR-34,
+  proposed D-20, NFR-11).
 
 ### Non-Goals
 
@@ -236,8 +255,6 @@ verify only the owner receives notices for `Renewed` and `Expired`.
   ready; the 008 API does not wait on it.
 - Server-side SSE replay of frames missed while disconnected. The persisted inbox and cursor
   fetch are the recovery path.
-- Resolution notifications for closed/dismissed disruptions unless 005 Plan explicitly
-  establishes those events as passenger-visible.
 - Notices for intermediate renewal retries unless 011 Plan explicitly establishes them as
   passenger-visible.
 - Ticket-issued notices, since FR-34 does not require them.
@@ -256,9 +273,11 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 
 - **SC-001**: Subscription create/list/delete tests prove exact target persistence, duplicate
   idempotency, and passenger isolation.
-- **SC-002**: For a matching active disruption event, each matching passenger has exactly one
-  persisted notification, regardless of multiple matching scopes or redelivery; non-matching
-  passengers have none.
+- **SC-002**: For matching `active`, `closed`, or `dismissed` disruption events, each matching
+  passenger has exactly one persisted notification, regardless of multiple matching scopes or
+  redelivery; non-matching passengers have none. Future-start notices include the start date,
+  closing notices say the disruption "no longer applies", and delay wording does not present
+  `delay_minutes` as the current delay.
 - **SC-003**: A client opens the authenticated stream before paginating from its recovery
   checkpoint; items committed during pagination are received by at least one path, HTTP/SSE
   duplicates are merged by notification id, and only consumed non-empty pages advance the
@@ -283,7 +302,8 @@ verify only the owner receives notices for `Renewed` and `Expired`.
 - PostgreSQL 17 has a separate `notifications` database, provisioned by the existing database
   bootstrap and persisted in the existing volume.
 - Core domain events use the current v1 shared event contracts and NATS JetStream `CORE` stream.
-- Disruption matching requires 005 Plan to confirm the event status/scope semantics and the
-  identifier used for trip scopes.
+- Disruption matching and optional `starts_at`/`ends_at` fields depend on the 005 producer contract
+  in PR #90 landing and affected-owner review; 008 uses the exact scope identifiers in that
+  contract. Consumer tests for the optional fields are gated on 005.
 - Renewal matching requires 011 to publish `PassRenewal` events; 008 does not own retry or pass
   lifecycle behavior.

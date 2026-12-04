@@ -2,7 +2,8 @@
 
 Date: 2026-11-17. This draft records feature-owner answers and repository evidence for 008.
 D-19, D-20, D-21, and D-22 are proposals in the shared requirements decision log, not approved
-decisions; D-20 is pending 005 and D-22 is pending 011. The remaining feature-level choices
+decisions; 005's producer semantics for D-20 are specified in PR #90, while affected-owner
+approval remains pending; D-22 is pending 011. The remaining feature-level choices
 below are extra decisions, not entries in the shared decision log. Affected-owner approval remains required.
 
 ## R1. Scope of notification preferences (proposed D-19)
@@ -30,19 +31,21 @@ below are extra decisions, not entries in the shared decision log. Affected-owne
   later read/unread item is interpreted as UI consumption, not a reason to withhold the API.
 - **Extra decision**: Ivo, 2026-11-17; not a shared decision-log entry.
 
-## R3. Disruption notification eligibility (proposed D-20, pending 005)
+## R3. Disruption notification eligibility (proposed D-20; 005 producer contract in PR #90)
 
-- **Decision**: Match `DisruptionChanged` events with `status = active`. Closed/dismissed
-  follow-ups are not promised by the 008 MVP. If 005 Plan establishes that those events are
-  emitted and passenger-visible, 008 can add their rule after owner review.
-- **Rationale**: FR-34 names disruptions but not resolution notices. The event contract has
-  `Active`, `Closed`, and `Dismissed`, but their passenger meaning and producer emission belong
-  to 005. A resolution message must not be promised before the producer contract backs it.
-- **Alternative**: Notify on every status change or always send a resolution notice. Deferred
-  pending 005 because it would set a user expectation not stated by FR-34.
-- **Counterpoint retained**: A resolution notice could be useful to passengers, but the
-  producer-side meaning is not settled here.
-- **Proposal owner**: Ivo for the 008 consumer side, 2026-11-17; pending 005 owner approval.
+- **Decision**: Match published `DisruptionChanged` events with status `active`, `closed`, or
+  `dismissed` against the same subscription scopes. Resolution notices say the disruption "no
+  longer applies". Automatic delay notices describe the threshold, not the current
+  `delay_minutes`; future-start notices include the start date in Europe/Lisbon time.
+- **Rationale**: Simão's 005 producer contract in PR #90 (2026-11-26 and 2026-11-30) specifies
+  publication for active, closed, and dismissed changes, plus optional UTC `starts_at` and
+  `ends_at` fields. FR-35 requires at-most-once notification per event. The 008 consumer does not
+  infer changes that 005 does not publish.
+- **Alternative**: Notify only on active changes. Rejected after the producer contract specified
+  passenger-visible close/dismissal events; omitting them would leave subscribers without the
+  resolution.
+- **Proposal owner**: Ivo for the 008 consumer side, 2026-11-17; affected-owner approval remains
+  pending.
 
 ## R4. Delivery and recovery (proposed D-21)
 
@@ -123,9 +126,10 @@ below are extra decisions, not entries in the shared decision log. Affected-owne
   generated inbox rows therefore need one transaction before acknowledgement.
 - `web/nginx.conf` already routes notification and subscription paths, disables SSE buffering,
   and sets a long read timeout.
-- 005 Plan must confirm whether active edits emit passenger-visible `DisruptionChanged` events,
-  whether closed/dismissed events are emitted and passenger-visible, and whether trip scopes use
-  the exact identifiers supplied by 001 subscriptions.
+- 005's producer contract in PR #90 specifies published changes, status visibility, optional
+  timing fields, and trip-scope identifiers. Contract merge and affected-owner review remain
+  gates; consumer tests for `starts_at`/`ends_at` depend on the fields landing in
+  `crates/contracts`.
 - 011 Plan must confirm event ownership and whether it agrees with the 008 choice not to notify
   `RetryScheduled`.
 - The 002 access-matrix owner must review the exact `/read` endpoint and the passenger-only

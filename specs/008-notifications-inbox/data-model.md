@@ -35,8 +35,8 @@ subscription to a target, including concurrent requests. A repeated POST returns
 row. A delete is idempotent. No separate notification-preferences entity is introduced.
 
 Identifiers are not parsed or normalized. A trip reference may outlive the trip's active status
-under the 001 identifier contract. 005 must publish trip-scope identifiers in the same form
-that subscription requests use.
+under the 001 identifier contract. 005's contract in PR #90 uses planned-trip ids for automatic
+trip scopes; 008 compares those ids exactly with subscriber targets.
 
 ## `processed_events` (FR-35, NFR-03, NFR-09)
 
@@ -96,10 +96,10 @@ For each supported event:
 1. Begin a PostgreSQL transaction.
 2. Insert its `event_id` into `processed_events` with conflict handling. If it already exists,
    commit/return success without making new notifications.
-3. For an active disruption, find subscriptions matching any event scope, then deduplicate
-   account ids before inserting. For `Renewed` or `Expired`, use the event's `account_id`
-   directly. Ignore `RetryScheduled` in this draft. Process matching account ids in stable
-   ascending order when allocating their delivery sequences.
+3. For an `active`, `closed`, or `dismissed` disruption, find subscriptions matching any event
+  scope, then deduplicate account ids before inserting. For `Renewed` or `Expired`, use the
+  event's `account_id` directly. Ignore `RetryScheduled` in this draft. Process matching account
+  ids in stable ascending order when allocating their delivery sequences.
 4. For each notification to insert, increment and lock its account counter in this transaction,
    then insert the notification with that `delivery_sequence` and
    `ON CONFLICT (account_id, event_id) DO NOTHING`.

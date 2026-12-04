@@ -11,8 +11,9 @@ evidence of implementation or approval.
 
 **Purpose**: Agree producer, consumer, authorization, and cursor semantics before implementation.
 
-- [ ] T001 Obtain 005 owner agreement on active disruption event semantics, active edits,
-  closed/dismissed visibility, and trip-scope identifier form in `contracts/events.md`
+- [ ] T001 Review and obtain affected-owner approval for the 005 producer contract in PR #90:
+  published disruption changes, `active`/`closed`/`dismissed` visibility, optional timing fields,
+  and exact trip-scope identifiers in `contracts/events.md`
 - [ ] T002 Obtain 011 owner agreement on renewal event ownership and `Renewed`, `RetryScheduled`,
   and `Expired` visibility in `contracts/events.md`
 - [ ] T003 Obtain 002 owner review of passenger-only access and exact notification/read routes in
@@ -56,11 +57,12 @@ PostgreSQL and the process HTTP API.
 
 ## Phase 4: User Story 2 - Receive Disruption Notifications (Priority: P1)
 
-**Goal**: Convert eligible active disruption events into one persisted item per matching
-passenger and event.
+**Goal**: Convert eligible active, closed, and dismissed disruption events into one persisted
+item per matching passenger and event, with status-appropriate text.
 
-**Independent Test**: Publish an active disruption with single and overlapping scopes; verify
-matching, no-match, redelivery, and failure-before-ack behavior.
+**Independent Test**: Publish active, closed, dismissed, and future-start disruptions with single
+and overlapping scopes; verify matching, no-match, status copy, redelivery, and failure-before-ack
+behavior.
 
 - [ ] T015 [US2] Match `DisruptionChanged` v1 scope kinds and exact opaque identifiers against
   subscriptions in `services/notifications/src/`
@@ -69,10 +71,15 @@ matching, no-match, redelivery, and failure-before-ack behavior.
   transaction; acknowledge only after commit
 - [ ] T018 [US2] Handle duplicate event ids and unique `(account_id, event_id)` conflicts
   without duplicate notifications
-- [ ] T019 [US2] Test active, non-active, no-match, multi-scope, duplicate, concurrent,
-  database-error, and redelivery behavior in `services/notifications/tests/`
+- [ ] T019 [US2] Test active, closed, dismissed, future-start, no-match, multi-scope, duplicate,
+  concurrent, database-error, and redelivery behavior in `services/notifications/tests/`;
+  assert closing copy says "no longer applies", future notices include the start date, delay
+  copy does not present `delay_minutes` as the current delay, and redelivery of a closing event
+  creates no duplicate
 - [ ] T020 [US2] Add consumer contract tests for the supported envelope/event version in
-  `crates/contracts/tests/` or `services/notifications/tests/` following existing patterns
+  `crates/contracts/tests/` or `services/notifications/tests/` following existing patterns;
+  read `DisruptionChanged` with and without optional `starts_at` and `ends_at` (depends on those
+  fields landing in `crates/contracts` with 005)
 
 ## Phase 5: User Story 3 - Read and Receive Inbox Items (Priority: P1)
 

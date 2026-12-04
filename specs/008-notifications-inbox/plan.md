@@ -84,10 +84,12 @@ demo network and event volume. No external delivery channels or production scale
 | IV. Failure-aware correctness | Duplicate, concurrency, transaction failure, disconnect, restart, and notification outage scenarios are specified | Pending implementation and tests |
 | V. Verified AI development | Shared proposals and feature-level clarifications, with rationales, are recorded in research and `docs/evidence/ai-log.csv`; only shared proposals are listed in requirements; independent review remains pending | Evidence entry added; review pending |
 
-**Post-design gate**: Do not start implementation until 005 confirms disruption producer
-semantics, 011 confirms the renewal contract, and affected owners approve the HTTP/access and
-event contracts. The processed marker and all generated notifications must be in one SQL
-transaction. The durable inbox, not SSE state, is the source of truth.
+**Post-design gate**: Do not start implementation until the 005 producer contract in PR #90 has
+landed and affected owners approve the disruption event contract, 011 confirms the renewal
+contract, and affected owners approve the HTTP/access contracts. Consumer tests for optional
+`starts_at`/`ends_at` depend on those fields landing in `crates/contracts` with 005. The processed
+marker and all generated notifications must be in one SQL transaction. The durable inbox, not
+SSE state, is the source of truth.
 
 ## Proposed Implementation
 
@@ -151,8 +153,9 @@ or event-processing responsibilities. Do not add a new process or shared databas
 ## Owners and Approval Gates
 
 - **Feature owner**: Ivo (008).
-- **Disruption producer**: Simão (005); approve active/closed/dismissed emission, event scope
-  identifiers, and active-edit notification behavior.
+- **Disruption producer**: Simão (005); review and approve the producer contract in PR #90,
+  including active/closed/dismissed emission, optional timing fields, event scope identifiers, and
+  active-edit publication behavior.
 - **Renewal producer**: Miguel (011); approve `Renewed`/`RetryScheduled`/`Expired` semantics.
 - **Authentication/access contract**: Miguel (002); review passenger-only session authorization
   and exact routes.

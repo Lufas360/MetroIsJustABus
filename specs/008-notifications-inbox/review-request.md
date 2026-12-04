@@ -8,7 +8,8 @@
 
 Only proposed D-19, D-20, D-21, and D-22 are in the shared
 [`docs/requirements.md`](../../docs/requirements.md) decision log. They are Ivo's 008 proposals,
-not approved decisions; D-20 is pending 005 and D-22 is pending 011. Their rationale is in
+not approved decisions; 005 producer semantics for D-20 are specified in PR #90, while affected-
+owner approval remains pending; D-22 is pending 011. Their rationale is in
 [research.md](research.md). **Affected owners must review and approve these shared proposals
 before the Plan gate.** The read-state, canonical-route, and duplicate-subscription choices remain
 in this feature's `spec.md` Clarifications and `research.md`, labelled **extra decisions, not in the shared decision log**; review them as
@@ -17,7 +18,7 @@ disagreement or revisions; the feature spec restating a proposal is not approval
 
 | Reviewer / feature | Proposal or feature-level decision | Required review |
 | --- | --- | --- |
-| Simão / 005 | Proposed D-20 (pending 005) | Confirm active creation/edit events, closed/dismissed producer behavior and whether those are passenger-visible; confirm trip scope IDs match 001 subscription IDs. |
+| Simão / 005 | Proposed D-20; producer contract in PR #90 | Review/approve published active, closed, and dismissed changes, optional `starts_at`/`ends_at`, and trip-scope IDs against 001; confirm the 008 notification copy. |
 | Miguel / 011 | Proposed D-22 (pending 011) | Confirm `Renewed`, `RetryScheduled`, and `Expired` event meanings and whether retry notices are user-visible. |
 | Miguel / 002 | Feature-level extra decisions | Review the mark-read route, passenger-only access and ownership behavior, canonical route families, and duplicate subscribe/delete semantics in the access matrix. |
 | André / 009c | Proposed D-19, D-21; feature-level extra decisions | Confirm subscription-only preferences, that read-state UI timing is 009c-owned, stream-first catch-up and separate recovery checkpoint, HTTP/SSE deduplication, periodic reconciliation, commit-safe cursor ordering, bearer-authenticated SSE expiry/sign-in behavior, existing route paths, and idempotent retry expectations. |
@@ -25,10 +26,10 @@ disagreement or revisions; the feature spec restating a proposal is not approval
 
 ## Contract and Plan Reviews
 
-1. **Simão / 005 producer**: Confirm how `DisruptionChanged` represents active creation versus
-   active edits; whether `Closed`/`Dismissed` events are emitted and passenger-visible; and
-   whether trip scope ids are exactly the 001 subscription identifiers. Approve proposed D-20
-   and the corresponding conditional scope in `contracts/events.md`.
+1. **Simão / 005 producer**: Review the 005 contract in PR #90 for `DisruptionChanged` active
+   creation/edits, `Closed`/`Dismissed` publication, optional timing fields, and exact 001 trip
+   scope identifiers. Approve proposed D-20 and the notification-copy rules in
+   `contracts/events.md`.
 2. **Miguel / 011 producer**: Confirm `PassRenewal` ownership and outcome semantics. The 008
    draft notifies on `Renewed` and `Expired`, not `RetryScheduled`; decide explicitly if a
    retry event should be passenger-visible. Approve proposed D-22 and `contracts/events.md`.

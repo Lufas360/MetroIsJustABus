@@ -41,22 +41,37 @@ Relevant fields:
   "kind": "delay",
   "status": "active",
   "source": "telemetry",
-  "delay_minutes": 8,
-  "description": "Service is delayed"
+  "delay_minutes": 6,
+  "description": "Trip delayed by more than 5 minutes.",
+  "starts_at": "2026-12-01T08:21:40Z"
 }
 ```
 
-- Only `status: "active"` is eligible in this draft. Notification title/body are derived from
-  the event data; `description` is rendered as untrusted text.
+| Field | Optional | Meaning |
+| --- | --- | --- |
+| `starts_at` | Yes | UTC start of the disruption period after this change; 005 always sends it. |
+| `ends_at` | Yes | UTC end of the disruption period after this change; 005 omits it while there is no end and sets it on a closed event. |
+
+005 adds both fields in the producer contract in PR #90. Omitted fields deserialize as absent
+in v1. Consumer tests for payloads with and without these fields depend on the contract landing
+in `crates/contracts`.
+- `active`, `closed`, and `dismissed` statuses are eligible for notification matching. For all
+  three statuses, match subscriptions against the event scopes using the same exact-identifier
+  rule; deduplicate matching passengers before inserts.
+- Notification copy is status-aware: closed and dismissed notices say the disruption "no longer
+  applies". For an automatic delay, use threshold wording such as "Delayed by more than 5 minutes.
+  Check live tracking for the current delay." Do not present `delay_minutes` as the current
+  delay. If `starts_at` is in the future, include its date in Europe/Lisbon time.
+- Notification title/body are derived from the event data; `description` is rendered as
+  untrusted text.
 - A passenger matches when at least one of their subscriptions exactly matches any event scope.
   The union of matching accounts is deduplicated before inserts.
-- 005 must confirm whether active edits create new passenger-visible events and whether
-  `closed`/`dismissed` events should produce resolution notices. Those cases are not a promise
-  in this draft.
-- 005 must confirm that `trip` scope ids use the same opaque identifier form sent by 008
-  subscribers; 008 performs no id parsing or normalization.
-- Automatic and operator-originated active disruptions are treated alike, as required by
-  FR-34.
+- 005's event contract in PR #90 defines which changes are published; 008 only notifies for
+  published events and does not infer events from unreported delay-only changes.
+- 005's contract in PR #90 defines automatic `trip` scopes as planned-trip ids. Those ids follow
+  the 001 identifier contract; 008 compares them exactly and performs no parsing or normalization.
+- Automatic and operator-originated disruption events are treated alike for each eligible
+  status, as required by FR-34.
 
 ### `core.v1.pass.renewal`
 
