@@ -19,8 +19,8 @@ pub enum FaultRequest {
     Delay { duration_seconds: u32 },
     Breakdown { duration_seconds: u32 },
     Offline { duration_seconds: u32 },
-    Duplicate,
-    Reset,
+    Duplicate {},
+    Reset {},
 }
 impl FaultRequest {
     pub fn duration(&self) -> Option<u32> {
@@ -36,8 +36,8 @@ impl FaultRequest {
             Self::Delay { .. } => "delay",
             Self::Breakdown { .. } => "breakdown",
             Self::Offline { .. } => "offline",
-            Self::Duplicate => "duplicate",
-            Self::Reset => "reset",
+            Self::Duplicate {} => "duplicate",
+            Self::Reset {} => "reset",
         }
     }
 }

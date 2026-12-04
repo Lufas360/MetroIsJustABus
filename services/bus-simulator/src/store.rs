@@ -44,10 +44,18 @@ async fn save(
 }
 impl Store {
     pub async fn register(&self, id: &str) -> Result<(), sqlx::Error> {
-        sqlx::query("INSERT INTO simulator_vehicles(vehicle_id) VALUES($1) ON CONFLICT DO NOTHING")
-            .bind(id)
-            .execute(&self.0)
-            .await?;
+        self.register_at(id, 0).await
+    }
+    /// Reserve above the legacy in-memory simulator counter at upgrade. The stored
+    /// maximum wins if the wall clock moves backwards; pending identities are untouched.
+    pub async fn register_at(&self, id: &str, initial_sequence: i64) -> Result<(), sqlx::Error> {
+        let initial_sequence = initial_sequence.max(0);
+        let state = VehicleState {
+            sequence: initial_sequence,
+            ..Default::default()
+        };
+        sqlx::query("INSERT INTO simulator_vehicles(vehicle_id,state) VALUES($1,$2) ON CONFLICT(vehicle_id) DO UPDATE SET state=jsonb_set(simulator_vehicles.state,'{sequence}',to_jsonb(greatest((simulator_vehicles.state->>'sequence')::bigint,$3)))")
+            .bind(id).bind(encode(&state)?).bind(initial_sequence).execute(&self.0).await?;
         Ok(())
     }
     pub async fn state(&self, id: &str) -> Result<VehicleState, sqlx::Error> {
@@ -81,7 +89,7 @@ impl Store {
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
-        if last.is_some_and(|at| now.signed_duration_since(at).num_milliseconds() < 5_000) {
+        if last.is_some_and(|at| at.timestamp().div_euclid(5) >= now.timestamp().div_euclid(5)) {
             return Ok(false);
         }
         let mut s = decode(v)?;
@@ -232,24 +240,65 @@ impl Store {
             return serde_json::from_value(response)
                 .map_err(|e| ControlError::Storage(sqlx::Error::Decode(Box::new(e))));
         }
-        let v: Option<Value> = sqlx::query_scalar(
-            "SELECT state FROM simulator_vehicles WHERE vehicle_id=$1 FOR UPDATE",
+        let v: Option<(Value, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT state,last_tick FROM simulator_vehicles WHERE vehicle_id=$1 FOR UPDATE",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-        let mut s = decode(v.ok_or(ControlError::NotFound)?)?;
+        let (value, last) = v.ok_or(ControlError::NotFound)?;
+        let mut s = decode(value)?;
         if request.duration().is_some() && s.active_fault(now).is_some() {
             return Err(ControlError::Active);
+        }
+        let resume = matches!(request, FaultRequest::Reset {})
+            && s.active_fault(now)
+                .is_some_and(|f| matches!(f.request, FaultRequest::Breakdown { .. }));
+        if !matches!(request, FaultRequest::Duplicate {}) {
+            crate::engine::settle_fault(&mut s, last, now);
+        }
+        let status = if matches!(request, FaultRequest::Breakdown { .. }) {
+            Some(contracts::telemetry::VehicleStatus::Breakdown)
+        } else if resume {
+            Some(if s.journey.is_some() {
+                contracts::telemetry::VehicleStatus::InService
+            } else {
+                contracts::telemetry::VehicleStatus::OutOfService
+            })
+        } else {
+            None
+        };
+        if let Some(status) = status {
+            let n: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM simulator_pending WHERE vehicle_id=$1 AND NOT position",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if n >= MAX_PENDING {
+                return Err(ControlError::Storage(sqlx::Error::Protocol(
+                    "backlog full".into(),
+                )));
+            }
+            s.sequence = s.sequence.checked_add(1).ok_or_else(|| {
+                ControlError::Storage(sqlx::Error::Protocol("sequence exhausted".into()))
+            })?;
+            let message = TelemetryMessage::Status(contracts::telemetry::VehicleStatusReport {
+                vehicle_id: id.into(),
+                status,
+                recorded_at: now,
+                sequence: s.sequence as u64,
+            });
+            sqlx::query("INSERT INTO simulator_pending(vehicle_id,sequence,position,message,next_attempt) VALUES($1,$2,false,$3,$4)").bind(id).bind(s.sequence).bind(encode(&message)?).bind(now).execute(&mut *tx).await?;
         }
         let expires_at = request
             .duration()
             .map(|d| now + chrono::Duration::seconds(i64::from(d)));
         match request {
-            FaultRequest::Reset => s.fault = None,
-            FaultRequest::Duplicate => {
+            FaultRequest::Reset {} => s.fault = None,
+            FaultRequest::Duplicate {} => {
                 let message = s.last_ack.as_ref().ok_or(ControlError::NoMessage)?;
-                sqlx::query("INSERT INTO simulator_pending(vehicle_id,sequence,position,message,next_attempt) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING").bind(id).bind(message.sequence() as i64).bind(is_position(message)).bind(encode(message)?).bind(now).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO simulator_pending(vehicle_id,sequence,position,message,next_attempt) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING").bind(id).bind(message.sequence() as i64).bind(false).bind(encode(message)?).bind(now).execute(&mut *tx).await?;
             }
             _ => {
                 s.fault = Some(Fault {
