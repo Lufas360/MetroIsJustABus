@@ -62,6 +62,18 @@ class RunnerJobStartedHookTest(unittest.TestCase):
                 self.assertIn("GITHUB_REF", result.stderr)
                 self.assertIn(ref, result.stderr)
 
+    def test_staging_host_allows_develop_and_refuses_main(self):
+        staging = {"METRO_RUNNER_ALLOWED_REF": "refs/heads/develop"}
+        self.assertEqual(self.run_hook({**ALLOWED_ENV, **staging, "GITHUB_REF": "refs/heads/develop"}).returncode, 0)
+        self.assertNotEqual(self.run_hook({**ALLOWED_ENV, **staging}).returncode, 0)
+
+    def test_default_host_refuses_develop(self):
+        self.assertNotEqual(self.run_hook({**ALLOWED_ENV, "GITHUB_REF": "refs/heads/develop"}).returncode, 0)
+
+    def test_rejects_an_unexpected_configured_ref(self):
+        env = {**ALLOWED_ENV, "METRO_RUNNER_ALLOWED_REF": "refs/heads/feature", "GITHUB_REF": "refs/heads/feature"}
+        self.assertNotEqual(self.run_hook(env).returncode, 0)
+
     def test_rejects_wrong_repository(self):
         for repo in (
             "attacker/MetroIsJustABus",

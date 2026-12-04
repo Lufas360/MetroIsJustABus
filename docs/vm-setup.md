@@ -103,12 +103,15 @@ stopped.
 
 `.github/workflows/ci.yml` (repository public since 2026-12-04, so hosted Actions are free):
 
-1. Every PR, push to `main` and manual run: security checks (gitleaks, `cargo audit`,
-   `npm audit`), Rust checks and web checks on GitHub-hosted runners, then container checks
-   (build, smoke, end-to-end, outage/recovery).
-2. Push to `main` only: the tested images, Compose file and scripts are uploaded once as the
+Branch model ([ADR 0005](adr/0005-develop-and-main-branches.md)): feature PRs target `develop`;
+a release is a PR from `develop` to `main`.
+
+1. Every PR, push to `develop` or `main`, and manual run: security checks (gitleaks,
+   `cargo audit`, `npm audit`), Rust checks and web checks on GitHub-hosted runners, then
+   container checks (build, smoke, end-to-end, outage/recovery).
+2. Push to `develop` only: the tested images, Compose file and scripts are uploaded once as the
    `deployment-<sha>` artifact (build once, deploy the same bundle everywhere).
-3. *Deploy development* (continuous deployment to staging): runs automatically on the
+3. *Deploy development* (continuous deployment to staging, on pushes to `develop`): runs automatically on the
    `metro-dev` runner, loads `$DEPLOY_STATE_DIR/metro.env`, and `deploy/bluegreen/deploy.sh`
    starts the release in the idle color, smoke-tests it on its own ports, switches the edge,
    smoke-tests through the stable ports and keeps the previous color for rollback; any failure
@@ -117,19 +120,25 @@ stopped.
    (`network_e2e.py`, `auth_e2e.py`) on our own infrastructure. Destructive suites (outages,
    purchase recovery, the audit suite that creates many devices) run only in Container checks.
    `auth_e2e.py` leaves one revoked `e2e-bus-<time>` device per run on staging.
-4. *Deploy production* (continuous delivery): waits for staging and its system tests to
-   succeed, then for an
-   approval of the `production` environment, then promotes the **same** artifact with the same
-   blue-green script on the `metro-prod` runner with the production `metro.env`.
+4. *Deploy production* (continuous delivery, on pushes to `main`): after the checks pass and a
+   team member approves the `production` environment, `deploy/promote/resolve-tested-build.py`
+   takes the released `develop` commit (the second parent of the release merge), refuses unless
+   `main` has exactly the same files as that commit, and finds that commit's `develop` run whose
+   *Deploy development* job (staging deploy and system tests) succeeded. The job then promotes
+   **that run's** `deployment-<sha>` artifact, never a rebuild, with the same blue-green script on
+   the `metro-prod` runner and the production `metro.env`. A feature merged straight into `main`,
+   a release older than 7 days (artifact expired) or a release whose staging deploy failed is
+   refused; release again from `develop`.
 
-Traceability: commit SHA → `deployment-<sha>` artifact → images tagged `<sha>` →
-`current-sha` in each state directory.
+Traceability: `main` release merge → its second parent (the tested `develop` SHA) →
+`deployment-<sha>` artifact → images tagged `<sha>` → `current-sha` on staging and production.
 
 Repository variables: `ENABLE_DEV_DEPLOY=true`, `DEPLOY_STATE_DIR=/srv/metroisjustabus/staging`,
 `ENABLE_PROD_DEPLOY=true`, `PROD_DEPLOY_STATE_DIR=/srv/metroisjustabus/production`.
 
-Repository settings: `main` requires a PR, one approving code-owner review (never the
-author), resolved conversations and passing Rust/Web/Container checks, with no force-push.
+Repository settings: `main` and `develop` each require a PR, one approving code-owner review
+(never the author), resolved conversations and passing Rust/Web/Container checks, with no
+force-push. The `development` environment only accepts `develop`.
 `.github/CODEOWNERS` gives pipeline and infrastructure paths to Luis and Miguel. The
 `production` environment accepts approval from any collaborator except whoever triggered the
 run, and only for `main`. Fork pull requests from outside contributors need approval before
@@ -145,18 +154,22 @@ drop `if: github.event_name == 'push'` and `environment: production` while still
 To enforce main-only pushes independently of `ci.yml`, each VM installs
 `deploy/runner/job-started.sh` via `ACTIONS_RUNNER_HOOK_JOB_STARTED`. The hook runs before any
 workflow step and fails closed unless `GITHUB_REPOSITORY` is `Lufas360/MetroIsJustABus`,
-`GITHUB_EVENT_NAME` is `push`, and `GITHUB_REF` is `refs/heads/main`. Both the script and the
+`GITHUB_EVENT_NAME` is `push`, and `GITHUB_REF` is the host's branch: `METRO_RUNNER_ALLOWED_REF`
+in the drop-in, `refs/heads/develop` on staging and `refs/heads/main` (the default) on
+production; any other value is refused. Both the script and the
 systemd drop-in are owned by `root`, so `metro-runner` cannot tamper with either:
 
 ```sh
 # Run on each VM with <runner> = metro-staging (staging) or metro-prod (production):
-sudo install -o root -g root -m 0755 deploy/runner/job-started.sh \
+sudo install -D -o root -g root -m 0755 deploy/runner/job-started.sh \
   /usr/local/libexec/metro-runner-job-started.sh
 sudo install -d -o root -g root -m 0755 \
   /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d
 sudo tee /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf >/dev/null <<'EOF'
 [Service]
 Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/libexec/metro-runner-job-started.sh
+# Staging only; production keeps the default refs/heads/main:
+Environment=METRO_RUNNER_ALLOWED_REF=refs/heads/develop
 EOF
 sudo chown root:root /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf
 sudo chmod 0644 /etc/systemd/system/actions.runner.Lufas360-MetroIsJustABus.<runner>.service.d/hook.conf

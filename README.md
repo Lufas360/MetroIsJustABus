@@ -215,21 +215,22 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring
 `lufas360.github.io` project into actual checks:
 
-1. All pull requests, pushes to `main`, and manual runs execute formatting, Clippy,
-   unit/doc tests, process integration tests, and documentation checks.
+Feature PRs target `develop`; a release is a PR from `develop` to `main`
+([ADR 0005](docs/adr/0005-develop-and-main-branches.md)).
+
+1. All pull requests, pushes to `develop` or `main`, and manual runs execute security
+   checks, formatting, Clippy, unit/doc tests, process integration tests, and
+   documentation checks.
 2. Container checks build all images, run the smoke checks (including live telemetry),
    stop NATS, notifications and telemetry to check core availability, then check recovery.
-3. On pushes to `main` only, the tested images, Compose file, deployment scripts,
-   checksums, and source SHA become a `deployment-<sha>` Actions artifact (kept 7 days;
-   PR runs skip it because artifact storage is limited).
-4. A push to `main` deploys that exact bundle to the development self-hosted runner
-   when `ENABLE_DEV_DEPLOY=true`. Deployment runs health checks and attempts to
-   restore the previous images/configuration on failure.
+3. On pushes to `develop` only, the tested images, Compose file, deployment scripts,
+   checksums, and source SHA become a `deployment-<sha>` Actions artifact (kept 7 days).
+4. A push to `develop` deploys that bundle to staging (blue-green, ADR 0004) and runs the
+   system tests against it.
+5. A push to `main` promotes the bundle staging tested for the released `develop` commit to
+   production after a team member approves the `production` environment; nothing is rebuilt.
 
-CI works without deployment infrastructure. The deployment job is disabled until
-the runner and variables are configured. Production deployment is a documented
-next step, not an implemented workflow. GitHub Pages cannot host these backend
-processes. See [infrastructure setup](docs/infrastructure.md) and the
+GitHub Pages cannot host these backend processes. See [infrastructure setup](docs/infrastructure.md) and the
 [DEI VM setup](docs/vm-setup.md) for the running staging deployment.
 
 ## Start the project work
