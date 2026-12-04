@@ -167,4 +167,9 @@ jobs:
           path: ${{ runner.temp }}/metro-${{ github.sha }}
       - name: Deploy the exact tested images
         working-directory: ${{ runner.temp }}/metro-${{ github.sha }}
-        run: bash scripts/deploy.sh
+        # Host secrets live only on the runner host (docs/vm-setup.md), never in GitHub or git.
+        run: |
+          : "${DEPLOY_STATE_DIR:?DEPLOY_STATE_DIR must be set}"
+          test -f "$DEPLOY_STATE_DIR/metro.env" || { echo "Missing $DEPLOY_STATE_DIR/metro.env" >&2; exit 1; }
+          set -a; . "$DEPLOY_STATE_DIR/metro.env"; set +a
+          bash scripts/deploy.sh
