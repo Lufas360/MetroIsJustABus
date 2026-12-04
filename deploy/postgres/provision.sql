@@ -1,5 +1,7 @@
 -- Run against the postgres maintenance database, including existing volumes.
 -- A session lock serializes concurrent provisioning without resetting any data.
+SET statement_timeout = '30s';
+SET lock_timeout = '30s';
 SELECT pg_advisory_lock(731934141);
 DO $$
 DECLARE item record;
