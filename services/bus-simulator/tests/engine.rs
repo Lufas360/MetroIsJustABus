@@ -177,3 +177,326 @@ fn door_fixtures_reach_every_occupancy_level_without_exceeding_capacity() {
     assert!(ride(14).iter().any(|&c| (55..=108).contains(&c)));
     assert!(ride(32).iter().all(|&c| c <= DEMO_CAPACITY));
 }
+
+fn journey_with_dwell() -> Journey {
+    let mut j = journey();
+    let t = |text: &str| text.parse::<chrono::DateTime<Utc>>().unwrap();
+    let s0 = t("2026-11-16T08:20:00Z");
+    let s1_arr = t("2026-11-16T08:24:00Z");
+    let s1_dep = t("2026-11-16T08:25:00Z");
+    let s2 = t("2026-11-16T08:30:00Z");
+    j.trip.dated_trip_id = "trip-dwell@2026-11-16".into();
+    j.trip.stop_times[0].arrival_at = Some(s0);
+    j.trip.stop_times[0].arrival_local = Some(s0.fixed_offset());
+    j.trip.stop_times[0].expected_at = s0;
+    j.trip.stop_times[0].expected_local = s0.fixed_offset();
+
+    j.trip.stop_times[1].arrival_at = Some(s1_arr);
+    j.trip.stop_times[1].arrival_local = Some(s1_arr.fixed_offset());
+    j.trip.stop_times[1].expected_at = s1_dep;
+    j.trip.stop_times[1].expected_local = s1_dep.fixed_offset();
+
+    j.trip.stop_times[2].arrival_at = None;
+    j.trip.stop_times[2].arrival_local = None;
+    j.trip.stop_times[2].expected_at = s2;
+    j.trip.stop_times[2].expected_local = s2.fixed_offset();
+    j
+}
+
+fn stop_events(messages: &[TelemetryMessage]) -> Vec<(&str, StopEventKind, chrono::DateTime<Utc>)> {
+    messages
+        .iter()
+        .filter_map(|m| match m {
+            TelemetryMessage::Stop(s) => Some((s.stop_id.as_str(), s.event, s.recorded_at)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn position(messages: &[TelemetryMessage]) -> (f64, f64) {
+    messages
+        .iter()
+        .find_map(|m| match m {
+            TelemetryMessage::Position(p) => Some((p.lat, p.lon)),
+            _ => None,
+        })
+        .expect("position expected")
+}
+
+/// André's review of #56 with #89/#66 (FR-10, FR-16): when a StopTime has a known `arrival_at`
+/// earlier than `expected_at`, emit arrival at `arrival_at`, hold at the stop until `expected_at`,
+/// emit departure at `expected_at`, and keep same-instant fallback when `arrival_at` is null.
+#[test]
+fn known_arrival_emits_separately_holds_at_stop_and_keeps_both_delays_zero() {
+    let t = |text: &str| text.parse::<chrono::DateTime<Utc>>().unwrap();
+    let j = journey_with_dwell();
+    let stops = j.trip.stop_times.clone();
+    let mut state = VehicleState::default();
+    let mut emitted_stops = Vec::new();
+
+    let m0 = advance(
+        &mut state,
+        "bus-01",
+        None,
+        t("2026-11-16T08:20:00Z"),
+        Some(j),
+    );
+    assert_eq!(
+        stop_events(&m0),
+        vec![
+            ("s0", StopEventKind::Arrival, t("2026-11-16T08:20:00Z")),
+            ("s0", StopEventKind::Departure, t("2026-11-16T08:20:00Z")),
+        ]
+    );
+    emitted_stops.extend(
+        stop_events(&m0)
+            .into_iter()
+            .map(|(s, k, r)| (s.to_owned(), k, r)),
+    );
+
+    // En route from s0 (08:20) to s1 arrival (08:24): halfway at 08:22.
+    let mid_in = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:20:00Z")),
+        t("2026-11-16T08:22:00Z"),
+        None,
+    );
+    assert!(stop_events(&mid_in).is_empty());
+    let (lat, lon) = position(&mid_in);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.395)).abs() < 1e-8);
+
+    // Arrival at s1 (08:24): Arrival only, no Departure or PassengerCount yet.
+    let arr = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:22:00Z")),
+        t("2026-11-16T08:24:00Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&arr),
+        vec![("s1", StopEventKind::Arrival, t("2026-11-16T08:24:00Z"))]
+    );
+    assert!(
+        arr.iter()
+            .all(|m| !matches!(m, TelemetryMessage::PassengerCount(_)))
+    );
+    let (lat, lon) = position(&arr);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.39)).abs() < 1e-8);
+    emitted_stops.extend(
+        stop_events(&arr)
+            .into_iter()
+            .map(|(s, k, r)| (s.to_owned(), k, r)),
+    );
+
+    // Dwelling between 08:24 and 08:25: bus stays at s1, including across state serialization.
+    let dwell_1 = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:24:00Z")),
+        t("2026-11-16T08:24:20Z"),
+        None,
+    );
+    assert!(stop_events(&dwell_1).is_empty());
+    let (lat, lon) = position(&dwell_1);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.39)).abs() < 1e-8);
+
+    let mut restarted: VehicleState =
+        serde_json::from_value(serde_json::to_value(state).unwrap()).unwrap();
+    let dwell_2 = advance(
+        &mut restarted,
+        "bus-01",
+        Some(t("2026-11-16T08:24:20Z")),
+        t("2026-11-16T08:24:45Z"),
+        None,
+    );
+    assert!(stop_events(&dwell_2).is_empty());
+    let (lat, lon) = position(&dwell_2);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.39)).abs() < 1e-8);
+
+    // Departure from s1 (08:25): PassengerCount + Departure, no duplicate Arrival.
+    let dep = advance(
+        &mut restarted,
+        "bus-01",
+        Some(t("2026-11-16T08:24:45Z")),
+        t("2026-11-16T08:25:00Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&dep),
+        vec![("s1", StopEventKind::Departure, t("2026-11-16T08:25:00Z"))]
+    );
+    assert!(
+        dep.iter()
+            .any(|m| matches!(m, TelemetryMessage::PassengerCount(c) if c.stop_id == "s1" && c.recorded_at == t("2026-11-16T08:25:00Z")))
+    );
+    let (lat, lon) = position(&dep);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.39)).abs() < 1e-8);
+    emitted_stops.extend(
+        stop_events(&dep)
+            .into_iter()
+            .map(|(s, k, r)| (s.to_owned(), k, r)),
+    );
+
+    // En route from s1 (08:25) to s2 (08:30, arrival_at = None): halfway at 08:27:30.
+    let mid_out = advance(
+        &mut restarted,
+        "bus-01",
+        Some(t("2026-11-16T08:25:00Z")),
+        t("2026-11-16T08:27:30Z"),
+        None,
+    );
+    assert!(stop_events(&mid_out).is_empty());
+    let (lat, lon) = position(&mid_out);
+    assert!((lat - 40.2).abs() < 1e-8);
+    assert!((lon - (-8.385)).abs() < 1e-8);
+
+    // Stop s2 has arrival_at = None: keeps same-instant Arrival + PassengerCount + Departure.
+    let end = advance(
+        &mut restarted,
+        "bus-01",
+        Some(t("2026-11-16T08:27:30Z")),
+        t("2026-11-16T08:30:00Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&end),
+        vec![
+            ("s2", StopEventKind::Arrival, t("2026-11-16T08:30:00Z")),
+            ("s2", StopEventKind::Departure, t("2026-11-16T08:30:00Z")),
+        ]
+    );
+    assert!(restarted.journey.is_none());
+    assert!(!restarted.arrived_at_next_stop);
+    emitted_stops.extend(
+        stop_events(&end)
+            .into_iter()
+            .map(|(s, k, r)| (s.to_owned(), k, r)),
+    );
+
+    // Match 004's delay comparison (arrival vs arrival_at.unwrap_or(expected_at), departure vs expected_at).
+    for (stop_id, kind, recorded_at) in emitted_stops {
+        let stop = stops.iter().find(|s| s.stop_id == stop_id).unwrap();
+        let scheduled = match kind {
+            StopEventKind::Arrival => stop.arrival_at.unwrap_or(stop.expected_at),
+            StopEventKind::Departure => stop.expected_at,
+        };
+        assert_eq!(
+            (recorded_at - scheduled).num_seconds(),
+            0,
+            "{stop_id} {kind:?} should have zero delay"
+        );
+    }
+}
+
+#[test]
+fn delay_fault_shifts_separate_arrival_and_departure_while_preserving_dwell() {
+    let t = |text: &str| text.parse::<chrono::DateTime<Utc>>().unwrap();
+    let mut state = VehicleState::default();
+    advance(
+        &mut state,
+        "bus-01",
+        None,
+        t("2026-11-16T08:20:00Z"),
+        Some(journey_with_dwell()),
+    );
+    state.fault = Some(Fault {
+        id: Uuid::new_v4(),
+        request: FaultRequest::Delay {
+            duration_seconds: 30,
+        },
+        started_at: t("2026-11-16T08:21:00Z"),
+        expires_at: t("2026-11-16T08:21:30Z"),
+    });
+    let at_sched_arr = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:20:00Z")),
+        t("2026-11-16T08:24:00Z"),
+        None,
+    );
+    assert!(stop_events(&at_sched_arr).is_empty());
+
+    let arr = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:24:00Z")),
+        t("2026-11-16T08:24:30Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&arr),
+        vec![("s1", StopEventKind::Arrival, t("2026-11-16T08:24:30Z"))]
+    );
+
+    let still_dwelling = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:24:30Z")),
+        t("2026-11-16T08:25:00Z"),
+        None,
+    );
+    assert!(stop_events(&still_dwelling).is_empty());
+    let (_, lon) = position(&still_dwelling);
+    assert!((lon - (-8.39)).abs() < 1e-8);
+
+    let dep = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:25:00Z")),
+        t("2026-11-16T08:25:30Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&dep),
+        vec![("s1", StopEventKind::Departure, t("2026-11-16T08:25:30Z"))]
+    );
+}
+
+#[test]
+fn single_tick_crossing_dwell_emits_distinct_instants_and_legacy_state_deserializes() {
+    let t = |text: &str| text.parse::<chrono::DateTime<Utc>>().unwrap();
+    let legacy = serde_json::json!({
+        "sequence": 42,
+        "journey": null,
+        "next_stop": 0,
+        "onboard": 0,
+        "delay_ms": 0,
+        "fault": null,
+        "last_ack": null,
+        "last_send_ok": true,
+        "lat": null,
+        "lon": null,
+        "recorded_at": null
+    });
+    let mut state: VehicleState = serde_json::from_value(legacy).unwrap();
+    assert!(!state.arrived_at_next_stop);
+
+    advance(
+        &mut state,
+        "bus-01",
+        None,
+        t("2026-11-16T08:20:00Z"),
+        Some(journey_with_dwell()),
+    );
+    let jumped = advance(
+        &mut state,
+        "bus-01",
+        Some(t("2026-11-16T08:20:00Z")),
+        t("2026-11-16T08:25:00Z"),
+        None,
+    );
+    assert_eq!(
+        stop_events(&jumped),
+        vec![
+            ("s1", StopEventKind::Arrival, t("2026-11-16T08:24:00Z")),
+            ("s1", StopEventKind::Departure, t("2026-11-16T08:25:00Z")),
+        ]
+    );
+}

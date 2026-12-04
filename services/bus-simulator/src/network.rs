@@ -1,5 +1,8 @@
 //! Reads only the public 001 contract; no direct core DB access (NFR-01/02).
-use crate::{geometry::Geometry, model::Journey};
+use crate::{
+    geometry::Geometry,
+    model::{Journey, stop_arrival},
+};
 use chrono::{DateTime, Utc};
 use contracts::{
     api::LineSummary,
@@ -63,8 +66,12 @@ impl Schedule {
                     if trip.stop_times.len() < 2
                         || trip
                             .stop_times
+                            .iter()
+                            .any(|stop| stop_arrival(stop) > stop.expected_at)
+                        || trip
+                            .stop_times
                             .windows(2)
-                            .any(|w| w[0].expected_at > w[1].expected_at)
+                            .any(|w| w[0].expected_at > stop_arrival(&w[1]))
                     {
                         return Err("invalid ordered trip times".into());
                     }
@@ -98,9 +105,13 @@ impl Schedule {
             }
         }
         journeys.sort_by(|a, b| {
-            a.trip.stop_times[0]
-                .expected_at
-                .cmp(&b.trip.stop_times[0].expected_at)
+            stop_arrival(&a.trip.stop_times[0])
+                .cmp(&stop_arrival(&b.trip.stop_times[0]))
+                .then_with(|| {
+                    a.trip.stop_times[0]
+                        .expected_at
+                        .cmp(&b.trip.stop_times[0].expected_at)
+                })
                 .then_with(|| a.trip.dated_trip_id.cmp(&b.trip.dated_trip_id))
         });
         Ok(Self {
@@ -112,7 +123,7 @@ impl Schedule {
         self.journeys
             .iter()
             .filter(|j| {
-                j.trip.stop_times[0].expected_at <= now
+                stop_arrival(&j.trip.stop_times[0]) <= now
                     && j.trip
                         .stop_times
                         .last()
@@ -256,5 +267,144 @@ mod api_tests {
         assert!(Schedule::load(&client, &base, Utc::now()).await.is_err());
         assert!(started.elapsed() < Duration::from_secs(1));
         task.abort();
+    }
+
+    #[tokio::test]
+    async fn schedule_load_validates_known_arrival_ordering() {
+        async fn serve_trip(stop_times: serde_json::Value) -> Result<Schedule, platform::BoxError> {
+            let app = Router::new().fallback(move |uri: Uri| {
+                let stop_times = stop_times.clone();
+                async move {
+                    let path = uri.path();
+                    if path.ends_with("/sources") {
+                        return Json(serde_json::json!({
+                            "snapshot_date": "2026-11-16",
+                            "active_timetable": "official",
+                            "attributions": [],
+                            "sources": [],
+                            "gaps": [],
+                            "validation": {
+                                "area": {"min_lat": 40, "max_lat": 41, "min_lon": -9, "max_lon": -8},
+                                "shape_tolerance_m": 10
+                            }
+                        }))
+                        .into_response();
+                    }
+                    if path.ends_with("/lines") {
+                        return Json(serde_json::json!([
+                            {"id": "S1", "code": "S1", "name": "S1", "color": "#000000"}
+                        ]))
+                        .into_response();
+                    }
+                    if path.ends_with("/trips") {
+                        let query = uri.query().unwrap();
+                        let date = query
+                            .split('&')
+                            .find_map(|p| p.strip_prefix("date="))
+                            .unwrap();
+                        let trips = if date == "2026-11-16" {
+                            serde_json::json!([{
+                                "planned_trip_id": "t1",
+                                "dated_trip_id": "t1@2026-11-16",
+                                "line_id": "S1",
+                                "variant_id": "v1",
+                                "direction": "outbound",
+                                "timetable_kind": "official",
+                                "stop_times": stop_times
+                            }])
+                        } else {
+                            serde_json::json!([])
+                        };
+                        return Json(serde_json::json!({
+                            "service_date": date,
+                            "day_type": "working_day",
+                            "availability": if date == "2026-11-16" { "service" } else { "no_service" },
+                            "timetable": {"kind": "official", "valid_from": "2026-09-01"},
+                            "trips": trips
+                        }))
+                        .into_response();
+                    }
+                    Json(serde_json::json!({
+                        "id": "S1",
+                        "code": "S1",
+                        "name": "S1",
+                        "color": "#000000",
+                        "variants": [{
+                            "id": "v1",
+                            "direction": "outbound",
+                            "origin_stop_id": "s0",
+                            "destination_stop_id": "s1",
+                            "shape": [[-8.4, 40.2], [-8.39, 40.2]],
+                            "stops": [
+                                {"position": 1, "stop_id": "s0", "name": "S0", "lat": 40.2, "lon": -8.4},
+                                {"position": 2, "stop_id": "s1", "name": "S1", "lat": 40.2, "lon": -8.39}
+                            ]
+                        }]
+                    }))
+                    .into_response()
+                }
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let res = Schedule::load(
+                &reqwest::Client::new(),
+                &base,
+                "2026-11-16T08:00:00Z".parse().unwrap(),
+            )
+            .await;
+            task.abort();
+            res
+        }
+
+        let valid = serde_json::json!([
+            {
+                "position": 1, "stop_id": "s0", "name": "S0",
+                "expected_local": "2026-11-16T08:20:00+00:00", "expected_at": "2026-11-16T08:20:00Z",
+                "arrival_local": "2026-11-16T08:19:00+00:00", "arrival_at": "2026-11-16T08:19:00Z"
+            },
+            {
+                "position": 2, "stop_id": "s1", "name": "S1",
+                "expected_local": "2026-11-16T08:25:00+00:00", "expected_at": "2026-11-16T08:25:00Z",
+                "arrival_local": "2026-11-16T08:24:00+00:00", "arrival_at": "2026-11-16T08:24:00Z"
+            }
+        ]);
+        let schedule = serve_trip(valid).await.unwrap();
+        assert_eq!(schedule.journeys.len(), 1);
+        assert_eq!(
+            schedule
+                .candidates("2026-11-16T08:19:00Z".parse().unwrap(), &[])
+                .len(),
+            1,
+            "trip becomes a candidate at origin arrival_at"
+        );
+
+        let arrival_after_departure = serde_json::json!([
+            {
+                "position": 1, "stop_id": "s0", "name": "S0",
+                "expected_local": "2026-11-16T08:20:00+00:00", "expected_at": "2026-11-16T08:20:00Z",
+                "arrival_local": null, "arrival_at": null
+            },
+            {
+                "position": 2, "stop_id": "s1", "name": "S1",
+                "expected_local": "2026-11-16T08:25:00+00:00", "expected_at": "2026-11-16T08:25:00Z",
+                "arrival_local": "2026-11-16T08:26:00+00:00", "arrival_at": "2026-11-16T08:26:00Z"
+            }
+        ]);
+        assert!(serve_trip(arrival_after_departure).await.is_err());
+
+        let arrival_before_prev_departure = serde_json::json!([
+            {
+                "position": 1, "stop_id": "s0", "name": "S0",
+                "expected_local": "2026-11-16T08:20:00+00:00", "expected_at": "2026-11-16T08:20:00Z",
+                "arrival_local": null, "arrival_at": null
+            },
+            {
+                "position": 2, "stop_id": "s1", "name": "S1",
+                "expected_local": "2026-11-16T08:25:00+00:00", "expected_at": "2026-11-16T08:25:00Z",
+                "arrival_local": "2026-11-16T08:19:00+00:00", "arrival_at": "2026-11-16T08:19:00Z"
+            }
+        ]);
+        assert!(serve_trip(arrival_before_prev_departure).await.is_err());
     }
 }

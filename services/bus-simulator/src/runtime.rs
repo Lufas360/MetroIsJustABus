@@ -1,7 +1,7 @@
 //! Simulator process API and independent schedule, engine and delivery loops.
 use crate::{
     engine,
-    model::FaultRequest,
+    model::{FaultRequest, stop_arrival},
     network::Schedule,
     store::{ControlError, MIGRATOR, Store},
 };
@@ -70,7 +70,7 @@ async fn list(State(s): State<AppState>) -> Response {
                 .journeys
                 .iter()
                 .filter(|j| {
-                    j.trip.stop_times[0].expected_at <= now
+                    stop_arrival(&j.trip.stop_times[0]) <= now
                         && j.trip
                             .stop_times
                             .last()
