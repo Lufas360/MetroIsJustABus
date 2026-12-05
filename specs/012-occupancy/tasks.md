@@ -66,7 +66,7 @@ The workspace already exists (plan.md):
 
 **Purpose**: gate, branch and module skeleton
 
-- [ ] T001 Plan-gate approval (owner decision at plan review, 2026-12-05). Before any PR of this
+- [X] T001 Plan-gate approval (done: Luís approved #112 on 2026-12-05; merged into `develop`) (owner decision at plan review, 2026-12-05). Before any PR of this
   feature merges, obtain one approving review (team plan H4, #88) and record who approved and when
   in the PR description.
   - The owners named here are still asked to check their parts:
@@ -581,12 +581,12 @@ Story 7).
 
 ## Phase 10: Polish and cross-cutting concerns
 
-- [ ] T036 [P] Add to `tests/test_services.py`:
+- [X] T036 [P] Add to `tests/test_services.py`:
   - `GET /api/v1/trips/<well-formed id>/occupancy` answers `200`;
   - a malformed id answers `404`;
   - `GET /api/v1/admin/occupancy` without a session answers `401`;
   - no 012 route answers `501` except the report while 007 is absent.
-- [ ] T037 [P] Write `scripts/occupancy_e2e.py`, modelled on `scripts/live_e2e.py`: standard library
+- [X] T037 [P] Write `scripts/occupancy_e2e.py`, modelled on `scripts/live_e2e.py`: standard library
   only, the bus key from an environment variable and never printed, and exit status 0, 1 or 2
   (quickstart 11, 12 and 16).
   - Post stop events and counts through the gateway for one trip.
@@ -597,9 +597,9 @@ Story 7).
     count with no duplicates.
   - Run the FR-30 check when `POST /api/v1/validations` does not answer `501`; otherwise print "not
     verified".
-- [ ] T038 [P] Add an "Occupancy" section to `README.md`: the routes, the `core-api-occupancy`
+- [X] T038 [P] Add an "Occupancy" section to `README.md`: the routes, the `core-api-occupancy`
   durable, the default capacity 136/54, and how to run `scripts/occupancy_e2e.py`.
-- [ ] T039 [P] Draft the PR-description notices, which the owner posts:
+- [X] T039 [P] Draft the PR-description notices, which the owner posts:
   - André: `LiveTrip.occupancy_level` and the passenger route; `web/src/api/types.ts` is 009d's to
     change.
   - Luís: the late-count rule in `occupancy-consumer.md`, and that 012's tests do not need the
@@ -610,7 +610,7 @@ Story 7).
     (André) has a consumer test that deserializes `LiveTrip` with and without `occupancy_level` and
     reads `TripOccupancy`; if not, the date it was asked for. Never record it as done without the
     test.
-- [ ] T040 Run every check of quickstart.md and record each result. Anything blocked by the
+- [X] T040 Run every check of quickstart.md and record each result. Anything blocked by the
   environment is reported as unverified.
   - `cargo fmt --all -- --check`
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
@@ -620,13 +620,16 @@ Story 7).
   - `docker compose up --build -d --wait` with a distinct `-p` and `IMAGE_TAG`
   - `python3 scripts/smoke.py`
   - `python3 scripts/occupancy_e2e.py`
-- [ ] T041 Only if the owner authorises it, run `cargo mutants --in-diff` with `-j 1` on
+- [X] T041 Only if the owner authorises it, run `cargo mutants --in-diff` with `-j 1` on
   `services/core-api/src/occupancy/`. Record the caught, missed and unviable counts, and handle the
   survivors with tests or a stated equivalence.
-- [ ] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
+- [X] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
   and the owner's review. Elapsed times are `not measured` unless they were measured.
 - [ ] T043 Before merging, re-check the migration numbers (R13). `0012` must be free on `develop`
   and on every open branch. If it is taken, renumber 012's file before merging, never after.
+  - Owner decision 2026-12-05: draft #128 (011) also uses `0012`. 012 keeps `0012_occupancy.sql`;
+    whichever of #128 and the 012 implementation PR merges second renumbers to `0013` before merging
+    (research R13). Re-check at merge time.
 - [ ] T044 When the review of T001 is in, tick 012 Spec and Plan in `docs/team-plan.md` in the PR
   that delivers them. Tick Built only after the implementation merges with CI green and the evidence
   row (team plan, Progress tracker).

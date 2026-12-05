@@ -394,3 +394,20 @@ async fn the_change_committed_last_is_in_effect_whatever_its_transaction_start(p
     .await;
     assert_eq!(used(&pool, S1_TRIP, "bus-01").await, (90, 30));
 }
+
+/// The bounds themselves are valid: capacity 1, no seats, and every place seated (OCC-013).
+/// Found by cargo-mutants (T041): the refusal test alone let `<` become `<=`.
+#[sqlx::test]
+async fn the_smallest_and_fully_seated_values_are_accepted(pool: PgPool) {
+    ensure_bus(&pool, "bus-01").await;
+    let admin = admin(&pool).await;
+    for (capacity, seated) in [(1, 0), (1, 1), (50, 50), (50, 0)] {
+        let (status, body) = admin.put("bus-01", values(capacity, seated)).await;
+        assert_eq!(status, StatusCode::OK, "{capacity}/{seated}: {body}");
+        assert_eq!(
+            (&body["capacity"], &body["seated"]),
+            (&json!(capacity), &json!(seated))
+        );
+    }
+    assert_eq!(changes(&pool).await, 4);
+}
