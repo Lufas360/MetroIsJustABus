@@ -38,6 +38,11 @@ Staff = operator or admin; admin includes everything operator may do.
 | `POST /api/v1/orders`, `GET /api/v1/orders/{id}`, `GET /api/v1/tickets`, `GET /api/v1/tickets/{id}/qr` | Pa | 006; own tickets only (AUTH-009) |
 | `DELETE /api/v1/tickets/{id}/renewal` | Pa | 011, implemented by 011 (FR-22, PAS-008); own tickets only, anything else is `404` (AUTH-009) |
 | `POST /api/v1/validations` | Dv(validator) | 007 |
+| `GET /api/v1/admin/lines` | Op | 010c staff search (FR-36, FR-43) |
+| `GET /api/v1/admin/stops` | Op | 010c staff search (FR-36, FR-43) |
+| `GET /api/v1/admin/variants` | Op | 010c staff search (FR-36, FR-43) |
+| `GET /api/v1/admin/timetables` | Op | 010c staff search (FR-36, FR-43) |
+| `GET /api/v1/admin/trips` | Op | 010c staff search (FR-36, FR-43) |
 | `POST /api/v1/admin/lines` | Op | 001 / 010, implemented by 005 (FR-36, NED-001) |
 | `GET`, `POST /api/v1/admin/disruptions` | Op | 005 (FR-37) |
 | `POST /api/v1/admin/ticket-types` | Op | 006 / 010 (FR-38) |
