@@ -51,6 +51,11 @@ PROTECTED_ROUTES = (
     ("POST", "/api/v1/admin/ticket-types"),
     ("GET", "/api/v1/admin/validations"),
     ("GET", "/api/v1/admin/occupancy"),
+    # 012 (OCC-019): every occupancy staff route, the capacity routes and the report.
+    ("GET", "/api/v1/admin/occupancy/trips/x"),
+    ("GET", "/api/v1/admin/occupancy/report"),
+    ("GET", "/api/v1/admin/devices/x/capacity"),
+    ("PUT", "/api/v1/admin/devices/x/capacity"),
     ("GET", "/api/v1/admin/audit"),
     ("GET", "/api/v1/admin/staff"),
     ("POST", "/api/v1/admin/staff"),
@@ -343,6 +348,13 @@ class ServicesTest(unittest.TestCase):
         status, _, body = call("GET", base + "/live/trips")
         self.assertEqual(status, 200)
         self.assertIsInstance(body, list)
+        # 012 (OCC-009, research R8): the passenger occupancy route answers from the database
+        # without NATS; a well-formed id of a trip that is not active has no level.
+        status, _, body = call("GET", base + "/trips/S1-out.wd.1@2026-11-16/occupancy")
+        self.assertEqual(status, 200, body)
+        self.assertEqual((body["active"], body["level"]), (False, None))
+        status, _, _ = call("GET", base + "/trips/x/occupancy")
+        self.assertEqual(status, 404)
         request = urllib.request.Request(base + "/live")
         try:
             with urllib.request.urlopen(request, timeout=5) as response:

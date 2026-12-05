@@ -136,6 +136,43 @@ list entry (SC-002), and stops NATS and notifications to check that disruptions 
 and every event is published once NATS returns. Exit codes as for `live_e2e.py`. Until 008
 consumes disruption events, the inbox check stays not verified, so the expected exit code is 2.
 
+## Occupancy
+
+`core-api` derives occupancy from door counts only (feature 012, `specs/012-occupancy/`). It
+consumes `telemetry.v1.passenger_count.>` on its own durable, `core-api-occupancy` (deliver policy
+`All`), so a failing count never holds back positions or stop events. Each count is stored once
+and permanently, matched to its dated trip and stop, and each trip and bus is recomputed in
+recorded order, so delivery order does not change the result. A bus's capacity defaults to 136,
+of which 54 seated, until an administrator changes it; a trip uses the capacity in effect at its
+bus's first count. Routes:
+
+- `GET /api/v1/trips/{dated_trip_id}/occupancy` (public): `low`, `medium`, `full` or `null` for an
+  active trip, never a count. `LiveTrip` carries the same `occupancy_level`, so the trip list, the
+  trip detail and the `/api/v1/live` stream show it, and a `trip` event is sent when it changes.
+- `GET /api/v1/admin/occupancy` and `GET /api/v1/admin/occupancy/trips/{dated_trip_id}`
+  (operators and administrators): the exact count, capacity and sensor-anomaly flags of active
+  trips, and any trip's per-bus history.
+- `GET` and `PUT /api/v1/admin/devices/{id}/capacity` (administrators): the capacity and its
+  history; a change is audited (`bus_capacity_changed`). Bus items of `GET /api/v1/admin/devices`
+  also show `capacity` and `seated`.
+- `GET /api/v1/admin/occupancy/report?date=YYYY-MM-DD[&line=]` (operators and administrators):
+  boardings against validated journeys per trip, an indicator of fare evasion, not proof.
+
+End-to-end checks against a running stack; for a separate stack, export its project name as for
+`disruptions_e2e.py`:
+
+```sh
+python3 scripts/occupancy_e2e.py
+```
+
+It posts a stop event and counts through the gateway as `bus-03` (`OCC_E2E_VEHICLE`, with the key
+in `OCC_E2E_BUS_KEY`, never printed), checks the level on the live stream and the passenger route
+and records the time from a count to its `trip` event, stops `core-api` while counts are posted
+and checks each is stored once, and validates a ticket on a full bus. It stops the simulator while
+it runs and starts it again. Exit codes as for `live_e2e.py`. Do not demonstrate occupancy on a
+stack without 003's #55: a simulator that restarts its sequence reuses count identities, which
+are then taken as duplicates.
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these

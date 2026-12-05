@@ -246,6 +246,11 @@ adds `validations`, while 012's only references `devices (id)`. They can therefo
 order. `platform::run_migrations` (sqlx 0.8, `ignore_missing`) applies a missing lower version even
 after a higher one, so a database that ran `0012` first still gets `0011` later.
 
+**Clash with 011** (owner decision, 2026-12-05): draft #128 (011, passes) also adds a `0012`
+migration, opened after #112 had documented `0012` for 012 on `develop`. 012 keeps
+`0012_occupancy.sql`; whichever of #128 and 012's implementation PR merges second renumbers its
+migration to `0013` before merging (T043). Miguel is told on #128.
+
 ## R14. Validation of FR-30 before and after 007
 
 **Decision**: before 007 merges, 012 shows that it adds no input from occupancy to validation. It

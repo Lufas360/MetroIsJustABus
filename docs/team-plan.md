@@ -58,8 +58,8 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **005 disruptions** [Simão] | Start after: 004 Built
   - [ ] Spec  - [ ] Plan  - [ ] Built (auto + operator)  - [ ] Dev
-- **012 occupancy** [Simão] | Start after: 003 Built, 004 Built
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+- **012 occupancy** [Simão] | Start after: 003 Built, 004 Built (built before 003 by owner decision, `specs/012-occupancy/plan.md` Complexity Tracking)
+  - [x] Spec  - [x] Plan  - [ ] Built  - [ ] Dev
 
 #### Tickets and payments
 - **006b payment-mock** [Ivo] | Start after: none

@@ -324,6 +324,18 @@ mod tests {
         assert_eq!(empty.summary, None);
     }
 
+    /// An empty bus and a bus at capacity are in range (OCC-011). Found by cargo-mutants (T041):
+    /// no test reached exactly 0, so `< 0` could become `<= 0`.
+    #[test]
+    fn exactly_empty_and_exactly_full_are_not_flagged() {
+        let series = series(
+            &[input(0, 1, 5, 0), input(1, 2, 0, 5), input(2, 3, 136, 0)],
+            136,
+        );
+        assert_eq!(afters(&series), [(5, false), (0, false), (136, false)]);
+        assert_eq!(series.summary.unwrap().flagged_counts, 0);
+    }
+
     #[test]
     fn counts_far_beyond_u32_sums_do_not_overflow() {
         let max = i64::from(u32::MAX);

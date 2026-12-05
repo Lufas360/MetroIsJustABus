@@ -4,9 +4,10 @@
 
 **Input**: Feature specification from `/specs/012-occupancy/spec.md`
 
-**Status**: Draft, not approved. The Plan gate follows team plan H4 (owner decision, plan review
-2026-12-05): one approving review. Miguel, Luís and André are asked to check their parts, as in
-005's T001 (see "Approvals needed"), but their own approvals are not required.
+**Status**: Approved. The Plan gate follows team plan H4 (owner decision, plan review
+2026-12-05): one approving review. Luís approved #112 on 2026-12-05 and it merged into `develop`
+the same day. Miguel, Luís and André were asked to check their parts, as in 005's T001 (see
+"Approvals needed"); their own approvals were not required.
 
 ## Summary
 
@@ -72,13 +73,14 @@ per trip; up to 1000 SSE clients per instance (004)
 | Principle | Check | Result |
 | --- | --- | --- |
 | I. Independent components | Everything is in `core-api`. Telemetry reaches it only through the stream, the web only through HTTP. A failing occupancy consumer stops no other core function (R2) | Pass |
-| II. Traceability, honest status | Every rule cites OCC or FR ids. FR-30's end-to-end check and FR-31 are reported as pending until 007 merges. The no-loss claim depends on #57. Compose checks are reported as unverified if not run | Pass |
-| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. The new audit kind goes in `crates/contracts`. v1 telemetry is unchanged. Agreement is one approving review (H4) | **Pass with one deviation**, in Complexity Tracking; a team plan gate deviation is listed there too |
+| II. Traceability, honest status | Every rule cites OCC or FR ids. FR-30's validation checks and FR-31 were held until 007 merged; 007 is on `develop` since 2026-12-05, so both are implemented and tested. The no-loss claim depends on #57. Compose checks are reported as unverified if not run | Pass |
+| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. The new audit kind goes in `crates/contracts`. v1 telemetry is unchanged. Agreement is one approving review (H4), given on #112 (Luís, 2026-12-05). The `DeviceItem` fields added after it (T045) are for Miguel's review | Pass; a team plan gate deviation is listed in Complexity Tracking |
 | IV. Failure-aware correctness | Each case has a quickstart scenario: duplicates, concurrent copies, cross-kind conflicts, out-of-order and late first counts, restart backlog, concurrent capacity change, two instances on one durable, a locked table, and "validation never touches occupancy" | Pass |
 | V. Verified AI development | An `ai-log.csv` row per PR, with the checks actually run; review by an owner outside the feature (team plan 5) | Pass |
 
 *Re-check after design (2026-12-05)*: unchanged; one constitution III deviation and one team plan
-gate deviation, in Complexity Tracking. Design
+gate deviation, in Complexity Tracking. *Implementation (2026-12-05)*: the constitution III row was
+deleted once #112's approving review was in. Design
 added two clarifications to the spec: the stream carries the level without its time (OCC-009), and
 the trip-history route joins OCC-019.
 
@@ -182,4 +184,3 @@ required (owner decision 2026-12-05, as 005's T001). Nothing merges before the a
 | Deviation | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | 012 is planned and built before the team plan's gate "Start after: 003 Built". 003's contracts and retention are open PRs (#52, #57) | The design depends only on contract text: the v1 `PassengerCount` already in `crates/contracts`, and 003's consumer rules, which 012 answers in its own contract. The tests post their own counts, so they need no 003 code. **Owner decision (2026-12-05): build now, before 003 is Built.** The gateway on `develop` already accepts and publishes `passenger_count` (`services/telemetry-gateway/src/main.rs`), so the tests and `scripts/occupancy_e2e.py` post counts through it. The simulator's door counts and #57's retention come with 003 | Waiting would change nothing in the design or the code. If #52 or #57 change before merge, this plan follows the merged version and records the difference (spec, Inputs). Until #57 merges, the no-loss claim across a core restart holds only inside the stream's current retention window, and `occupancy_e2e.py` says so (quickstart 12) |
-| Constitution III requires contracts "agreed before implementation". Until the one approving review (H4) is in, the four access-matrix rows, `BusCapacityChanged`, `LiveTrip.occupancy_level` and the passenger and staff routes would be implemented before agreement | Owner decision at plan review (2026-12-05), as in 005 (T001). The gate is on merging: work continues on the branch while the review is awaited, and nothing merges before it. Miguel, Luís and André are asked to check their parts. Each PR description states the deviation and which checks are still open (constitution Governance). Delete this row once the approving review is in | Holding all implementation until the review is in would stop the branch while the reviewers work on their own features |
