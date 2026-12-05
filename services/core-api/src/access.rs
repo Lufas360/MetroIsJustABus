@@ -4,7 +4,7 @@
 //! a scaffolded route replaces its stub here and keeps (or tightens) the rule.
 
 use axum::{
-    Router,
+    Router, middleware,
     routing::{MethodRouter, delete, get, post, put},
 };
 use contracts::{
@@ -24,6 +24,7 @@ pub struct Entry {
     pub path: &'static str,
     pub access: Access,
     pub route: fn() -> MethodRouter<AppState>,
+    no_store: bool,
 }
 
 const fn entry(
@@ -37,6 +38,14 @@ const fn entry(
         path,
         access,
         route,
+        no_store: false,
+    }
+}
+
+const fn staff_search(path: &'static str, route: fn() -> MethodRouter<AppState>) -> Entry {
+    Entry {
+        no_store: true,
+        ..entry("GET", path, STAFF, route)
     }
 }
 
@@ -94,6 +103,11 @@ pub static TABLE: &[Entry] = &[
     // Validators (FR-04, FR-24..28)
     entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)
+    staff_search("/api/v1/admin/trips", || get(network::staff_search::trips)),
+    staff_search("/api/v1/admin/timetables", || get(network::staff_search::timetables)),
+    staff_search("/api/v1/admin/variants", || get(network::staff_search::variants)),
+    staff_search("/api/v1/admin/stops", || get(network::staff_search::stops)),
+    staff_search("/api/v1/admin/lines", || get(network::staff_search::lines)),
     // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
     // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
     entry("POST", "/api/v1/admin/lines", STAFF, || post(network::handlers::staff::create::<LineValues>)),
@@ -148,6 +162,11 @@ pub fn router(state: AppState) -> Router {
     let mut router = Router::new();
     for entry in TABLE {
         let route = authorize((entry.route)(), state.auth.clone(), entry.access);
+        let route = if entry.no_store {
+            route.layer(middleware::map_response(network::staff_search::no_store))
+        } else {
+            route
+        };
         router = router.route(entry.path, route);
     }
     router
@@ -245,22 +264,27 @@ mod tests {
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),
         ("POST", "/api/v1/validations", "Dv(validator)"),
         // 005 network editing: new rows, pending Miguel's review; /admin/schedules removed.
+        ("GET", "/api/v1/admin/lines", "Op"),
         ("POST", "/api/v1/admin/lines", "Op"),
         ("GET", "/api/v1/admin/lines/{id}", "Op"),
         ("PUT", "/api/v1/admin/lines/{id}", "Op"),
         ("POST", "/api/v1/admin/lines/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/stops", "Op"),
         ("POST", "/api/v1/admin/stops", "Op"),
         ("GET", "/api/v1/admin/stops/{id}", "Op"),
         ("PUT", "/api/v1/admin/stops/{id}", "Op"),
         ("POST", "/api/v1/admin/stops/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/variants", "Op"),
         ("POST", "/api/v1/admin/variants", "Op"),
         ("GET", "/api/v1/admin/variants/{id}", "Op"),
         ("PUT", "/api/v1/admin/variants/{id}", "Op"),
         ("POST", "/api/v1/admin/variants/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/timetables", "Op"),
         ("POST", "/api/v1/admin/timetables", "Op"),
         ("GET", "/api/v1/admin/timetables/{id}", "Op"),
         ("PUT", "/api/v1/admin/timetables/{id}", "Op"),
         ("POST", "/api/v1/admin/timetables/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/trips", "Op"),
         ("POST", "/api/v1/admin/trips", "Op"),
         ("GET", "/api/v1/admin/trips/{id}", "Op"),
         ("PUT", "/api/v1/admin/trips/{id}", "Op"),

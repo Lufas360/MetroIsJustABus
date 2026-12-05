@@ -8,6 +8,7 @@ pub mod handlers;
 pub mod load;
 pub mod query;
 pub mod snapshot;
+pub(crate) mod staff_search;
 pub mod time;
 pub mod validate;
 
