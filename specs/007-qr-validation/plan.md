@@ -29,7 +29,7 @@ the window is an accepted, recorded transfer. Decisions and alternatives: [resea
 `chrono-tz`, `hmac`, `sha2`, `uuid`, `tracing`; base64url from the existing encoder used by the
 session and audit cursor code. No new crate.
 
-**Storage**: PostgreSQL, `core` database, migration `0009_ticket_validation.sql`
+**Storage**: PostgreSQL, `core` database, migration `0011_ticket_validation.sql`
 ([data-model.md](data-model.md)): two columns on `tickets`, one on `devices`, one new append-only
 table `validations`; the existing `outbox` table for the event
 
@@ -80,7 +80,7 @@ specs/007-qr-validation/
 ├── spec.md
 ├── plan.md                      # this file
 ├── research.md                  # decisions R1 to R15
-├── data-model.md                # migration 0009
+├── data-model.md                # migration 0011
 ├── quickstart.md                # test files and manual scenarios
 ├── contracts/
 │   ├── validation-api.md        # QR route, validation, staff list and stats, device bus link
@@ -100,7 +100,7 @@ crates/contracts/src/
 crates/contracts/tests/validation_contract.rs
 
 services/core-api/
-├── migrations/0009_ticket_validation.sql
+├── migrations/0011_ticket_validation.sql
 └── src/
     ├── qr.rs                    # token sign and parse, secret type; pure and unit-tested
     ├── validation/              # new module
