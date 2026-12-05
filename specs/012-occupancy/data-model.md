@@ -1,7 +1,7 @@
 # Data model: Occupancy
 
-Migration `services/core-api/migrations/0012_occupancy.sql`, `core` database (research R1, R13;
-`0011` belongs to 007, #77).
+Migration `services/core-api/migrations/0013_occupancy.sql`, `core` database (research R1, R13;
+`0011` belongs to 007, #77, and `0012` to 011, #128).
 All times are `timestamptz` in UTC (NFR-11). Identifiers follow 001's
 [identifiers contract](../001-network-and-schedules/contracts/identifiers.md) and are stored as
 text. As in 004, there are no foreign keys to 001's tables: a new snapshot may retire trips, and

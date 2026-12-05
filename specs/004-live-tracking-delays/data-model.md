@@ -39,7 +39,7 @@ only in the stream).
 | --- | --- | --- |
 | `vehicle_id`, `sequence` | text, bigint | composite PK: the 003 identity |
 | `event_id` | uuid, unique | `UUIDv5(vehicle_id:sequence)` |
-| `kind` | text | `stop` or `status`; also `passenger_count` since 012 (migration `0012_occupancy.sql`) |
+| `kind` | text | `stop` or `status`; also `passenger_count` since 012 (migration `0013_occupancy.sql`) |
 | `payload` | jsonb | `data` as received |
 | `payload_sha256` | bytea | of the canonical JSON of `data` |
 | `recorded_at` | timestamptz | from the message |

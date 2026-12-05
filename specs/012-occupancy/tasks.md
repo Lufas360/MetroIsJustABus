@@ -93,7 +93,8 @@ The workspace already exists (plan.md):
      any other branch only with the owner's agreement).
   4. Re-check that `0012` is still free on every remote branch (`git ls-tree --name-only <branch>
      services/core-api/migrations/` for each `origin/*` branch), and record the result in the PR
-     description (R13).
+     description (R13). (Free on 2026-12-05 at the start; #128 took `0012` later the same day, and
+     012 was renumbered to `0013`, see T043.)
 - [X] T003 Create `services/core-api/src/occupancy/mod.rs`, declaring `rules`, `store`, `consumer`,
   `capacity`, `handlers` and `report`, each starting as an empty module with a doc comment naming its
   OCC ids. Declare `pub mod occupancy;` in `services/core-api/src/lib.rs`.
@@ -102,7 +103,7 @@ The workspace already exists (plan.md):
 
 ## Phase 2: Foundational (blocking prerequisites)
 
-**Purpose**: contracts, migration `0012`, shared decoding, the level rule, test helpers and route
+**Purpose**: contracts, migration `0013`, shared decoding, the level rule, test helpers and route
 stubs used by every story
 
 - [X] T004 [P] Add the bodies of `specs/012-occupancy/contracts/http-api.md` to
@@ -127,7 +128,7 @@ stubs used by every story
     later").
   - Test that the kind's name is `bus_capacity_changed` and matches the `audit_log.kind` pattern
     "`^[a-z][a-z_]{2,63}$`".
-- [X] T006 Write `services/core-api/migrations/0012_occupancy.sql` exactly as
+- [X] T006 Write `services/core-api/migrations/0013_occupancy.sql` (first numbered `0012`, see T043) exactly as
   [data-model.md](data-model.md).
   - Widen `telemetry_inbox.kind`: drop the existing check and add
     "`('stop', 'status', 'passenger_count')`".
@@ -420,7 +421,7 @@ read the passenger route after each step (spec Story 3).
   - `specs/004-live-tracking-delays/contracts/http-api.md`: add `occupancy_level` to the `LiveTrip`
     block, with the line "added by 012, see `specs/012-occupancy/contracts/http-api.md`";
   - `specs/004-live-tracking-delays/data-model.md`: the `telemetry_inbox` `kind` now also takes
-    `passenger_count` (012 migration `0012`);
+    `passenger_count` (012 migration `0013`);
   - `specs/004-live-tracking-delays/contracts/telemetry-consumer.md`: replace "left to 012" with
     the durable `core-api-occupancy` and a link to
     `specs/012-occupancy/contracts/occupancy-consumer.md`.
@@ -604,8 +605,8 @@ Story 7).
     change.
   - Luís: the late-count rule in `occupancy-consumer.md`, and that 012's tests do not need the
     simulator's door fixtures.
-  - Miguel: the four rows and `BusCapacityChanged`; and that 007's `0011` and 012's `0012` merge in
-    either order (R13).
+  - Miguel: the four rows and `BusCapacityChanged`; and that 007's `0011`, 011's `0012` and 012's
+    `0013` merge in either order (R13).
   - Constitution III, consumer side (as 005's T043): record in the PR description whether 009d
     (André) has a consumer test that deserializes `LiveTrip` with and without `occupancy_level` and
     reads `TripOccupancy`; if not, the date it was asked for. Never record it as done without the
@@ -625,11 +626,10 @@ Story 7).
   survivors with tests or a stated equivalence.
 - [X] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
   and the owner's review. Elapsed times are `not measured` unless they were measured.
-- [ ] T043 Before merging, re-check the migration numbers (R13). `0012` must be free on `develop`
+- [ ] T043 Before merging, re-check the migration numbers (R13). `0013` must be free on `develop`
   and on every open branch. If it is taken, renumber 012's file before merging, never after.
-  - Owner decision 2026-12-05: draft #128 (011) also uses `0012`. 012 keeps `0012_occupancy.sql`;
-    whichever of #128 and the 012 implementation PR merges second renumbers to `0013` before merging
-    (research R13). Re-check at merge time.
+  - Owner decision with Miguel, 2026-12-05: #128 (011) keeps `0012`; 012 was renumbered to
+    `0013_occupancy.sql` (research R13). Re-check at merge time.
 - [ ] T044 When the review of T001 is in, tick 012 Spec and Plan in `docs/team-plan.md` in the PR
   that delivers them. Tick Built only after the implementation merges with CI green and the evidence
   row (team plan, Progress tracker).

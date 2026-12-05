@@ -1,4 +1,4 @@
-//! SQL of occupancy (`specs/012-occupancy/data-model.md`, migration `0012_occupancy.sql`).
+//! SQL of occupancy (`specs/012-occupancy/data-model.md`, migration `0013_occupancy.sql`).
 //! Functions take a connection so callers decide the transaction (OCC-005, OCC-007, research R11).
 //!
 //! Lock order (data-model "Locks"): the bus's advisory lock first (shared for a count, exclusive
