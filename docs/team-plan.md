@@ -43,7 +43,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 
 #### Foundation
 - **001 network-and-schedules** [Simão] | Start after: none
-  - [ ] Spec  - [ ] Plan  - [x] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [x] Dev
 - **002 auth-roles-devices** [Miguel] | Start after: none
   - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **014 deployment-pipeline** [Luís] | Start after: none (`ci.yml` exists)
@@ -55,9 +55,9 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
   - Spec must enforce the 002 access matrix (FR-43): telemetry ingest is `Dv(bus)`, verified through `POST /internal/v1/device-keys/verify` with the 120 s stale-if-error rule, and the device id must equal the telemetry `vehicle_id` (`specs/002-auth-roles-devices/contracts/`).
   - Spec must use the 001 dated trip id as the telemetry `trip_id`: `{planned_trip_id}@{service_date}`, where a trip after midnight uses the service date of its table (`specs/001-network-and-schedules/contracts/identifiers.md`).
 - **004 live-tracking-delays** [Simão] | Start after: 001 Built, 003 Plan
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **005 disruptions** [Simão] | Start after: 004 Built
-  - [ ] Spec  - [ ] Plan  - [ ] Built (auto + operator)  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built (auto + operator)  - [ ] Dev
 - **012 occupancy** [Simão] | Start after: 003 Built, 004 Built
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 
