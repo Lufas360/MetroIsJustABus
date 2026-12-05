@@ -1,3 +1,4 @@
+import InboxPage from './pages/InboxPage'
 import { lazy, Suspense } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import NetworkPage from './pages/NetworkPage'
@@ -54,6 +55,7 @@ function AppContent() {
         <Routes>
           <Route path="/" element={<JourneyPage />} />
           <Route path="/map" element={<Suspense fallback={<p className="content-page" role="status">A carregar o mapa…</p>}><MapPage /></Suspense>} />
+          <Route path="/notifications" element={<InboxPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
