@@ -147,8 +147,8 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, || post(devices::issue_key)),
     entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, || post(devices::revoke_key)),
     // 012 bus capacity (OCC-012..OCC-014, ASM-03): new rows, see the occupancy rows above.
-    entry("GET", "/api/v1/admin/devices/{id}/capacity", ADMIN, todo_route!(get, "FR-47")),
-    entry("PUT", "/api/v1/admin/devices/{id}/capacity", ADMIN, todo_route!(put, "FR-47")),
+    entry("GET", "/api/v1/admin/devices/{id}/capacity", ADMIN, || get(occupancy::capacity::get_capacity)),
+    entry("PUT", "/api/v1/admin/devices/{id}/capacity", ADMIN, || put(occupancy::capacity::put_capacity)),
     // Internal, not proxied by nginx
     entry("POST", "/internal/v1/device-keys/verify", Access::Service, || post(devices::verify_key)),
 ];

@@ -28,7 +28,9 @@ fn unavailable(cause: &sqlx::Error) -> Response {
 }
 
 /// One read-only snapshot per request, with the consultation routes' time limit.
-async fn begin_read(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+pub(super) async fn begin_read(
+    pool: &PgPool,
+) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut *tx)
