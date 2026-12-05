@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The three open questions (renewal card, 3-day start, pass validation) were answered with proposed defaults because the owner was away. They are recorded under Clarifications and Assumptions as proposals to confirm, not stakeholder decisions.
+- The three open questions (renewal card, 3-day start, pass validation) were answered with proposed defaults because the owner was away. They are recorded under Clarifications and Assumptions. The owner (Miguel Santos) approved them on 2026-12-05; they are still not stakeholder decisions, and the other owners' Plan approvals are open.
 - Like the 006 and 007 specs, this one names the access matrix, the outbox and the existing event contract, because the repo's own specs treat them as requirements references.

@@ -8,6 +8,9 @@
 affected owners (below) approve. Nothing here is a stakeholder decision. The three spec
 clarifications (stored test card, 3-day start at purchase, minimal pass validation) were answered
 by proposal while the owner was away and are repeated under "Decisions for the Plan gate".
+Miguel Santos, as owner of 011, approved those answers and every decision listed under "Decisions
+for the Plan gate" on 2026-12-05. That is the owner's approval only: the approvals in the table
+below (Ivo, André, Luís, Simão) are still open.
 
 ## Summary
 
