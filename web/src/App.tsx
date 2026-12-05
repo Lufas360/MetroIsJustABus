@@ -3,6 +3,9 @@ import MapPage from './pages/MapPage'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
+import AdminPage, { type AdminSection } from './admin/AdminPage'
+
+const adminSections: AdminSection[] = []
 
 export default function App() {
   return (
@@ -31,10 +34,7 @@ export default function App() {
             path="/validator"
             element={<Placeholder title="Validador" requirements="FR-24..28" />}
           />
-          <Route
-            path="/admin"
-            element={<Placeholder title="Operação" requirements="FR-36..41" />}
-          />
+          <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
         </Routes>
       </main>
