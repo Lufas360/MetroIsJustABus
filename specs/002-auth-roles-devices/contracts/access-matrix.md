@@ -92,7 +92,8 @@ timetable routes below replace it (005 research R13).
 
 | Service and route | Access | Verified how |
 | --- | --- | --- |
-| notifications: subscriptions and inbox routes (`/api/v1/subscriptions*`, `/api/v1/notifications*`) | Pa; a passenger reaches only their own | session signature and expiry |
+| `GET`, `POST /api/v1/subscriptions`; `DELETE /api/v1/subscriptions/{id}` | Pa; a passenger reaches only their own | session signature and expiry |
+| `GET /api/v1/notifications`; `POST /api/v1/notifications/{id}/read`; `GET /api/v1/notifications/stream` | Pa; a passenger reaches only their own | session signature and expiry |
 | notifications: `GET /healthz`, `GET /readyz` | P | none |
 | telemetry-gateway: telemetry ingest | Dv(bus) | `POST /internal/v1/device-keys/verify`, 120 s cache, `device_id` equals `vehicle_id` |
 | payment-mock: charge endpoint | not an end-user route | `core-api` is the intended caller; Compose's shared network does not enforce caller identity |
