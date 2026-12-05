@@ -22,8 +22,9 @@ in [http-api.md](http-api.md)); all need Miguel's review before the Plan gate (D
 
 ## Bodies
 
-Each body holds the item's editable values; ids are chosen by staff and follow the 001 identifier
-rules (NED-007).
+Each body holds the item's editable values. Staff choose IDs under the 001 identifier rules
+(NED-007). Creation rejects the complete IDs `.` and `..` with `422 invalid_request` because
+clients normalize these URL path segments. An ID such as `linha.1` is valid.
 
 ```text
 LineInput       { id, code, name, color }

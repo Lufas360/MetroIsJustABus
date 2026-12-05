@@ -6,9 +6,11 @@ import Placeholder from './pages/Placeholder'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
 import AuditPage from './admin/audit/AuditPage'
 import { DisruptionsPage } from './admin/disruptions/DisruptionsPage'
+import { NetworkPage as AdminNetworkPage } from './admin/network/NetworkPage'
 
 const adminSections: AdminSection[] = [
   { path: 'disruptions', label: 'Perturbações', minimumRole: 'staff', Page: DisruptionsPage },
+  { path: 'network', label: 'Rede e horários', minimumRole: 'staff', Page: AdminNetworkPage },
   { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
 ]
 
