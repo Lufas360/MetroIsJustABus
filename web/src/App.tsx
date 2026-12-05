@@ -4,6 +4,7 @@ import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
+import AuditPage from './admin/audit/AuditPage'
 
 import AuthProvider from './auth/AuthProvider'
 import { useAuth } from './auth/context'
@@ -11,7 +12,9 @@ import LoginPage from './pages/LoginPage'
 import AccountPage from './pages/AccountPage'
 import RegisterPage from './pages/RegisterPage'
 
-const adminSections: AdminSection[] = []
+const adminSections: AdminSection[] = [
+  { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
+]
 
 export default function App() {
   return <AuthProvider><AppContent /></AuthProvider>
