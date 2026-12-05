@@ -228,13 +228,17 @@ permanent stop events and counts are the trip history available. A `READ ONLY` t
 
 ## R13. Migration and blue-green
 
-**Decision**: one migration, `0011_occupancy.sql`: the new tables, triggers that refuse `UPDATE`,
+**Decision**: one migration, `0012_occupancy.sql`: the new tables, triggers that refuse `UPDATE`,
 `DELETE` and `TRUNCATE` on `passenger_counts` and `bus_capacity_changes` (the audit and validations
 pattern), and the widened `telemetry_inbox.kind` CHECK. Everything is additive, so an older instance
 running on the same database during a blue-green switch keeps working (ADR 0004).
 
-**Numbering**: 007's migration also still has to take a free number. Whichever merges second
-renumbers its file. The data model does not depend on the number.
+**Numbering** (owner decision, plan review 2026-12-05): `0011` was given to 007 (#77,
+`0011_ticket_validation.sql`) on 4 Dec, so 012 takes `0012`. On 2026-12-05 no remote branch held a
+`0012` file. The two migrations touch different tables: 007's alters `devices` and `tickets` and
+adds `validations`, while 012's only references `devices (id)`. They can therefore merge in either
+order. `platform::run_migrations` (sqlx 0.8, `ignore_missing`) applies a missing lower version even
+after a higher one, so a database that ran `0012` first still gets `0011` later.
 
 ## R14. Validation of FR-30 before and after 007
 

@@ -4,8 +4,9 @@
 
 **Input**: Feature specification from `/specs/012-occupancy/spec.md`
 
-**Status**: Draft, not approved. The Plan box in `docs/team-plan.md` is ticked only after every
-affected owner in "Approvals needed" has approved.
+**Status**: Draft, not approved. The Plan gate follows team plan H4 (owner decision, plan review
+2026-12-05): one approving review. Miguel, Luís and André are asked to check their parts, as in
+005's T001 (see "Approvals needed"), but their own approvals are not required.
 
 ## Summary
 
@@ -35,7 +36,7 @@ designed now and stays `501` until 007's validations are on `develop`. Decisions
 It reuses 004's `live::matching`, `live::consumer` decoding and `live::hub`, and 002/013's
 `SecurityEventSink`.
 
-**Storage**: PostgreSQL `core` database, new migration `0011_occupancy.sql`
+**Storage**: PostgreSQL `core` database, new migration `0012_occupancy.sql`
 ([data-model.md](data-model.md)). The migration is additive and blue-green safe (ADR 0004).
 
 **Testing**: `cargo test` for the pure rules (`series`, `level`, capacity lookup, attribution);
@@ -72,11 +73,11 @@ per trip; up to 1000 SSE clients per instance (004)
 | --- | --- | --- |
 | I. Independent components | Everything is in `core-api`. Telemetry reaches it only through the stream, the web only through HTTP. A failing occupancy consumer stops no other core function (R2) | Pass |
 | II. Traceability, honest status | Every rule cites OCC or FR ids. FR-30's end-to-end check and FR-31 are reported as pending until 007 merges. The no-loss claim depends on #57. Compose checks are reported as unverified if not run | Pass |
-| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. Four new routes answer `501` until their access rows are approved. The new audit kind goes in `crates/contracts` for Miguel's review. v1 telemetry is unchanged | **Pass with one deviation**, in Complexity Tracking |
+| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. The new audit kind goes in `crates/contracts`. v1 telemetry is unchanged. Agreement is one approving review (H4) | **Pass with two deviations**, in Complexity Tracking |
 | IV. Failure-aware correctness | Each case has a quickstart scenario: duplicates, concurrent copies, cross-kind conflicts, out-of-order and late first counts, restart backlog, concurrent capacity change, two instances on one durable, a locked table, and "validation never touches occupancy" | Pass |
 | V. Verified AI development | An `ai-log.csv` row per PR, with the checks actually run; review by an owner outside the feature (team plan 5) | Pass |
 
-*Re-check after design (2026-12-05)*: unchanged; one deviation, in Complexity Tracking. Design
+*Re-check after design (2026-12-05)*: unchanged; two deviations, in Complexity Tracking. Design
 added two clarifications to the spec: the stream carries the level without its time (OCC-009), and
 the trip-history route joins OCC-019.
 
@@ -105,7 +106,7 @@ crates/contracts/src/api.rs            # OccupancyLevel, TripOccupancy, StaffTri
                                        # LiveTrip.occupancy_level (additive, default null)
 crates/contracts/src/auth.rs           # SecurityEventKind::BusCapacityChanged + constructor
 services/core-api/
-├── migrations/0011_occupancy.sql
+├── migrations/0012_occupancy.sql
 ├── src/occupancy/
 │   ├── mod.rs                         # durable config, consume_counts
 │   ├── rules.rs                       # pure: series, level, capacity at t, attribution windows
@@ -149,7 +150,11 @@ Steps 2 and 3 come before everything else. Steps 4, 5 and 6 depend only on 3.
 
 ## Approvals needed
 
-| Owner | What | Why |
+The gate is one approving review (team plan H4, #88), recorded in the PR description with who
+approved and when. The owners below are asked to check their parts; their own approvals are not
+required (owner decision 2026-12-05, as 005's T001). Nothing merges before the approving review.
+
+| Owner asked to check | What | Why |
 | --- | --- | --- |
 | Miguel | four new access-matrix rows ([http-api.md](contracts/http-api.md) "Access"); `BusCapacityChanged` in `crates/contracts/src/auth.rs`; reading 007's `validations` for FR-31 | FR-43 matrix and the audit contract are his (002, 013); 007 is his |
 | Luís | [occupancy-consumer.md](contracts/occupancy-consumer.md) (the late-count rule 003 asks for); the staff routes | producer of 003; 010's dashboard and capacity page consume them |
@@ -160,3 +165,4 @@ Steps 2 and 3 come before everything else. Steps 4, 5 and 6 depend only on 3.
 | Deviation | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
 | 012 is planned before the team plan's gate "Start after: 003 Built". 003's contracts and retention are open PRs (#52, #57) | The design depends only on contract text: the v1 `PassengerCount` already in `crates/contracts`, and 003's consumer rules, which 012 answers in its own contract. The tests post their own counts, so they need no 003 code | Waiting would change nothing in the design. If #52 or #57 change before merge, this plan follows the merged version and records the difference (spec, Inputs). Building is held until 003 is Built, as the gate requires, unless the owner decides otherwise and records it here |
+| Constitution III requires contracts "agreed before implementation". Until the one approving review (H4) is in, the four access-matrix rows, `BusCapacityChanged`, `LiveTrip.occupancy_level` and the passenger and staff routes would be implemented before agreement | Owner decision at plan review (2026-12-05), as in 005 (T001). The gate is on merging: work continues on the branch while the review is awaited, and nothing merges before it. Miguel, Luís and André are asked to check their parts. Each PR description states the deviation and which checks are still open (constitution Governance). Delete this row once the approving review is in | Holding all implementation until the review is in would stop the branch while the reviewers work on their own features |
