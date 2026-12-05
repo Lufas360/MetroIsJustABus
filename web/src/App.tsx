@@ -4,8 +4,11 @@ import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
+import AuditPage from './admin/audit/AuditPage'
 
-const adminSections: AdminSection[] = []
+const adminSections: AdminSection[] = [
+  { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
+]
 
 export default function App() {
   return (
