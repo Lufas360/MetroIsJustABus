@@ -9,6 +9,9 @@ It already creates all three entities below, including `read_at` and the uniquen
 Do not edit an applied migration. Add any required indexes or constraints in a later append-only
 migration after query plans and migration behavior are reviewed.
 
+Migration `0003_notification_anomalies.sql` adds the permanent-invalid-event quarantine described
+below; it does not change the existing inbox entities.
+
 The cursor contract requires an append-only migration to add the sequence allocator and each
 notification's per-account delivery sequence. The migration must backfill existing rows
 deterministically and initialize each account's counter before the service starts writing with
@@ -44,6 +47,28 @@ One row records a core `event_id` that has been successfully processed. The even
 The processed marker and every notification produced by that event are committed in the same
 transaction. Events with no matching subscribers are still marked processed in that
 transaction, so redelivery does not repeat matching work.
+
+## `notification_anomalies` (FR-35, NFR-03, NFR-09)
+
+One row stores a permanently invalid event payload that cannot be processed because its JSON
+envelope, supported-event data, or supported-event schema version is invalid. The 32-byte
+SHA-256 of the exact payload is the primary key, making quarantine idempotent for byte-identical
+redeliveries.
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| `payload_hash` | bytea | Primary key; 32-byte SHA-256 of the original payload |
+| `payload` | bytea | Exact original event payload |
+| `event_id` | UUID nullable | Set when a UUID can be read from the envelope |
+| `event_type` | text nullable | Set when a string can be read from the envelope |
+| `reason` | text | Validation error that made the event permanently invalid |
+| `quarantined_at` | timestamptz | UTC time the anomaly was durably recorded |
+
+The consumer acknowledges a permanently invalid event only after the anomaly insert transaction
+commits. A repeated identical payload conflicts on `payload_hash`, commits without another row,
+and is then acknowledged. Database errors, including anomaly insert or commit failures, are not
+permanent event-validation failures: return the error so the consumer retries, and do not write an
+anomaly row for a database failure.
 
 ## `notifications` (FR-33..35)
 
@@ -108,6 +133,9 @@ For each supported event:
 A database error or failed commit returns an error to the consumer, which must not ack the
 event. A crash before commit leaves neither a processed marker nor partial notification rows;
 JetStream redelivery can retry. A crash after commit is safe because both marker and rows exist.
+Malformed envelopes, invalid supported-event data, and unsupported versions of supported events
+instead use the anomaly transaction above; successful quarantine commit allows acknowledgement
+and lets later valid events continue.
 
 ## Inbox Cursor and Read State
 

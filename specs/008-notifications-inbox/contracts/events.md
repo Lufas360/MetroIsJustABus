@@ -98,10 +98,18 @@ Relevant fields:
 
 ## Unrelated and Invalid Events
 
-- Other known core events such as `core.v1.ticket.issued` are acknowledged without creating
-  notifications; FR-34 does not require ticket-issued notices.
-- A malformed payload or unsupported schema version must not be acknowledged as successfully
-  processed. The implementation must surface the error and follow the platform consumer's
-  redelivery behavior; poison-message handling remains subject to review before implementation.
+- Other known core events are acknowledged without creating notifications; FR-34 does not
+  require ticket-issued notices. For `TicketIssued`, `event_type` is `core.ticket_issued` and
+  its NATS subject is `core.v1.ticket.issued`.
+- Permanently invalid payloads (invalid JSON/envelopes, invalid supported-event data, or an
+  unsupported schema version for a supported event) are recorded in the notifications-owned
+  `notification_anomalies` table. The SHA-256 payload hash is unique, so identical poison
+  payloads are quarantined once. Store the original payload, readable UUID `event_id` and
+  `event_type`, reason, and quarantine timestamp. Acknowledge only after the anomaly insert
+  commits; an insert or commit failure remains an error and is retried rather than quarantined
+  as a database failure (FR-35, NFR-03, NFR-09).
+- Database errors during normal event processing remain errors and must not create anomaly
+  rows. After a malformed event is durably quarantined, the consumer can continue to later
+  valid events.
 - Producer publication uses the existing transactional outbox and JetStream message id from the
   event envelope. Notifications never publishes a replacement core event.
