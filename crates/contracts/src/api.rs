@@ -318,13 +318,57 @@ pub struct OrderResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-/// `GET /api/v1/tickets` item (FR-03). Validity and use state are added by feature 007.
+/// `GET /api/v1/tickets` item (FR-03). Use state of a single ride belongs to feature 007; the
+/// two optional fields are the pass fields of feature 011 (PAS-011), omitted for a single ride.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TicketResponse {
     pub ticket_id: Uuid,
     pub order_id: Uuid,
     pub ticket_type_id: String,
     pub issued_at: DateTime<Utc>,
+    /// UTC end of a pass's current validity: the paid period end, or the grace end while a
+    /// failed renewal is retried. Clients show Europe/Lisbon time (NFR-11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<DateTime<Utc>>,
+    /// Present only for a monthly pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal: Option<RenewalView>,
+}
+
+/// What a ticket type is (FR-18, 011 research R1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketKind {
+    /// One journey, valid 60 minutes from its first validation (007).
+    #[default]
+    SingleRide,
+    /// A pass with a fixed number of days from its issue.
+    PassDays,
+    /// An auto-renewing pass of one calendar month.
+    PassMonthly,
+}
+
+/// Where a monthly pass is in its renewal (011 data model).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalStatus {
+    Active,
+    Grace,
+    Expired,
+}
+
+/// The renewal state of a monthly pass. Never carries a card, a charge id or an attempt key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenewalView {
+    /// False once the passenger cancelled; never true again.
+    pub enabled: bool,
+    pub status: RenewalStatus,
+    /// The last attempt number in the current period, 0 to 4.
+    pub attempt: u8,
+    /// When the next step is due; `None` once expired.
+    pub next_attempt_at: Option<DateTime<Utc>>,
+    /// Set only while `status` is `grace`.
+    pub grace_ends_at: Option<DateTime<Utc>>,
 }
 
 /// `GET /api/v1/ticket-types` item (FR-18). Prices are in cents.
@@ -334,4 +378,7 @@ pub struct TicketTypeResponse {
     pub name: String,
     pub price_cents: i64,
     pub currency: String,
+    /// Added by feature 011; an older payload without it reads as a single ride.
+    #[serde(default)]
+    pub kind: TicketKind,
 }

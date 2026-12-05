@@ -77,9 +77,17 @@ async fn ticket_types_are_public_and_list_the_single_ride(pool: PgPool) {
     let reply = api.get("/api/v1/ticket-types", &[]).await;
 
     assert_eq!(reply.status, StatusCode::OK);
+    // Feature 011 added the two passes; the single ride is still listed unchanged.
+    let single = reply
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "single-ride")
+        .expect("the single ride is listed");
     assert_eq!(
-        reply.json,
-        json!([{ "id": "single-ride", "name": "Single ride", "price_cents": 150, "currency": "EUR" }])
+        *single,
+        json!({ "id": "single-ride", "name": "Single ride", "price_cents": 150, "currency": "EUR", "kind": "single_ride" })
     );
 }
 
@@ -93,7 +101,19 @@ async fn an_inactive_ticket_type_is_not_listed_and_cannot_be_bought(pool: PgPool
         .unwrap();
 
     let listed = api.get("/api/v1/ticket-types", &[]).await;
-    assert_eq!(listed.json.as_array().unwrap().len(), 1);
+    assert_eq!(
+        listed.json.as_array().unwrap().len(),
+        3,
+        "the single ride and the two passes, not the inactive type"
+    );
+    assert!(
+        listed
+            .json
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != "old")
+    );
 
     let reply = buy(&api, &token, Uuid::new_v4(), "old", CARD_APPROVED).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);

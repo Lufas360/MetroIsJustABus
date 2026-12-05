@@ -130,6 +130,8 @@ fn ticket_and_ticket_type_shapes_match_the_document() {
         order_id: id("123e4567-e89b-12d3-a456-426614174000"),
         ticket_type_id: "single-ride".into(),
         issued_at: Utc.with_ymd_and_hms(2026, 11, 9, 10, 0, 1).unwrap(),
+        valid_until: None,
+        renewal: None,
     };
     assert_eq!(
         serde_json::to_value(ticket).unwrap(),
@@ -145,10 +147,14 @@ fn ticket_and_ticket_type_shapes_match_the_document() {
         name: "Single ride".into(),
         price_cents: 150,
         currency: "EUR".into(),
+        kind: contracts::api::TicketKind::SingleRide,
     };
     assert_eq!(
         serde_json::to_value(kind).unwrap(),
-        json!({ "id": "single-ride", "name": "Single ride", "price_cents": 150, "currency": "EUR" })
+        json!({
+            "id": "single-ride", "name": "Single ride", "price_cents": 150,
+            "currency": "EUR", "kind": "single_ride"
+        })
     );
 }
 

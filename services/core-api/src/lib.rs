@@ -12,6 +12,7 @@ pub mod http;
 pub mod live;
 pub mod network;
 pub mod outbox;
+pub mod passes;
 pub mod passwords;
 pub mod purchase;
 pub mod qr;
@@ -39,6 +40,8 @@ pub struct AppState {
     pub network: Arc<network::NetworkStatus>,
     pub payment: Arc<dyn purchase::payment::PaymentClient>,
     pub purchase: Arc<bootstrap::PurchaseConfig>,
+    /// Renewal job settings of feature 011.
+    pub passes: Arc<bootstrap::PassConfig>,
     /// Live push state of this instance (feature 004, research R7).
     pub live: live::hub::Hub,
     /// Settings of feature 005 (research R16).
@@ -69,6 +72,7 @@ impl AppState {
             network: Arc::default(),
             payment: Arc::new(payment),
             purchase: Arc::new(purchase),
+            passes: Arc::new(bootstrap::PassConfig::default()),
             live: live::hub::Hub::default(),
             disruptions: disruptions::Config::default(),
         })
@@ -88,6 +92,12 @@ impl AppState {
             config.payment_timeout,
         ));
         self.purchase = Arc::new(config);
+        self
+    }
+
+    /// Replaces the renewal job settings of feature 011.
+    pub fn with_pass_config(mut self, config: bootstrap::PassConfig) -> Self {
+        self.passes = Arc::new(config);
         self
     }
 

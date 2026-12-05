@@ -17,8 +17,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use contracts::api::{
-    IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_HEADER, OrderRequest, OrderState, TicketResponse,
-    TicketTypeResponse,
+    IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_HEADER, OrderRequest, OrderState, RenewalStatus,
+    RenewalView, TicketKind, TicketResponse, TicketTypeResponse,
 };
 use platform::auth::{Caller, PrincipalExt};
 use uuid::Uuid;
@@ -89,12 +89,14 @@ pub async fn create_order(
         &body.ticket_type_id,
         &body.card_number,
     );
-    let created = saga::create_or_load(
+    // The card is kept on the order only for a monthly pass, for its renewal (011 R3).
+    let created = saga::create_or_load_with_card(
         &state.db,
         account_id,
         key,
         &body.ticket_type_id,
         &fingerprint,
+        Some(&body.card_number),
     )
     .await;
     let (order, created_now) = match created {
@@ -182,9 +184,12 @@ pub async fn list_tickets(
     let Ok(limit) = parse_limit(query.as_deref()) else {
         return invalid_request("limit must be an integer from 1 to 100");
     };
-    let rows = sqlx::query_as::<_, (Uuid, Uuid, String, chrono::DateTime<chrono::Utc>)>(
-        "SELECT id, order_id, ticket_type_id, issued_at FROM tickets
-         WHERE account_id = $1 ORDER BY issued_at DESC, id LIMIT $2",
+    let rows = sqlx::query_as::<_, TicketRow>(
+        "SELECT t.id, t.order_id, t.ticket_type_id, t.issued_at, t.valid_until,
+                r.renewal_enabled, r.status AS renewal_status, r.attempt AS renewal_attempt,
+                r.next_attempt_at, r.grace_ends_at
+         FROM tickets t LEFT JOIN pass_renewals r ON r.ticket_id = t.id
+         WHERE t.account_id = $1 ORDER BY t.issued_at DESC, t.id LIMIT $2",
     )
     .bind(account_id)
     .bind(limit)
@@ -194,24 +199,70 @@ pub async fn list_tickets(
         Err(error) => database_unavailable(&error),
         Ok(rows) => Json(
             rows.into_iter()
-                .map(
-                    |(ticket_id, order_id, ticket_type_id, issued_at)| TicketResponse {
-                        ticket_id,
-                        order_id,
-                        ticket_type_id,
-                        issued_at,
-                    },
-                )
+                .map(TicketRow::into_response)
                 .collect::<Vec<_>>(),
         )
         .into_response(),
     }
 }
 
+/// A ticket with its pass state, if it is a monthly pass. The card is not selected.
+#[derive(sqlx::FromRow)]
+struct TicketRow {
+    id: Uuid,
+    order_id: Uuid,
+    ticket_type_id: String,
+    issued_at: chrono::DateTime<chrono::Utc>,
+    valid_until: Option<chrono::DateTime<chrono::Utc>>,
+    renewal_enabled: Option<bool>,
+    renewal_status: Option<String>,
+    renewal_attempt: Option<i32>,
+    next_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
+    grace_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl TicketRow {
+    fn into_response(self) -> TicketResponse {
+        let status = match self.renewal_status.as_deref() {
+            Some("active") => Some(RenewalStatus::Active),
+            Some("grace") => Some(RenewalStatus::Grace),
+            Some("expired") => Some(RenewalStatus::Expired),
+            _ => None,
+        };
+        let renewal = status.map(|status| RenewalView {
+            enabled: self.renewal_enabled.unwrap_or(false),
+            status,
+            attempt: u8::try_from(self.renewal_attempt.unwrap_or(0)).unwrap_or(0),
+            next_attempt_at: if status == RenewalStatus::Expired {
+                None
+            } else {
+                self.next_attempt_at
+            },
+            grace_ends_at: self.grace_ends_at,
+        });
+        TicketResponse {
+            ticket_id: self.id,
+            order_id: self.order_id,
+            ticket_type_id: self.ticket_type_id,
+            issued_at: self.issued_at,
+            valid_until: self.valid_until,
+            renewal,
+        }
+    }
+}
+
+fn ticket_kind(text: &str) -> TicketKind {
+    match text {
+        "pass_days" => TicketKind::PassDays,
+        "pass_monthly" => TicketKind::PassMonthly,
+        _ => TicketKind::SingleRide,
+    }
+}
+
 /// `GET /api/v1/ticket-types` (FR-18): the active types and their prices in cents.
 pub async fn list_ticket_types(State(state): State<AppState>) -> Response {
-    let rows = sqlx::query_as::<_, (String, String, i32, String)>(
-        "SELECT id, name, price_cents, currency FROM ticket_types WHERE active ORDER BY id",
+    let rows = sqlx::query_as::<_, (String, String, i32, String, String)>(
+        "SELECT id, name, price_cents, currency, kind FROM ticket_types WHERE active ORDER BY id",
     )
     .fetch_all(&state.db)
     .await;
@@ -219,12 +270,15 @@ pub async fn list_ticket_types(State(state): State<AppState>) -> Response {
         Err(error) => database_unavailable(&error),
         Ok(rows) => Json(
             rows.into_iter()
-                .map(|(id, name, price_cents, currency)| TicketTypeResponse {
-                    id,
-                    name,
-                    price_cents: i64::from(price_cents),
-                    currency,
-                })
+                .map(
+                    |(id, name, price_cents, currency, kind)| TicketTypeResponse {
+                        id,
+                        name,
+                        price_cents: i64::from(price_cents),
+                        currency,
+                        kind: ticket_kind(&kind),
+                    },
+                )
                 .collect::<Vec<_>>(),
         )
         .into_response(),

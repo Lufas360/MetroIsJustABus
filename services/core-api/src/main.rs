@@ -3,7 +3,7 @@
 use async_nats::jetstream;
 use core_api::{
     AppState, MIGRATOR, access, bootstrap,
-    bootstrap::{AuthConfig, PurchaseConfig},
+    bootstrap::{AuthConfig, PassConfig, PurchaseConfig},
     disruptions, live, network, outbox, purchase,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
@@ -41,6 +41,9 @@ async fn main() -> Result<(), BoxError> {
         }
     };
 
+    // The renewal lease must outlast the provider call too (011 research R13).
+    let pass_config = PassConfig::from_env().inspect_err(|error| tracing::error!("{error}"))?;
+
     let db = platform::connect_db(&env_or(
         "DATABASE_URL",
         "postgres://metro:metro@127.0.0.1:5432/core",
@@ -51,6 +54,7 @@ async fn main() -> Result<(), BoxError> {
     let state = AppState::new(db.clone(), config)?
         .with_active_timetable(active)
         .with_purchase_config(purchase_config)
+        .with_pass_config(pass_config)
         .with_disruptions_config(disruptions_config);
     tokio::spawn({
         let (db, config) = (db.clone(), state.config.clone());
