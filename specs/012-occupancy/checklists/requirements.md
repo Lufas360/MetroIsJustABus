@@ -36,8 +36,8 @@
   transaction" wording appear on purpose: they are the agreed 003/004 contract terms and the
   constitution IV rule, used the same way in the 004 and 005 specs. Route paths appear only in the
   inputs table (existing access-matrix rows) and in OCC-019 (new rows to review).
-- No clarification markers. Two choices made while drafting are recorded as assumptions to confirm
-  at spec review: occupancy starts at zero per bus per trip (ASM-02) and only administrators change
-  capacity (ASM-03).
+- No clarification markers. ASM-02 (occupancy starts at zero per bus per trip) and ASM-03 (only
+  administrators change capacity) were accepted by the owner at spec review on 2026-12-05, which
+  also fixed OCC-012 to the capacity in effect at the `recorded_at` of the bus's first count.
 - External dependencies still open: 003 contracts and retention (PR #52, #57) and 007 validations
   (PR #77 stack, needed only for OCC-018 and the SC-005 end-to-end check).
