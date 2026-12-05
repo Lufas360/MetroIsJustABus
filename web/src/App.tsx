@@ -5,6 +5,7 @@ import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
 import AuditPage from './admin/audit/AuditPage'
+import { DisruptionsPage } from './admin/disruptions/DisruptionsPage'
 
 import AuthProvider from './auth/AuthProvider'
 import { useAuth } from './auth/context'
@@ -13,6 +14,7 @@ import AccountPage from './pages/AccountPage'
 import RegisterPage from './pages/RegisterPage'
 
 const adminSections: AdminSection[] = [
+  { path: 'disruptions', label: 'Perturbações', minimumRole: 'staff', Page: DisruptionsPage },
   { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
 ]
 

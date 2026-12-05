@@ -1,0 +1,128 @@
+.disruptions {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+  max-width: 72rem;
+}
+
+.disruptions section {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+}
+
+.disruptions :is(h2, h3, h4, p, dl, ul, ol) {
+  margin: 0;
+}
+
+.disruptions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+
+.disruptions-form,
+.disruptions fieldset {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.disruptions label {
+  display: grid;
+  gap: .25rem;
+}
+
+.disruptions label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+
+.disruptions :is(button, input, select) {
+  min-height: 2.5rem;
+}
+
+.disruptions :is(input, select, textarea) {
+  max-width: 100%;
+  font: inherit;
+}
+
+.disruptions button {
+  width: fit-content;
+}
+
+.disruptions :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.disruptions-items,
+.disruptions-history {
+  padding-inline-start: 1.5rem;
+}
+
+.disruptions-items li,
+.disruptions-history li {
+  padding-block: .4rem;
+  overflow-wrap: anywhere;
+}
+
+.disruptions-items a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+}
+
+.disruptions-values {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: .35rem 1rem;
+}
+
+.disruptions-values dt {
+  font-weight: 600;
+}
+
+.disruptions-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.disruptions :is(pre, .disruptions-description) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.disruptions-id {
+  overflow-wrap: anywhere;
+}
+
+.disruptions-confirm {
+  display: grid;
+  gap: .5rem;
+}
+
+.disruptions-feedback {
+  animation: disruptions-confirmed 200ms ease-out;
+}
+
+@keyframes disruptions-confirmed {
+  from { box-shadow: 0 0 0 2px currentColor; }
+  to { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (max-width: 540px) {
+  .disruptions-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disruptions-feedback {
+    animation: none;
+  }
+}
