@@ -13,8 +13,9 @@ history keeps its rows (FR-45).
 | --- | --- | --- |
 | `telemetry_inbox` (004) | `kind` CHECK widened to `('stop', 'status', 'passenger_count')` | counts share the 003 identity with every telemetry kind (research R2) |
 | `audit_log` (013) | none; the new kind `bus_capacity_changed` matches the existing `kind` pattern and uses subject kind `device` | OCC-014, research R10 |
+| `stop_events` (004) | new index `stop_events_by_service_date` on `(service_date) WHERE unmatched_reason IS NULL` (added at implementation, US7) | the FR-31 report reads one service date's matched stop events (research R12) |
 
-Both are additive, so an instance without 012 keeps working on the same database (blue-green,
+All are additive, so an instance without 012 keeps working on the same database (blue-green,
 ADR 0004).
 
 ## `passenger_counts`: every door count, permanent (OCC-001, OCC-005..OCC-007)
@@ -37,7 +38,8 @@ against a database administrator). The index on
 `(dated_trip_id, vehicle_id, recorded_at, sequence) WHERE unmatched_reason IS NULL` serves the
 series read (research R3) and the history route. A second index, on `(dated_trip_id) WHERE
 unmatched_reason IS NOT NULL`, serves the history route's unmatched counts (added at
-implementation, US2).
+implementation, US2). A third, on `(service_date) WHERE unmatched_reason IS NULL`, serves the FR-31
+report's read of one service date (added at implementation, US7).
 
 ## `trip_occupancy`: current state per trip and bus (OCC-002, OCC-003, OCC-010..OCC-012)
 

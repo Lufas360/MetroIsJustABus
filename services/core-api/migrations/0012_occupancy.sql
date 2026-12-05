@@ -40,6 +40,13 @@ CREATE INDEX passenger_counts_series ON passenger_counts (dated_trip_id, vehicle
 -- must not be scanned whole.
 CREATE INDEX passenger_counts_unmatched ON passenger_counts (dated_trip_id)
     WHERE unmatched_reason IS NOT NULL;
+-- The FR-31 report reads one service date's matched counts and stop events (research R12).
+CREATE INDEX passenger_counts_by_service_date ON passenger_counts (service_date)
+    WHERE unmatched_reason IS NULL;
+-- On 004's stop_events: additive, and only read by 012's report. Building it locks writes to
+-- stop_events briefly while the migration runs.
+CREATE INDEX stop_events_by_service_date ON stop_events (service_date)
+    WHERE unmatched_reason IS NULL;
 
 COMMENT ON TABLE passenger_counts IS
     'OCC-001, OCC-005..OCC-007, FR-45: every door count as received, permanent, never updated';

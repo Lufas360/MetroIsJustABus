@@ -132,7 +132,7 @@ pub static TABLE: &[Entry] = &[
     // 012 (specs/012-occupancy/contracts/http-api.md, OCC-019): new rows, approved with the Plan
     // gate's one approving review (H4); Miguel asked to check them (012 T001).
     entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, || get(occupancy::handlers::trip_history)),
-    entry("GET", "/api/v1/admin/occupancy/report", STAFF, todo_route!(get, "FR-31")),
+    entry("GET", "/api/v1/admin/occupancy/report", STAFF, || get(occupancy::report::report)),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
     entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
