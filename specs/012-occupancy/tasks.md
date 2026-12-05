@@ -390,7 +390,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Tests for User Story 4
 
-- [ ] T026 [P] [US4] Write `services/core-api/tests/occupancy/hub.rs`, using the helpers of
+- [X] T026 [P] [US4] Write `services/core-api/tests/occupancy/hub.rs`, using the helpers of
   `services/core-api/tests/live/hub.rs` as the model (quickstart 10, OCC-015):
   - the snapshot carries `occupancy_level`;
   - a count moving low to medium gives one `trip` event with `medium`;
@@ -402,7 +402,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Implementation for User Story 4
 
-- [ ] T027 [US4] In `services/core-api/src/live/store.rs`:
+- [X] T027 [US4] In `services/core-api/src/live/store.rs`:
   - rewrite `LIVE_TRIP_COLUMNS` (around line 643) as `SELECT t.dated_trip_id, t.line_id,
     t.vehicle_id, t.delay_seconds, t.delay_recorded_at, t.activated_at, t.state, t.ended_reason,
     o.raw_count, o.capacity FROM live_trips t LEFT JOIN trip_occupancy o ON o.dated_trip_id =
@@ -415,7 +415,7 @@ read the passenger route after each step (spec Story 3).
     (R7);
   - `cargo test -p core-api --test live --locked` must pass, with expected `LiveTrip` values given
     `occupancy_level: None` where tests build them.
-- [ ] T028 [US4] Update 004's documents for what 012 changes; 004 is merged, so they are edited on
+- [X] T028 [US4] Update 004's documents for what 012 changes; 004 is merged, so they are edited on
   the 012 branch:
   - `specs/004-live-tracking-delays/contracts/http-api.md`: add `occupancy_level` to the `LiveTrip`
     block, with the line "added by 012, see `specs/012-occupancy/contracts/http-api.md`";

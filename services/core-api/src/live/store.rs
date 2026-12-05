@@ -645,16 +645,36 @@ type LiveTripRow = (
     DateTime<Utc>,
     String,
     Option<String>,
+    // 012: `raw_count` and `capacity` of the current vehicle on the trip, when it has a count.
+    Option<i64>,
+    Option<i32>,
 );
 
 /// `(stop_id, stop_position, kind, recorded_at, scheduled_at, delay_seconds)`.
 type ObservedRow = (String, i32, String, DateTime<Utc>, DateTime<Utc>, i32);
 
-const LIVE_TRIP_COLUMNS: &str = "SELECT dated_trip_id, line_id, vehicle_id, delay_seconds,
-    delay_recorded_at, activated_at, state, ended_reason FROM live_trips";
+/// The trip row and, since 012, the occupancy of its current vehicle (012 research R7, OCC-003).
+/// Both tables have `dated_trip_id` and `vehicle_id`, so callers qualify their clauses with `t.`.
+const LIVE_TRIP_COLUMNS: &str = "SELECT t.dated_trip_id, t.line_id, t.vehicle_id,
+    t.delay_seconds, t.delay_recorded_at, t.activated_at, t.state, t.ended_reason,
+    o.raw_count, o.capacity
+    FROM live_trips t
+    LEFT JOIN trip_occupancy o
+        ON o.dated_trip_id = t.dated_trip_id AND o.vehicle_id = t.vehicle_id";
 
 fn live_trip(
-    (dated_trip_id, line_id, vehicle_id, delay, delay_recorded_at, activated_at, _, _): LiveTripRow,
+    (
+        dated_trip_id,
+        line_id,
+        vehicle_id,
+        delay,
+        delay_recorded_at,
+        activated_at,
+        _,
+        _,
+        raw_count,
+        capacity,
+    ): LiveTripRow,
 ) -> LiveTrip {
     LiveTrip {
         dated_trip_id,
@@ -663,15 +683,17 @@ fn live_trip(
         delay_seconds: delay.map(i64::from),
         delay_recorded_at,
         activated_at,
-        // Set from `trip_occupancy` by 012's US4 (T027); unknown until then.
-        occupancy_level: None,
+        // The level only, never the count (OCC-009); unknown without a count (OCC-003).
+        occupancy_level: raw_count
+            .zip(capacity)
+            .map(|(raw, capacity)| crate::occupancy::rules::level(raw, capacity)),
     }
 }
 
 /// Active trips ordered by id (`GET /api/v1/live/trips`).
 pub async fn list_live_trips(conn: &mut PgConnection) -> Result<Vec<LiveTrip>, sqlx::Error> {
     let rows: Vec<LiveTripRow> = sqlx::query_as(&format!(
-        "{LIVE_TRIP_COLUMNS} WHERE state = 'active' ORDER BY dated_trip_id"
+        "{LIVE_TRIP_COLUMNS} WHERE t.state = 'active' ORDER BY t.dated_trip_id"
     ))
     .fetch_all(conn)
     .await?;
@@ -684,7 +706,7 @@ pub async fn live_trip_state(
     dated_trip_id: &str,
 ) -> Result<Option<(LiveTrip, bool, Option<TripEndReason>)>, sqlx::Error> {
     let row: Option<LiveTripRow> =
-        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE t.dated_trip_id = $1"))
             .bind(dated_trip_id)
             .fetch_optional(conn)
             .await?;
@@ -701,7 +723,7 @@ pub async fn live_trip_detail(
     dated_trip_id: &str,
 ) -> Result<Option<LiveTripDetail>, sqlx::Error> {
     let row: Option<LiveTripRow> =
-        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE t.dated_trip_id = $1"))
             .bind(dated_trip_id)
             .fetch_optional(&mut *conn)
             .await?;
