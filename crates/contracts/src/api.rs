@@ -357,6 +357,17 @@ pub enum RenewalStatus {
     Expired,
 }
 
+/// Why the last charge of the current period did not extend the pass (PAS-015): a distinct,
+/// non-sensitive reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalFailure {
+    /// The card was declined, or no charge was ever recorded for the attempt.
+    Declined,
+    /// The outcome of a charge is not known yet; nothing has been granted.
+    Unknown,
+}
+
 /// The renewal state of a monthly pass. Never carries a card, a charge id or an attempt key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenewalView {
@@ -369,6 +380,9 @@ pub struct RenewalView {
     pub next_attempt_at: Option<DateTime<Utc>>,
     /// Set only while `status` is `grace`.
     pub grace_ends_at: Option<DateTime<Utc>>,
+    /// Present only after a charge of the current period failed or is still unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failure: Option<RenewalFailure>,
 }
 
 /// `GET /api/v1/ticket-types` item (FR-18). Prices are in cents.

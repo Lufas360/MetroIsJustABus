@@ -17,8 +17,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use contracts::api::{
-    IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_HEADER, OrderRequest, OrderState, RenewalStatus,
-    RenewalView, TicketKind, TicketResponse, TicketTypeResponse,
+    IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_HEADER, OrderRequest, OrderState, RenewalFailure,
+    RenewalStatus, RenewalView, TicketKind, TicketResponse, TicketTypeResponse,
 };
 use platform::auth::{Caller, PrincipalExt};
 use uuid::Uuid;
@@ -187,7 +187,13 @@ pub async fn list_tickets(
     let rows = sqlx::query_as::<_, TicketRow>(
         "SELECT t.id, t.order_id, t.ticket_type_id, t.issued_at, t.valid_until,
                 r.renewal_enabled, r.status AS renewal_status, r.attempt AS renewal_attempt,
-                r.next_attempt_at, r.grace_ends_at
+                r.next_attempt_at, r.grace_ends_at,
+                (SELECT CASE a.state WHEN 'pending' THEN 'unknown'
+                                     WHEN 'declined' THEN 'declined'
+                                     WHEN 'failed' THEN 'declined' END
+                 FROM renewal_attempts a
+                 WHERE a.ticket_id = t.id AND a.period_no = r.period_no
+                 ORDER BY a.attempt DESC LIMIT 1) AS last_failure
          FROM tickets t LEFT JOIN pass_renewals r ON r.ticket_id = t.id
          WHERE t.account_id = $1 ORDER BY t.issued_at DESC, t.id LIMIT $2",
     )
@@ -219,6 +225,7 @@ struct TicketRow {
     renewal_attempt: Option<i32>,
     next_attempt_at: Option<chrono::DateTime<chrono::Utc>>,
     grace_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    last_failure: Option<String>,
 }
 
 impl TicketRow {
@@ -239,6 +246,11 @@ impl TicketRow {
                 self.next_attempt_at
             },
             grace_ends_at: self.grace_ends_at,
+            last_failure: match self.last_failure.as_deref() {
+                Some("declined") => Some(RenewalFailure::Declined),
+                Some("unknown") => Some(RenewalFailure::Unknown),
+                _ => None,
+            },
         });
         TicketResponse {
             ticket_id: self.id,

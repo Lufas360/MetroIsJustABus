@@ -201,6 +201,18 @@ pub async fn cancel(db: &PgPool, account_id: Uuid, ticket_id: Uuid) -> Result<bo
     Ok(matches!(already, Some((status, false)) if status != "expired"))
 }
 
+/// Whether the account that owns the pass has been disabled (PAS-016): a disabled account is
+/// never charged, so its pass is treated as having renewal switched off.
+pub async fn account_disabled(db: &PgPool, account_id: Uuid) -> Result<bool, sqlx::Error> {
+    Ok(
+        sqlx::query_scalar("SELECT disabled_at IS NOT NULL FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .fetch_optional(db)
+            .await?
+            .unwrap_or(true),
+    )
+}
+
 /// The card kept for this pass's renewal. Used only to build the charge request.
 pub async fn card(db: &PgPool, ticket_id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(

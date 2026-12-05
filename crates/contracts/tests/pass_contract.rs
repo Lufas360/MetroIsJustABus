@@ -5,7 +5,9 @@
 use chrono::{TimeZone, Utc};
 use contracts::{
     Envelope, Event,
-    api::{RenewalStatus, RenewalView, TicketKind, TicketResponse, TicketTypeResponse},
+    api::{
+        RenewalFailure, RenewalStatus, RenewalView, TicketKind, TicketResponse, TicketTypeResponse,
+    },
     core_events::{PassRenewal, RenewalOutcome, pass_event_id},
 };
 use serde_json::json;
@@ -61,6 +63,7 @@ fn a_monthly_pass_ticket_matches_the_document() {
             attempt: 0,
             next_attempt_at: Some(Utc.with_ymd_and_hms(2027, 1, 5, 10, 0, 0).unwrap()),
             grace_ends_at: None,
+            last_failure: None,
         }),
     };
     assert_eq!(
@@ -199,4 +202,29 @@ fn the_event_id_is_stable_and_depends_on_every_input() {
         next_attempt_at: None,
     };
     assert_eq!(Envelope::with_id(base, event).event_id, base);
+}
+
+#[test]
+fn a_failed_renewal_names_its_reason_and_omits_it_otherwise() {
+    for (failure, name) in [
+        (RenewalFailure::Declined, "declined"),
+        (RenewalFailure::Unknown, "unknown"),
+    ] {
+        assert_eq!(serde_json::to_value(failure).unwrap(), json!(name));
+    }
+    let in_grace = RenewalView {
+        enabled: true,
+        status: RenewalStatus::Grace,
+        attempt: 1,
+        next_attempt_at: Some(Utc.with_ymd_and_hms(2026, 12, 6, 10, 0, 3).unwrap()),
+        grace_ends_at: Some(Utc.with_ymd_and_hms(2026, 12, 8, 10, 0, 3).unwrap()),
+        last_failure: Some(RenewalFailure::Declined),
+    };
+    let value = serde_json::to_value(&in_grace).unwrap();
+    assert_eq!(value["last_failure"], "declined");
+    // A 006-era client that knows nothing of the field still parses the view without it.
+    let mut without = value.clone();
+    without.as_object_mut().unwrap().remove("last_failure");
+    let parsed: RenewalView = serde_json::from_value(without).unwrap();
+    assert_eq!(parsed.last_failure, None);
 }

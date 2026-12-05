@@ -349,3 +349,61 @@ async fn a_late_job_makes_the_due_retry_once_and_does_not_move_the_others(pool: 
         "the next retry keeps its place relative to the first failure"
     );
 }
+
+#[sqlx::test]
+async fn a_disabled_account_is_never_charged_and_its_pass_expires_at_the_period_end(pool: PgPool) {
+    let s = setup(&pool).await;
+    let ticket = seed_pass(&pool, s.owner, Some(CARD_APPROVED), anchor()).await;
+    sqlx::query("UPDATE accounts SET disabled_at = now() WHERE id = $1")
+        .bind(s.owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let before = renew_once(&s.state, first_end() - Duration::seconds(1))
+        .await
+        .unwrap();
+    assert_eq!(before, Default::default());
+    let report = renew_once(&s.state, first_end()).await.unwrap();
+
+    assert_eq!(report.expired, 1, "{report:?}");
+    assert_eq!(s.fake.posts(), 0, "a disabled account is never charged");
+    let pass = pass_snapshot(&pool, ticket).await;
+    assert_eq!(pass.status, "expired");
+    assert_eq!(pass.card, None);
+    assert_eq!(pass.valid_until, Some(first_end()));
+}
+
+#[sqlx::test]
+async fn disabling_the_account_during_grace_stops_the_retries(pool: PgPool) {
+    let s = setup(&pool).await;
+    let ticket = seed_pass(&pool, s.owner, Some(CARD_DECLINED), anchor()).await;
+    let failed_at = first_end() + Duration::seconds(3);
+    renew_once(&s.state, failed_at).await.unwrap();
+    sqlx::query("UPDATE accounts SET disabled_at = now() WHERE id = $1")
+        .bind(s.owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for hours in [24, 48, 71] {
+        let run = renew_once(&s.state, failed_at + Duration::hours(hours))
+            .await
+            .unwrap();
+        assert_eq!(
+            run.retries + run.renewed + run.declined,
+            0,
+            "no retry at {hours} h: {run:?}"
+        );
+    }
+    assert_eq!(
+        s.fake.declined_charges(),
+        1,
+        "only the first charge was made"
+    );
+    let end = renew_once(&s.state, failed_at + Duration::hours(72))
+        .await
+        .unwrap();
+    assert_eq!(end.expired, 1, "{end:?}");
+    assert_eq!(pass_snapshot(&pool, ticket).await.status, "expired");
+}

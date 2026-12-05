@@ -12,7 +12,7 @@ use common::{
 };
 use contracts::{
     auth::{DeviceType, Role},
-    payment::{CARD_APPROVED, CARD_DECLINED},
+    payment::{CARD_APPROVED, CARD_DECLINED, CARD_TIMEOUT},
 };
 use core_api::passes::{job::renew_once, period};
 use sqlx::PgPool;
@@ -260,6 +260,10 @@ async fn the_ticket_list_shows_the_renewal_state_and_never_the_card(pool: PgPool
     assert_eq!(item["renewal"]["attempt"], 0);
     assert_eq!(item["renewal"]["next_attempt_at"], "2026-12-05T10:00:00Z");
     assert_eq!(item["renewal"]["grace_ends_at"], serde_json::Value::Null);
+    assert!(
+        item["renewal"].get("last_failure").is_none(),
+        "no failure yet"
+    );
 
     renew_once(&state, first_end() + Duration::seconds(3))
         .await
@@ -268,6 +272,10 @@ async fn the_ticket_list_shows_the_renewal_state_and_never_the_card(pool: PgPool
     let item = &in_grace.json[0];
     assert_eq!(item["renewal"]["status"], "grace");
     assert_eq!(item["renewal"]["attempt"], 1);
+    assert_eq!(
+        item["renewal"]["last_failure"], "declined",
+        "a distinct, non-sensitive reason"
+    );
     assert_eq!(item["renewal"]["grace_ends_at"], "2026-12-08T10:00:03Z");
     assert_eq!(item["valid_until"], "2026-12-08T10:00:03Z");
 
@@ -310,4 +318,26 @@ async fn a_single_ride_listing_has_no_pass_fields(pool: PgPool) {
     let item = listed.json[0].as_object().unwrap();
     assert!(!item.contains_key("valid_until"));
     assert!(!item.contains_key("renewal"));
+}
+
+#[sqlx::test]
+async fn an_unknown_charge_is_shown_as_unknown_and_nothing_is_granted(pool: PgPool) {
+    let (api, _, state) = setup(&pool).await;
+    let (account, token) = passenger(&pool, "a@example.com").await;
+    seed_pass(&pool, account, Some(CARD_TIMEOUT), anchor()).await;
+
+    renew_once(&state, first_end() + Duration::seconds(1))
+        .await
+        .unwrap();
+    let listed = api
+        .get("/api/v1/tickets", &[("authorization", &token)])
+        .await;
+
+    let renewal = &listed.json[0]["renewal"];
+    assert_eq!(renewal["last_failure"], "unknown", "{renewal}");
+    assert_eq!(
+        renewal["status"], "active",
+        "nothing is granted or failed yet"
+    );
+    assert_eq!(listed.json[0]["valid_until"], "2026-12-05T10:00:00Z");
 }

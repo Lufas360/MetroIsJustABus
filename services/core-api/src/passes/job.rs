@@ -86,7 +86,14 @@ async fn process(
     now: DateTime<Utc>,
 ) -> Result<Outcome, sqlx::Error> {
     let pending = store::pending_attempt(&state.db, pass.ticket_id).await?;
-    match step::next_step(&pass.state(pending.is_some()), now) {
+    let mut pass_state = pass.state(pending.is_some());
+    // A disabled (or missing) account is never charged: its pass runs to the end of what was
+    // paid, or of the grace period, and expires (PAS-016). An unresolved charge is still
+    // looked up, so a payment that was approved is not discarded (PAS-018).
+    if store::account_disabled(&state.db, pass.account_id).await? {
+        pass_state.renewal_enabled = false;
+    }
+    match step::next_step(&pass_state, now) {
         Step::Wait => Ok(Outcome::Left),
         Step::Expire => match store::expire(&state.db, pass.ticket_id).await? {
             Applied::Done | Applied::Retry => Ok(Outcome::Expired),
