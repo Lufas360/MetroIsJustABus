@@ -1,10 +1,11 @@
+import { inboxCacheKey } from '../api/inbox'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { authApi, AuthRequestError } from '../api/auth'
 import { AuthContext, type AuthState } from './context'
 
 const STORAGE_KEY = 'metro.passenger.session.v1'
 interface Session { token: string; expiresAt: number }
-function discardStored() { try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* Storage can be unavailable. */ } }
+function discardStored() { try { sessionStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(inboxCacheKey) } catch { /* Storage can be unavailable. */ } }
 function readStored(): { session: Session | null; expired: boolean } {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY)
