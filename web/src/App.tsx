@@ -1,57 +1,56 @@
-import { Link, NavLink, Route, Routes } from 'react-router-dom'
-import MapPage from './pages/MapPage'
-import DevelopmentPage from './pages/DevelopmentPage'
+import { lazy, Suspense } from 'react'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
+import AccountPage from './pages/AccountPage'
 import Placeholder from './pages/Placeholder'
 import AuthProvider from './auth/AuthProvider'
-import { useAuth } from './auth/context'
 import LoginPage from './pages/LoginPage'
-import AccountPage from './pages/AccountPage'
 import RegisterPage from './pages/RegisterPage'
+import DevelopmentPage from './pages/DevelopmentPage'
+
+const MapPage = lazy(() => import('./pages/MapPage'))
 
 export default function App() {
   return <AuthProvider><AppContent /></AuthProvider>
 }
 
 function AppContent() {
-  const { state } = useAuth()
+  const { pathname } = useLocation()
   return (
     <div className="app">
+      <a className="skip-link" href="#conteudo">Saltar para o conteúdo</a>
       <header className="topbar">
-        <Link className="brand" to="/">MetroIsJustABus</Link>
-        <nav>
-          <NavLink to="/" end>Mapa</NavLink>
-          <NavLink to="/journeys">Pesquisar viagem</NavLink>
+        <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true"><i /><i /></span>MetroIsJustABus</Link>
+        <nav aria-label="Navegação principal">
+          <Link to="/" aria-current={pathname === '/' || /^\/journeys\/?$/i.test(pathname) ? 'page' : undefined}>Início</Link>
+          <NavLink to="/map">Mapa</NavLink>
+          <NavLink to="/network">Horários</NavLink>
           <NavLink to="/tickets">Bilhetes</NavLink>
-          <NavLink to="/validator">Validador</NavLink>
-          <NavLink to="/admin">Admin</NavLink>
-          <NavLink to="/development">Desenvolvimento</NavLink>
+          <NavLink to="/account">Conta</NavLink>
         </nav>
-        <NavLink className="account-link" to={state.status === 'authenticated' ? '/account' : '/login'} aria-label={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'} title={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'}>
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>
-        </NavLink>
       </header>
-      <main>
+      <main id="conteudo" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<MapPage />} />
+          <Route path="/" element={<JourneyPage />} />
+          <Route path="/map" element={<Suspense fallback={<p className="content-page" role="status">A carregar o mapa…</p>}><MapPage /></Suspense>} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route path="/development" element={<DevelopmentPage />} />
           <Route path="/network" element={<NetworkPage />} />
           <Route path="/journeys" element={<JourneyPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/account" element={<AccountPage />} />
           <Route
             path="/tickets"
-            element={<Placeholder title="Bilhetes" requirements="FR-03, FR-18..23" />}
+            element={<Placeholder surface="ticket" title="Bilhetes" />}
           />
           <Route
             path="/validator"
-            element={<Placeholder title="Validador" requirements="FR-24..28" />}
+            element={<Placeholder surface="scanner" title="Validador" />}
           />
           <Route
             path="/admin"
-            element={<Placeholder title="Operação" requirements="FR-36..41" />}
+            element={<Placeholder surface="console" title="Operação" />}
           />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
         </Routes>

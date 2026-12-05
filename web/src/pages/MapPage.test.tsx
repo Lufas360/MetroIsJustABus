@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { networkGeometry } from './networkGeometry'
 import MapPage from './MapPage'
-import DevelopmentPage from './DevelopmentPage'
 import { api } from '../api/client'
 
 vi.mock('../components/NetworkMap', () => ({ default: ({ network }: { network: ReturnType<typeof networkGeometry> }) =>
@@ -60,12 +59,11 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     server()
     vi.spyOn(api, 'vehicles').mockResolvedValue([{ vehicle_id: 'bus-frontend', trip_id: 'trip', lat: 40, lon: -8,
       recorded_at: new Date().toISOString(), stale: false, status: 'breakdown', trip_known: true, delay_seconds: -90 }])
-    render(<MemoryRouter><DevelopmentPage /></MemoryRouter>)
+    mount()
     expect(await screen.findByText(/bus-frontend/)).toBeTruthy()
     expect(screen.getByText(/bus-frontend/).textContent).toContain('avariado · 1 min 30 s adiantado')
     expect(screen.getByText(/A consultar os autocarros periodicamente/)).toBeTruthy()
     expect(screen.getByText(/Os autocarros amarelos/)).toBeTruthy()
-    expect(await screen.findByText('AGIT')).toBeTruthy()
   })
   it('shows all lines, filters without refetching, preserves API colors and works despite vehicle outage', async () => {
     const mock = server()
@@ -82,9 +80,10 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     fireEvent.change(select, { target: { value: '' } })
     expect(geometry().routes.features).toHaveLength(2)
     expect(mock.mock.calls).toHaveLength(calls)
-    expect(screen.queryByText('AGIT')).toBeNull()
-    expect(screen.queryByText(/Autocarros em circula/)).toBeNull()
-    expect(mock.mock.calls.some(([path]) => path.endsWith('/sources'))).toBe(false)
+    expect(screen.getByText('AGIT')).toBeTruthy()
+    fireEvent.click(screen.getByText('Autocarros em circulação'))
+    expect(screen.getByRole('alert').textContent).toContain('autocarros indisponíveis')
+    expect(screen.getByRole('link', { name: 'Consultar paragens e horários' }).getAttribute('href')).toBe('/network')
   })
 
   it('does not show a partial network as complete after a detail fails, and recovers on retry', async () => {
@@ -130,4 +129,14 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     await act(async () => fireEvent.click(within(region).getByRole('button', { name: 'Tentar novamente' })))
     expect(geometry().routes.features).toHaveLength(2)
   })
+})
+it('frames just the selected variant when one line serves different termini', async () => {
+  const branch = { ...details[0].variants[0], id: 'branch', shape: [[-8.4, 40], [-8.8, 42]] }
+  server(path => response(path.endsWith('/lines') ? lines : path.endsWith('/A')
+    ? { ...details[0], variants: [...details[0].variants, branch] } : details[1]))
+  mount()
+  fireEvent.change(await screen.findByLabelText('Linha no mapa'), { target: { value: 'A' } })
+  expect(geometry().bounds).toEqual([-8.5, 40, -8.4, 41])
+  fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'branch' } })
+  expect(geometry().bounds).toEqual([-8.8, 40, -8.4, 42])
 })

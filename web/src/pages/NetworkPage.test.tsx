@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import NetworkPage from './NetworkPage'
-import NetworkSources from '../components/NetworkSources'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
 
@@ -37,14 +36,14 @@ describe('public network browsing (FR-01, FR-01.3)', () => {
     server((path) => response(path.endsWith('/lines') ? lines : detail(0, [outbound, reverse])))
     render(<NetworkPage />)
     const button = await screen.findByRole('button', { name: 'A — Linha A' })
-    expect((button.querySelector('.line-color') as HTMLElement).style.backgroundColor).toBe('rgb(0, 128, 255)')
+    expect(button.querySelector<HTMLElement>('.line-code')?.style.getPropertyValue('--line-color')).toBe(lines[0].color)
     fireEvent.click(button)
     const select = await screen.findByLabelText('Percurso e sentido')
     const panel = screen.getByRole('region', { name: 'Detalhe da linha' })
     expect(within(panel).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Inicio', 'Fim'])
     fireEvent.change(select, { target: { value: 'volta' } })
     expect(within(panel).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Fim', 'Inicio'])
-    expect(screen.queryByText('AGIT')).toBeNull()
+    expect(await screen.findByText('AGIT')).toBeTruthy()
   })
 
   it.each(['success', 'failure'])('ignores obsolete A %s after B is selected', async (outcome) => {
@@ -98,19 +97,25 @@ describe('public network browsing (FR-01, FR-01.3)', () => {
       return new Promise(() => {})
     }))
     const view = render(<NetworkPage />)
-    await waitFor(() => expect(signals.length).toBe(1))
+    await waitFor(() => expect(signals.length).toBe(2))
     view.unmount()
     expect(signals.every((signal) => signal.aborted)).toBe(true)
   })
 
-  it('retries development attribution failures', async () => {
+  it('retries attribution failures independently of line selection', async () => {
     let failed = true
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response({ attributions: ['AGIT'], snapshot_date: '2026-11-09' }, failed ? 503 : 200))))
-    render(<NetworkSources />)
+    vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(
+      path.endsWith('/sources') ? response({ attributions: ['AGIT'], snapshot_date: '2026-11-09' }, failed ? 503 : 200)
+        : response(path.endsWith('/lines') ? lines : detail(0)),
+    )))
+    render(<NetworkPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'A — Linha A' }))
+    await screen.findByLabelText('Percurso e sentido')
     await screen.findByRole('alert')
     failed = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     expect(await screen.findByText('AGIT')).toBeTruthy()
+    expect(screen.getByLabelText('Percurso e sentido')).toBeTruthy()
   })
 
   it('bounds a hung request and allows recovery', async () => {
