@@ -123,7 +123,8 @@ BusCapacity {
 ```
 
 `404 not_found` when `{id}` is not a registered device of type bus. A disabled bus is a registered
-bus: it is read and changed like any other (owner decision 2026-12-05).
+bus: it is read and changed like any other (owner decision 2026-12-05). `503 database_unavailable`
+when the database cannot be read.
 
 ### `PUT /api/v1/admin/devices/{id}/capacity`
 
@@ -136,10 +137,23 @@ The body is `{ "capacity": integer, "seated": integer }`. On success it answers 
 | same values as those in effect | `200` | nothing | none |
 | `capacity < 1`, `seated < 0`, `seated > capacity`, missing or non-integer field | `422 invalid_request` | nothing | none |
 | unknown device, or a validator | `404 not_found` | nothing | none |
+| database unavailable, or the audit entry cannot be stored | `503 database_unavailable` | nothing | none |
+
+The `503` answer fails closed, as 002's device routes do (013 AUD-004): a change is never saved
+without its audit entry.
 
 A change applies to trips whose bus's first count on them is recorded at or after its
 `effective_from`. Trips already in that position are recomputed in the same transaction
 (research R5).
+
+### The capacity in 002's device item
+
+Owner decision (2026-12-05, Luís's suggestion on #112): `DeviceItem`, the item of
+`GET /api/v1/admin/devices` and the `201` of `POST /api/v1/admin/devices`, gains two optional
+fields, `capacity` and `seated`. A bus item carries the values in effect, 136 and 54 when no change
+was saved. A validator item omits both, as a bus item omits `bus_id`. They are read-only there:
+capacity changes only through the `PUT` above. The fields are additive, so 002's
+`AUTH_CONTRACT_VERSION` does not change. Miguel, the 002 owner, reviews this part.
 
 ## Fare-evasion indicator (OCC-018, stretch)
 

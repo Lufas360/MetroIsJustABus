@@ -492,6 +492,21 @@ values and other callers (spec Story 5).
   8. Notify each recomputed trip.
   - Replace both stubs in `services/core-api/src/access.rs`.
 
+- [ ] T045 [US5] Show the capacity in 002's device item (owner decision 2026-12-05, Luís's
+  suggestion on #112; Miguel reviews the 002 part).
+  - Add `capacity: Option<i32>` and `seated: Option<i32>` to `DeviceItem` in
+    `crates/contracts/src/auth.rs`, with `#[serde(default, skip_serializing_if = "Option::is_none")]`
+    like `bus_id`, and contract tests: an item without them still deserializes, a validator item
+    omits them, a bus item carries both.
+  - In `services/core-api/src/devices.rs`, fill them for every bus item of `GET
+    /api/v1/admin/devices` and of the `201` of `POST /api/v1/admin/devices` with the values in
+    effect (the newest `bus_capacity_changes` row, else 136 and 54), read in the same request; never
+    for a validator.
+  - Tests in `services/core-api/tests/devices.rs`: a new bus shows 136/54, a bus after a capacity
+    `PUT` shows the new values, a validator shows neither, and a disabled bus still shows them.
+  - The text is in `specs/012-occupancy/contracts/http-api.md` ("The capacity in 002's device
+    item") and `specs/002-auth-roles-devices/contracts/http-api.md`.
+
 **Checkpoint**: US5 complete. Capacity is configurable and audited.
 
 ---
@@ -504,7 +519,7 @@ failures stop nothing else.
 **Independent Test**: block the count table and run the other handlers; with 007, validate on a
 full bus (spec Story 6).
 
-- [ ] T031 [P] [US6] Write `services/core-api/tests/occupancy/independence.rs` (quickstart 13, OCC-016,
+- [X] T031 [P] [US6] Write `services/core-api/tests/occupancy/independence.rs` (quickstart 13, OCC-016,
   OCC-017, SC-004):
   - one connection holds `LOCK TABLE passenger_counts IN ACCESS EXCLUSIVE MODE`. The count handler,
     run under `tokio::time::timeout` of 2 s, does not complete. Meanwhile 004's position and stop
@@ -513,7 +528,7 @@ full bus (spec Story 6).
     `trip_occupancy`, `bus_capacity_changes`, `telemetry_inbox`, `telemetry_anomalies` and
     `audit_log`. Check this with an `md5(string_agg(...))` per table from `information_schema.tables`
     before and after (R14).
-- [ ] T032 [US6] When 007's `validations` table is on `develop`, and only then, add to
+- [X] T032 [US6] When 007's `validations` table is on `develop`, and only then, add to
   `services/core-api/tests/occupancy/independence.rs` (quickstart 16, SC-005):
   - a valid ticket validated on a bus whose trip is `full`, and on one with raw count above capacity,
     is accepted;
@@ -627,7 +642,7 @@ Phase 1: T001 (gate, runs alongside) ; T002 → T003
             ├─ US2 (Phase 4): T021 → T022 → T023
             ├─ US3 (Phase 5): T024 → T025
             ├─ US4 (Phase 6): T026 → T027 → T028
-            ├─ US5 (Phase 7): T029 → T030
+            ├─ US5 (Phase 7): T029 → T030 → T045
             ├─ US6 (Phase 8): T031 ; T032 after 007 merges
             └─ US7 (Phase 9): T033 → T034 ; T035 after 007 merges
                  └─ Polish (Phase 10): T036–T039 in parallel ; T040 → T041 → T042 ; T043 ; T044
