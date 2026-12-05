@@ -37,7 +37,7 @@ designed now and stays `501` until 007's validations are on `develop`. Decisions
 It reuses 004's `live::matching`, `live::consumer` decoding and `live::hub`, and 002/013's
 `SecurityEventSink`.
 
-**Storage**: PostgreSQL `core` database, new migration `0012_occupancy.sql`
+**Storage**: PostgreSQL `core` database, new migration `0013_occupancy.sql`
 ([data-model.md](data-model.md)). The migration is additive and blue-green safe (ADR 0004).
 
 **Testing**: `cargo test` for the pure rules (`series`, `level`, capacity lookup, attribution);
@@ -110,7 +110,7 @@ crates/contracts/src/api.rs            # OccupancyLevel, TripOccupancy, StaffTri
 crates/contracts/src/auth.rs           # SecurityEventKind::BusCapacityChanged + constructor
 crates/contracts/src/audit.rs          # AuditSubject doc comment: subject kinds
 services/core-api/
-├── migrations/0012_occupancy.sql
+├── migrations/0013_occupancy.sql
 ├── src/occupancy/
 │   ├── mod.rs                         # durable config, consume_counts
 │   ├── rules.rs                       # pure: series, level, capacity at t, attribution windows

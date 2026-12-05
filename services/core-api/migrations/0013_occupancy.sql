@@ -1,6 +1,7 @@
 -- Occupancy (feature 012; OCC-001 to OCC-007, OCC-010 to OCC-014, FR-11, FR-29, FR-47).
 -- See specs/012-occupancy/data-model.md and research.md R2, R3, R5, R13.
--- Numbered 0012: 0011 belongs to 007 (0011_ticket_validation.sql). The migration is additive and
+-- Numbered 0013: 0011 belongs to 007 (0011_ticket_validation.sql) and 0012 to 011 (#128,
+-- 0012_passes_renewal.sql), owner decision with Miguel 2026-12-05. The migration is additive and
 -- blue-green safe (ADR 0004): an instance without 012 keeps working on the same database, since it
 -- never writes the new inbox kind or the new tables. No foreign keys to 001's tables, as in 004: a
 -- new snapshot may retire trips, and history keeps its rows (FR-45).
