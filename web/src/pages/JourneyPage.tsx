@@ -169,7 +169,7 @@ export default function JourneyPage() {
         </a>)}</div>
       </section>}
       <NetworkSources />
-      <p className="photo-credit">Fotografia do Metrobus na Lousã por <a href="https://commons.wikimedia.org/wiki/File:Metrocarro_Estacao_Lousa_2025.jpg">Petnog</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · enquadramento recortado</p>
+      <p className="photo-credit">Fotografia do Metrobus na Lousã por <a href="https://commons.wikimedia.org/wiki/File:Metrocarro_Estacao_Lousa_2025.jpg">Petnog</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · imagem redimensionada e enquadramento recortado</p>
     </div>
   </div>
 }

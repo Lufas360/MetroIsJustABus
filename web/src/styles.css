@@ -238,13 +238,14 @@ summary { cursor: pointer; font-weight: 650; }
 
 /* Journey planning */
 .atrium-hero {
+  --hero-photo: url('./assets/metrobus-lousa-2560.webp');
   isolation: isolate;
   display: flex;
   min-block-size: min(37rem, calc(100dvh - 4.25rem));
   color: #fff;
   background-color: var(--signage);
   background-image: linear-gradient(90deg, #102d39e8, #102d395c 55%, #102d3912),
-    url('./assets/metrobus-lousa.jpg');
+    var(--hero-photo);
   background-position: center, center 57%;
   background-size: cover;
   border-bottom: .35rem solid var(--signal);
@@ -440,9 +441,12 @@ summary { cursor: pointer; font-weight: 650; }
   .topbar nav a { justify-content: center; padding-inline: 0; }
   .schedule-fields { grid-template-columns: 1fr; gap: 0; }
 }
+@media (max-width: 48rem) {
+  .atrium-hero { --hero-photo: url('./assets/metrobus-lousa-1600.webp'); }
+}
 @media (max-width: 33rem) {
   .atrium-hero {
-    background-image: linear-gradient(180deg, #102d39ed, #102d3952 37%, #102d392b 60%, #102d39eb), url('./assets/metrobus-lousa.jpg');
+    background-image: linear-gradient(180deg, #102d39ed, #102d3952 37%, #102d392b 60%, #102d39eb), var(--hero-photo);
     background-position: center, 47% center;
     background-repeat: no-repeat;
     background-size: cover;
