@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ApiRequestError } from './client'
 
 // Each request is bounded, and cleanup ignores even a transport that fails to abort.
@@ -25,10 +25,10 @@ export function useRequest<T>(load: (signal: AbortSignal) => Promise<T>, notFoun
     ).finally(() => window.clearTimeout(timer))
     return () => { active = false; window.clearTimeout(timer); controller.abort() }
   }, [load, attempt, notFound])
-  function retry() {
+  const retry = useCallback(() => {
     setResult({ state: 'loading' })
     setAttempt((value) => value + 1)
-  }
+  }, [])
   return { result, retry }
 }
 

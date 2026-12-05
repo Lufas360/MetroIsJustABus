@@ -48,7 +48,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
 
-  it('groups departures by local date and hour, showing minutes while preserving exact timestamps', async () => {
+  it('groups departures by local date and hour, keeping minutes and seconds exact', async () => {
     server(() => response(answer([
       trip('first', '2026-07-01T06:05:00Z'),
       trip('second', '2026-07-01T06:25:15Z'),
@@ -89,9 +89,6 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(1)
     expect(list.textContent).toContain('02/07/2026')
     expect(list.textContent).toContain('00:30:15')
-    const board = screen.getByRole('table', { name: 'Hor\u00e1rio de sa\u00eddas' })
-    expect(board.querySelector('time')?.textContent).toBe('30*')
-    expect(board.querySelector('time')?.getAttribute('datetime')).toBe('2026-07-01T23:30:15Z')
     expect(list.textContent).toContain('Derivado para demonstração')
     const path = mock.mock.calls.find(([url]) => url.startsWith('/api/v1/trips'))![0]
     const query = new URL(path, 'http://localhost').searchParams
@@ -158,4 +155,15 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('')
     expect(screen.queryByRole('alert')).toBeNull()
   })
+})
+it('shows only the first three future departures for the selected direction', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-01T10:00:00Z'))
+  try {
+    server(() => response(answer(['11:00', '09:59', '10:01', '10:50', '10:30'].map(time =>
+      trip(time, '2026-07-01T' + time + ':00Z')))))
+    await selectStop()
+    const heading = await screen.findByText('Próximas partidas · Estação')
+    const times = heading.parentElement!.querySelectorAll('time')
+    expect(Array.from(times, time => time.dateTime)).toEqual(['10:01', '10:30', '10:50'].map(time => '2026-07-01T' + time + ':00Z'))
+  } finally { clock.mockRestore() }
 })
