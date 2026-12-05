@@ -9,7 +9,7 @@ mod common;
 
 use std::{
     io::Write,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use axum::http::StatusCode;
@@ -47,6 +47,25 @@ impl<'a> MakeWriter<'a> for Capture {
     }
 }
 
+/// One capture for the whole test binary. A scoped subscriber (`set_default`) only covers its own
+/// thread, and the tests of this file run in parallel: another test reaching a log statement first
+/// can leave it uncaptured, so the capture is installed once, globally, before any test logs.
+fn install_capture() -> Capture {
+    static CAPTURE: OnceLock<Capture> = OnceLock::new();
+    CAPTURE
+        .get_or_init(|| {
+            let capture = Capture::default();
+            let subscriber = tracing_subscriber::fmt()
+                .with_writer(capture.clone())
+                .with_max_level(tracing::Level::TRACE)
+                .finish();
+            tracing::subscriber::set_global_default(subscriber)
+                .expect("no other global subscriber in this test binary");
+            capture
+        })
+        .clone()
+}
+
 const CARDS: [&str; 4] = [
     CARD_APPROVED,
     CARD_DECLINED,
@@ -75,12 +94,7 @@ fn assert_no_card(text: &str, what: &str) {
 async fn the_renewal_card_never_leaves_its_two_columns_and_is_erased_when_renewal_ends(
     pool: PgPool,
 ) {
-    let capture = Capture::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(capture.clone())
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let capture = install_capture();
 
     let fake = FakePayment::start().await;
     let state = purchase_state(pool.clone(), &fake, |_| {});
@@ -215,6 +229,7 @@ async fn the_renewal_card_never_leaves_its_two_columns_and_is_erased_when_renewa
 
 #[sqlx::test]
 async fn a_declined_purchase_and_a_cancelled_pass_keep_no_card_anywhere(pool: PgPool) {
+    install_capture();
     let fake = FakePayment::start().await;
     let state = purchase_state(pool.clone(), &fake, |_| {});
     let api = Api::new(state);
