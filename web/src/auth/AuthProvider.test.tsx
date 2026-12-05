@@ -42,6 +42,8 @@ describe('passenger sign-in (FR-42, FR-43, NFR-03)', () => {
     submit()
     await screen.findByRole('heading', { name: 'A minha conta' })
     expect(screen.getByText(profile.email)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Planear viagem' }).getAttribute('href')).toBe('/journeys')
+    expect(screen.queryByRole('link', { name: 'Abrir área de operação' })).toBeNull()
     const [path, init] = fetch.mock.calls[0]
     expect(path).toBe('/api/v1/auth/login')
     expect(init.method).toBe('POST')
@@ -55,6 +57,24 @@ describe('passenger sign-in (FR-42, FR-43, NFR-03)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Terminar sessão' }))
     await screen.findByRole('heading', { name: 'Iniciar sessão' })
     expect(sessionStorage.getItem(key)).toBeNull()
+  })
+
+  it.each(['operator', 'admin'])('offers the operations link after verifying the %s role', async role => {
+    stored()
+    server(() => response({ ...profile, role }))
+    mount('/account')
+    const link = await screen.findByRole('link', { name: 'Abrir área de operação' })
+    expect(link.getAttribute('href')).toBe('/admin')
+  })
+
+  it('keeps the password hidden by default and lets the user reveal it', () => {
+    mount()
+    const input = screen.getByLabelText('Palavra-passe') as HTMLInputElement
+    expect(input.type).toBe('password')
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar palavra-passe' }))
+    expect(input.type).toBe('text')
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar palavra-passe' }))
+    expect(input.type).toBe('password')
   })
 
   it('restores a stored tab session by validating it before showing the profile', async () => {
@@ -157,6 +177,8 @@ describe('passenger sign-in (FR-42, FR-43, NFR-03)', () => {
     mount('/account')
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(screen.getByText(profile.email)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Planear viagem' }).getAttribute('href')).toBe('/journeys')
+    expect(screen.queryByRole('link', { name: 'Abrir área de operação' })).toBeNull()
     vi.setSystemTime(new Date('2026-11-15T13:00:00Z'))
     act(() => window.dispatchEvent(new Event('focus')))
     expect(screen.getByRole('heading', { name: 'Iniciar sessão' })).toBeTruthy()
@@ -187,6 +209,8 @@ describe('passenger sign-in (FR-42, FR-43, NFR-03)', () => {
     mount('/account')
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(screen.getByText(profile.email)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Planear viagem' }).getAttribute('href')).toBe('/journeys')
+    expect(screen.queryByRole('link', { name: 'Abrir área de operação' })).toBeNull()
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(screen.getByRole('heading', { name: 'Iniciar sessão' })).toBeTruthy()
     expect(sessionStorage.getItem(key)).toBeNull()

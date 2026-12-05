@@ -15,6 +15,9 @@ subject to independent review. No backend, shared DTO, migration or role change.
 - POST /api/v1/auth/login sends email/password only. Then GET /api/v1/auth/me
   sends Authorization: Bearer. Show the account only after backend validation.
 - /account shows the returned email and account role, plus local sign-out.
+  Authenticated users can open the journey planner. Verified operator and admin
+  roles also see the operations link. The login password is hidden by default
+  and can be revealed before submission.
   Route anonymous users to sign-in. Public network browsing stays anonymous.
 - Keep the token and a conservative expires_in deadline in memory and, when
   available, sessionStorage for reloads within this tab. Never store passwords,

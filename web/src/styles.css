@@ -200,3 +200,11 @@ button { cursor: pointer; }
   .account-link { grid-column: 2; grid-row: 1; }
   .topbar nav a { padding: .5rem; }
 }
+
+/* Verified account details and quick links. */
+.account-identity { display: flex; align-items: flex-start; gap: .85rem; }
+.account-identity dl { min-width: 0; margin: 0; }
+.account-initial { display: grid; flex: none; place-items: center; width: 3rem; aspect-ratio: 1; background: #ffd600; color: #141414; border-radius: .35rem; font-size: 1.4rem; font-weight: 750; }
+.account-links a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
+.auth-password-field { display: grid; gap: .4rem; }
+.auth-password-field button { justify-self: start; min-height: 2.75rem; background: white; }
