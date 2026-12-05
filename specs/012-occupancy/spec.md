@@ -30,15 +30,15 @@ fixtures in its plan.md; the rest of 003's stack (#54–#57, #105) is also open.
   `recorded_at` of that bus's first count on the trip, so the result does not depend on delivery
   order. Replaces "in effect when that bus's first count on the trip is processed". Answered by Simão
   (owner).
+- Planning, same day: the live subscription carries the level without the time of the latest count,
+  which would otherwise send an update for every count against OCC-015 (OCC-009); the staff
+  trip-history route is also new and joins OCC-019's list.
 - Analysis, same day: OCC-019 follows the H4 gate (one approving review; Miguel asked to check the
   rows); ASM-09 names the attribution windows of research R12; an administrator may change the
   capacity of a disabled bus (OCC-013). Answered by Simão (owner).
 - Second analysis, same day: in the staff active view, the number of flagged counts is that of the
   trip's current vehicle, as the contract says (OCC-010); the history shows them per bus. Answered
   by Simão (owner).
-- Planning, same day: the live subscription carries the level without the time of the latest count,
-  which would otherwise send an update for every count against OCC-015 (OCC-009); the staff
-  trip-history route is also new and joins OCC-019's list.
 
 ## Inputs this feature consumes
 

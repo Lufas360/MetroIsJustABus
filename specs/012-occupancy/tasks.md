@@ -146,8 +146,8 @@ stubs used by every story
   - `bus_capacity_changes`:
     - columns: `id bigserial PRIMARY KEY`, `device_id text NOT NULL REFERENCES devices (id)`,
       `capacity` with "`CHECK (capacity >= 1)`", `seated` with
-      "`CHECK (seated >= 0 AND seated <= capacity)`", `effective_from timestamptz NOT NULL DEFAULT
-      now()`, `changed_by uuid NOT NULL`;
+      "`CHECK (seated >= 0 AND seated <= capacity)`", `effective_from timestamptz NOT NULL` with no
+      default (the handler sets it, T030), `changed_by uuid NOT NULL`;
     - an index on "`(device_id, effective_from DESC, id DESC)`".
   - Append-only triggers refusing `UPDATE`, `DELETE` and `TRUNCATE`, copied from
     `0006_audit_log.sql`:
@@ -462,8 +462,15 @@ values and other callers (spec Story 5).
     - with `app_state.events = Arc::new(common::FailingSink)` (the pattern of
       `services/core-api/tests/audit_write.rs`), a `PUT` fails closed: no `bus_capacity_changes` row,
       no audit entry, and no recompute of any `trip_occupancy` row.
-  - Concurrency: a capacity change and a count of the same bus run concurrently, and the final
-    summary equals a recompute.
+  - Concurrency:
+    - a capacity change and a count of the same bus run concurrently, and the final summary equals a
+      recompute;
+    - two changes of the same bus, where the one whose transaction started first commits last.
+      Open transaction A and run a statement in it, so its `now()` is fixed. Then run a whole `PUT`
+      B (other values), which commits. Then, in A, take the exclusive bus lock and insert A's change
+      with `store::insert_capacity_change` (the function the handler uses), and commit. A's row has the greater
+      `effective_from`, A's values are the ones `GET` returns, and a trip whose first count is
+      recorded after both uses them. With `now()` this test fails (R5).
 
 ### Implementation for User Story 5
 
@@ -474,7 +481,10 @@ values and other callers (spec Story 5).
   2. Validate "`capacity >= 1`" and "`0 <= seated <= capacity`".
   3. Take the exclusive bus lock.
   4. Compare with the values in effect; if equal, answer `200` with nothing written.
-  5. Insert the change.
+  5. Insert the change with `store::insert_capacity_change(conn, device_id, capacity, seated,
+     changed_by)` in `services/core-api/src/occupancy/store.rs`, which sets
+     `effective_from = clock_timestamp()` in the insert itself, after step 3's lock; never `now()`
+     (R5).
   6. Lock and recompute, in `dated_trip_id` order, the `trip_occupancy` rows of that bus with
      `first_recorded_at >= effective_from`.
   7. Record `BusCapacityChanged` through `AppState.events` (the `SecurityEventSink`) in the same

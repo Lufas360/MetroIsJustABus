@@ -72,7 +72,7 @@ summary columns above are this function's result for the last count and the tota
 | `device_id` | text | references `devices (id)`; the handler accepts only `device_type = 'bus'`, which a test checks |
 | `capacity` | integer | `CHECK (capacity >= 1)` |
 | `seated` | integer | `CHECK (seated >= 0 AND seated <= capacity)` |
-| `effective_from` | timestamptz | the transaction time of the change |
+| `effective_from` | timestamptz | `clock_timestamp()` read in the insert after the exclusive bus lock is held; never `now()`, no default (research R5) |
 | `changed_by` | uuid | the admin account |
 
 The table is append-only, with the same triggers as `passenger_counts` and the message `OCC-012`.

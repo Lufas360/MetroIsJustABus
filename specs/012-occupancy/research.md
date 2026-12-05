@@ -91,7 +91,11 @@ at the `recorded_at` of that bus's earliest count on it (OCC-012, owner decision
 - A capacity change saved at T recomputes, in the same transaction, the summaries of that bus's
   trips whose `first_recorded_at >= T`. Without this, a bus whose clock runs ahead, up to the 60 s
   the gateway accepts (003), could have stored a count "after" T under the old capacity.
-- `effective_from` is the database transaction time of the change.
+- `effective_from` is `clock_timestamp()` read in the insert, after the exclusive bus lock is held,
+  never `now()` (the transaction start). With `now()`, of two concurrent changes the one that waited
+  for the lock could get the earlier `effective_from`, and the change committed first would stay in
+  effect. Reading the clock after the lock gives the change that commits last the latest
+  `effective_from`. This is the 005 pattern (`outbox::enqueue_now`).
 
 **Concurrency**: a count transaction takes `pg_advisory_xact_lock_shared` on a key derived from the
 bus id before it reads the capacity. A capacity change takes the exclusive lock on the same key. A
@@ -190,7 +194,8 @@ approving review (H4).
 - Count transaction: the shared advisory lock of the bus, then the inbox insert, the
   `passenger_counts` insert, the `trip_occupancy` row (`INSERT ... ON CONFLICT DO NOTHING`, then
   `SELECT ... FOR UPDATE`), the recompute and update, and `pg_notify`.
-- Capacity transaction: the exclusive advisory lock of the bus, then the change insert, the
+- Capacity transaction: the exclusive advisory lock of the bus, then the change insert (with
+  `effective_from = clock_timestamp()`, R5), the
   affected `trip_occupancy` rows `FOR UPDATE` in `dated_trip_id` order, the recompute, the audit
   entry, and one `pg_notify` per affected trip.
 - Neither transaction locks `vehicle_live` or `live_trips`; they only read them, so they never
@@ -261,7 +266,8 @@ something other than `501`, and otherwise prints "not verified".
 - Pure rules (`series`, `level`, capacity lookup, attribution windows) have unit tests in
   `occupancy/rules.rs`.
 - Database and HTTP behaviour live in one test binary, `services/core-api/tests/occupancy/`, with
-  modules for counts, ordering, capacity, staff HTTP, passenger HTTP, hub and report.
+  the modules `counts`, `ordering`, `matching`, `durability`, `staff_http`, `passenger_http`, `hub`,
+  `capacity`, `independence` and `report`, all declared in its `main.rs` from the start (T013).
 - The access rows are checked in `tests/access_matrix.rs`. `tests/history_visibility.rs` flips
   `/api/v1/admin/occupancy` from pending to checked by itself once the route stops answering `501`.
 - Process tests go in `tests/test_services.py`.
