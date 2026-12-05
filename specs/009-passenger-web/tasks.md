@@ -75,3 +75,11 @@ Publication validation:395 Rust tests and workspace build passed on updated main
 Python76 produced71 passes,1 failure3 errors in the Windows/Bash deployment
 harness, and1 skipped opt-in persistence case. All12 service tests passed.
 These limitations are disclosed in the draft; no teammate-owned fix is attempted.
+## Presentation follow-up (2026-11-15)
+
+- [x] Move vehicle diagnostics and source metadata to the temporary Development page.
+- [x] Remove the duplicate network menu item; retain existing schedule deep links.
+- [x] Add accessible account icon and map-linked brand; apply yellow/black/white UI.
+- [x] Adapt existing regression checks to the relocated diagnostics; 117 tests pass.
+- [x] Check Chrome desktop and390px navigation and layout; inspect screenshots.
+- [x] Build/restart only passenger-web and pass local smoke checks.
