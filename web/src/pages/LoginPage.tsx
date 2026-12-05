@@ -6,13 +6,14 @@ import { useRetryAfter } from '../auth/useRetryAfter'
 export default function LoginPage() {
   const { state, busy, error, blockedUntil, login, retry, logout } = useAuth()
   const location = useLocation()
-  const registered = location.state as { registered?: boolean; email?: unknown } | null
+  const registered = location.state as { registered?: boolean; email?: unknown; returnTo?: unknown } | null
+  const returnTo = registered?.returnTo === '/tickets' ? '/tickets' : '/account'
   const [email, setEmail] = useState(() => typeof registered?.email === 'string' ? registered.email : '')
   const [notice, setNotice] = useState(registered?.registered === true)
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
   const wait = useRetryAfter(blockedUntil)
-  if (state.status === 'authenticated') return <Navigate to="/account" replace />
+  if (state.status === 'authenticated') return <Navigate to={returnTo} replace />
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || wait || !email.trim() || !password) return
@@ -23,7 +24,7 @@ export default function LoginPage() {
     await login(email, submittedPassword)
   }
   return <section className="auth-page" aria-labelledby="login-title">
-    <h1 id="login-title">Iniciar sessão</h1>
+    <h1 id="login-title">{returnTo === '/tickets' ? 'Aceder aos bilhetes' : 'Iniciar sessão'}</h1>
     <p>Entra com o email e a palavra-passe da tua conta.</p>
     {notice && <p role="status">Conta criada. Inicia sessão para continuar.</p>}
     {error && <p role="alert" className="error">{error}</p>}
@@ -44,6 +45,6 @@ export default function LoginPage() {
         <button type="submit" disabled={busy || wait > 0}>{busy ? 'A entrar…' : 'Entrar'}</button>
         {wait > 0 && <p role="status">Podes tentar novamente dentro de {wait} s.</p>}
       </form>}
-    {state.status === 'anonymous' && <p>Ainda não tens conta? <Link to="/register">Criar conta</Link></p>}
+    {state.status === 'anonymous' && <p>Ainda não tens conta? <Link to="/register" state={{ returnTo }}>Criar conta</Link></p>}
   </section>
 }
