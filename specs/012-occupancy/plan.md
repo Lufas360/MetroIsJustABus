@@ -140,6 +140,13 @@ docs/team-plan.md                                         # 012 ticks (T044)
 **Structure Decision**: one new `occupancy` module in `core-api`, beside `live`. No new service
 (research R1).
 
+## Dependencies on other work
+
+| Work | What 012 relies on | Consequence |
+| --- | --- | --- |
+| 003, #55 (the simulator persists its sequence) | A bus never reuses a `(vehicle_id, sequence)`. 012 deduplicates counts by that identity (OCC-005), so a bus that restarts its sequence would have its new counts taken as duplicates or conflicting copies, and they would never enter occupancy | Do not demonstrate occupancy on a stack without #55 (Luís's review of #112, 2026-12-05). 012's own tests post counts with fresh identities and do not depend on it |
+| 003, #57 (stream retention) | Retained counts are redelivered after a core outage | See Complexity Tracking: until #57 merges, the no-loss claim holds only inside the current retention window |
+
 ## Delivery order
 
 1. Contracts: types in `crates/contracts` with serialisation tests, the audit kind, and the
