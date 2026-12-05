@@ -105,6 +105,9 @@ pub enum Outcome {
 }
 
 /// The kinds that count as journeys; the only kinds the `TicketValidated` event carries.
+///
+/// For a pass (feature 011, PAS-012) `First` is the first accepted journey and `Transfer`
+/// means a later journey on any bus: a pass is never consumed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JourneyKind {

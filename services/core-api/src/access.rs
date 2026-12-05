@@ -17,7 +17,9 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase, validation};
+use crate::{
+    AppState, accounts, audit, devices, disruptions, live, network, passes, purchase, validation,
+};
 
 pub struct Entry {
     pub method: &'static str,
@@ -90,7 +92,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
     entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
     entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, || get(validation::ticket_qr)),
-    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
+    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, || delete(passes::cancel_renewal)),
     // Validators (FR-04, FR-24..28)
     entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)

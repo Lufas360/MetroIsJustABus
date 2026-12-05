@@ -10,6 +10,10 @@
 //!    `Rescan` of it, even when the window ended in between (plan decision 3);
 //! 4. at or after the first validation plus [`VALIDITY_MINUTES`] minutes the ticket is `expired`;
 //! 5. otherwise it is a `Transfer`.
+//!
+//! A pass (feature 011, PAS-012) has the same first, voided and rescan rules but no 60 minute
+//! window: it is valid until its own `valid_until`, any number of times, and is never used up.
+//! Its first journey is a `First` and every later one a `Transfer`, on any bus.
 
 use chrono::{DateTime, Duration, Utc};
 use contracts::validation::{RESCAN_SECONDS, RejectionReason, VALIDITY_MINUTES};
@@ -19,6 +23,9 @@ use contracts::validation::{RESCAN_SECONDS, RejectionReason, VALIDITY_MINUTES};
 pub struct TicketState {
     pub first_validated_at: Option<DateTime<Utc>>,
     pub voided: bool,
+    /// The end of a pass's validity (`tickets.valid_until`); `None` for a single ride, whose
+    /// window comes from `first_validated_at` (011 PAS-012).
+    pub pass_valid_until: Option<DateTime<Utc>>,
 }
 
 /// The latest accepted `first` or `transfer` record of this ticket on the validator's bus.
@@ -54,6 +61,9 @@ pub fn decide(
     if ticket.voided {
         return Decision::Rejected(RejectionReason::Used);
     }
+    if let Some(until) = ticket.pass_valid_until {
+        return decide_pass(ticket, until, last_on_this_bus, now);
+    }
     let Some(first_validated_at) = ticket.first_validated_at else {
         return Decision::First;
     };
@@ -63,6 +73,31 @@ pub fn decide(
         return Decision::Rescan { of: journey.id };
     }
     if now >= valid_until(first_validated_at) {
+        return Decision::Rejected(RejectionReason::Expired);
+    }
+    Decision::Transfer
+}
+
+/// The rules of a pass that is not voided: period end instead of the 60 minute window.
+fn decide_pass(
+    ticket: &TicketState,
+    until: DateTime<Utc>,
+    last_on_this_bus: Option<&LastJourney>,
+    now: DateTime<Utc>,
+) -> Decision {
+    if ticket.first_validated_at.is_none() {
+        return if now >= until {
+            Decision::Rejected(RejectionReason::Expired)
+        } else {
+            Decision::First
+        };
+    }
+    if let Some(journey) = last_on_this_bus
+        && now - journey.occurred_at < Duration::seconds(RESCAN_SECONDS)
+    {
+        return Decision::Rescan { of: journey.id };
+    }
+    if now >= until {
         return Decision::Rejected(RejectionReason::Expired);
     }
     Decision::Transfer
@@ -80,6 +115,7 @@ mod tests {
         TicketState {
             first_validated_at: None,
             voided: false,
+            pass_valid_until: None,
         }
     }
 
@@ -87,6 +123,16 @@ mod tests {
         TicketState {
             first_validated_at: Some(first),
             voided: false,
+            pass_valid_until: None,
+        }
+    }
+
+    /// A pass valid until `until`, first journey at `first` if any.
+    fn pass(first: Option<DateTime<Utc>>, until: DateTime<Utc>) -> TicketState {
+        TicketState {
+            first_validated_at: first,
+            voided: false,
+            pass_valid_until: Some(until),
         }
     }
 
@@ -106,6 +152,7 @@ mod tests {
         let never = TicketState {
             first_validated_at: None,
             voided: true,
+            pass_valid_until: None,
         };
         assert_eq!(
             decide(&never, None, at(FIRST)),
@@ -268,6 +315,123 @@ mod tests {
         );
         assert_eq!(
             decide(&state, None, at("2026-03-29T01:30:00Z")),
+            Decision::Rejected(RejectionReason::Expired)
+        );
+    }
+
+    const UNTIL: &str = "2026-12-05T10:00:00Z";
+
+    #[test]
+    fn a_pass_inside_its_period_is_accepted_and_the_first_journey_is_a_first() {
+        let until = at(UNTIL);
+        let state = pass(None, until);
+        assert_eq!(
+            decide(&state, None, at("2026-11-05T10:00:00Z")),
+            Decision::First
+        );
+        assert_eq!(
+            decide(&state, None, at("2026-12-05T09:59:59.999Z")),
+            Decision::First
+        );
+    }
+
+    #[test]
+    fn a_pass_is_expired_at_exactly_its_end_and_after() {
+        let until = at(UNTIL);
+        for state in [
+            pass(None, until),
+            pass(Some(at("2026-11-06T08:00:00Z")), until),
+        ] {
+            assert_eq!(
+                decide(&state, None, until),
+                Decision::Rejected(RejectionReason::Expired)
+            );
+            assert_eq!(
+                decide(&state, None, at("2026-12-05T10:00:00.001Z")),
+                Decision::Rejected(RejectionReason::Expired)
+            );
+        }
+    }
+
+    #[test]
+    fn a_pass_is_accepted_for_any_number_of_later_journeys_and_never_used_up() {
+        let state = pass(Some(at("2026-11-06T08:00:00Z")), at(UNTIL));
+        // Hours and days after the first journey, where a single ride would be expired.
+        for now in [
+            "2026-11-06T09:00:00Z",
+            "2026-11-06T18:30:00Z",
+            "2026-11-20T08:00:00Z",
+            "2026-12-05T09:59:59Z",
+        ] {
+            assert_eq!(decide(&state, None, at(now)), Decision::Transfer, "{now}");
+        }
+        // The same hours for a single ride validated at the same moment are expired.
+        assert_eq!(
+            decide(
+                &validated(at("2026-11-06T08:00:00Z")),
+                None,
+                at("2026-11-06T18:30:00Z")
+            ),
+            Decision::Rejected(RejectionReason::Expired)
+        );
+    }
+
+    #[test]
+    fn a_voided_pass_is_used() {
+        let mut state = pass(Some(at("2026-11-06T08:00:00Z")), at(UNTIL));
+        state.voided = true;
+        assert_eq!(
+            decide(&state, None, at("2026-11-07T08:00:00Z")),
+            Decision::Rejected(RejectionReason::Used)
+        );
+        let mut never = pass(None, at(UNTIL));
+        never.voided = true;
+        assert_eq!(
+            decide(&never, None, at("2026-11-07T08:00:00Z")),
+            Decision::Rejected(RejectionReason::Used)
+        );
+    }
+
+    #[test]
+    fn a_pass_scanned_again_on_the_same_bus_within_two_minutes_is_a_rescan() {
+        let state = pass(Some(at("2026-11-06T08:00:00Z")), at(UNTIL));
+        let journey = last(77, at("2026-11-20T08:00:00Z"));
+        assert_eq!(
+            decide(&state, Some(&journey), at("2026-11-20T08:01:59.999Z")),
+            Decision::Rescan { of: 77 }
+        );
+        assert_eq!(
+            decide(&state, Some(&journey), at("2026-11-20T08:02:00Z")),
+            Decision::Transfer,
+            "at exactly two minutes it is an ordinary later journey"
+        );
+    }
+
+    #[test]
+    fn a_rescan_shortly_before_a_pass_ends_still_repeats_the_accepted_answer() {
+        let state = pass(Some(at("2026-11-06T08:00:00Z")), at(UNTIL));
+        let journey = last(78, at("2026-12-05T09:59:30Z"));
+        assert_eq!(
+            decide(&state, Some(&journey), at("2026-12-05T10:00:10Z")),
+            Decision::Rescan { of: 78 }
+        );
+        assert_eq!(
+            decide(&state, None, at("2026-12-05T10:00:10Z")),
+            Decision::Rejected(RejectionReason::Expired)
+        );
+    }
+
+    #[test]
+    fn a_pass_period_is_real_elapsed_time_across_the_lisbon_clock_change() {
+        // A pass whose end is 01:30 UTC on the day the clocks go forward.
+        let until = at("2026-03-29T01:30:00Z");
+        let state = pass(Some(at("2026-03-27T12:00:00Z")), until);
+        assert_eq!(
+            decide(&state, None, at("2026-03-29T01:29:59.999Z")),
+            Decision::Transfer
+        );
+        assert_eq!(
+            decide(&state, None, until),
             Decision::Rejected(RejectionReason::Expired)
         );
     }
