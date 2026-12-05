@@ -4,8 +4,9 @@
 
 **Prerequisites**: `spec.md`, `plan.md`, `research.md`, `data-model.md`, and `contracts/`
 
-All tasks are unchecked. The documents are a draft; an unchecked task or plan box is not
-evidence of implementation or approval.
+Existing tasks remain unchecked. Checked items below record only the scoped implementation and
+validation completed for this update; they do not imply owner approval or completion of other
+draft tasks.
 
 ## Phase 1: Contract and Review Gates
 
@@ -139,6 +140,16 @@ behavior.
   relevant container checks; record actual results in `docs/evidence/ai-log.csv`
 - [ ] T034 Obtain independent review and update the team-plan Built box only after implementation
   is merged with tests, CI green, and an evidence row
+
+## Scoped Consumer Reliability Update
+
+- [x] T035 Quarantine permanently invalid envelopes, supported-event data, and schema versions
+  in an append-only `notification_anomalies` migration; deduplicate by payload hash, acknowledge
+  only after commit, and keep database failures retryable. Test duplicate quarantine, continued
+  delivery of a later valid event, and a database failure that is not quarantined.
+- [x] T036 Remove the delivery cap and update the existing `notifications` durable in place
+  using async-nats `update_consumer`, since `get_or_create_consumer` retains its existing server
+  configuration. Preserve the durable's delivery state rather than deleting and recreating it.
 
 ## Dependencies and Execution Order
 

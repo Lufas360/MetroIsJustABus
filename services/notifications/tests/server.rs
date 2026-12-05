@@ -466,3 +466,157 @@ async fn transaction_lock_delays_later_sequence_until_first_commit(pool: PgPool)
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
     assert_eq!(page["items"][0]["title"], "Second");
 }
+
+#[sqlx::test(migrator = "notifications::MIGRATOR")]
+async fn invalid_events_are_quarantined_once_and_later_valid_events_are_processed(pool: PgPool) {
+    let state = ready_state(pool.clone());
+    let account = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO subscriptions (id, account_id, target_kind, target_id) \
+         VALUES ($1, $2, 'line', 'U1')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let malformed_json = b"{".to_vec();
+    let malformed_envelope = serde_json::to_vec(&json!({
+        "event_id": Uuid::new_v4(),
+        "event_type": DisruptionChanged::TYPE,
+        "schema_version": DisruptionChanged::VERSION,
+        "data": {}
+    }))
+    .unwrap();
+
+    let invalid_data_id = Uuid::new_v4();
+    let mut invalid_data = disruption_event(
+        invalid_data_id,
+        DisruptionStatus::Active,
+        vec![DisruptionScope::Line("U1".into())],
+    );
+    invalid_data["data"] = json!({"scopes":"not-an-array"});
+    let invalid_data = serde_json::to_vec(&invalid_data).unwrap();
+
+    let mut unsupported_version = disruption_event(
+        Uuid::new_v4(),
+        DisruptionStatus::Active,
+        vec![DisruptionScope::Line("U1".into())],
+    );
+    unsupported_version["schema_version"] = json!(2);
+    let unsupported_version = serde_json::to_vec(&unsupported_version).unwrap();
+
+    for payload in [
+        malformed_json.as_slice(),
+        malformed_envelope.as_slice(),
+        invalid_data.as_slice(),
+        invalid_data.as_slice(),
+        unsupported_version.as_slice(),
+    ] {
+        notifications::events::process_event(&state, payload)
+            .await
+            .unwrap();
+    }
+
+    let anomaly_count: i64 = sqlx::query_scalar("SELECT count(*) FROM notification_anomalies")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(anomaly_count, 4);
+
+    let stored_event_id: Option<Uuid> =
+        sqlx::query_scalar("SELECT event_id FROM notification_anomalies WHERE payload = $1")
+            .bind(&malformed_envelope)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(stored_event_id.is_some());
+
+    let stored_event_type: Option<String> =
+        sqlx::query_scalar("SELECT event_type FROM notification_anomalies WHERE payload = $1")
+            .bind(&invalid_data)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored_event_type.as_deref(), Some(DisruptionChanged::TYPE));
+
+    let valid_event = disruption_event(
+        Uuid::new_v4(),
+        DisruptionStatus::Active,
+        vec![DisruptionScope::Line("U1".into())],
+    );
+    notifications::events::process_event(&state, &serde_json::to_vec(&valid_event).unwrap())
+        .await
+        .unwrap();
+
+    let notification_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notifications WHERE account_id = $1")
+            .bind(account)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(notification_count, 1);
+}
+
+#[sqlx::test(migrator = "notifications::MIGRATOR")]
+async fn database_failures_are_returned_and_never_quarantined(pool: PgPool) {
+    let state = ready_state(pool.clone());
+
+    sqlx::query(
+        "ALTER TABLE notification_anomalies \
+         ADD CONSTRAINT reject_anomaly_for_test CHECK (false)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        notifications::events::process_event(&state, b"{")
+            .await
+            .is_err()
+    );
+    sqlx::query("ALTER TABLE notification_anomalies DROP CONSTRAINT reject_anomaly_for_test")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let account = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO subscriptions (id, account_id, target_kind, target_id) \
+         VALUES ($1, $2, 'line', 'U1')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "ALTER TABLE notifications \
+         ADD CONSTRAINT reject_notification_for_test CHECK (false)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let valid_event = disruption_event(
+        Uuid::new_v4(),
+        DisruptionStatus::Active,
+        vec![DisruptionScope::Line("U1".into())],
+    );
+    assert!(
+        notifications::events::process_event(&state, &serde_json::to_vec(&valid_event).unwrap())
+            .await
+            .is_err()
+    );
+
+    let anomaly_count: i64 = sqlx::query_scalar("SELECT count(*) FROM notification_anomalies")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let processed_count: i64 = sqlx::query_scalar("SELECT count(*) FROM processed_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(anomaly_count, 0);
+    assert_eq!(processed_count, 0);
+}

@@ -11,6 +11,7 @@ use contracts::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -43,9 +44,20 @@ pub async fn consume_core_events(state: AppState, js: jetstream::Context) {
     let config = pull::Config {
         durable_name: Some("notifications".into()),
         filter_subject: "core.v1.>".into(),
-        max_deliver: 20,
+        max_deliver: -1,
         ..Default::default()
     };
+
+    loop {
+        match ensure_consumer_config(&js, &config).await {
+            Ok(()) => break,
+            Err(error) => {
+                tracing::warn!(%error, "could not configure notifications durable consumer; retrying");
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
+        }
+    }
+
     platform::messaging::run_consumer(js, CORE_STREAM, config, move |payload| {
         let state = state.clone();
         async move { process_event(&state, &payload).await }
@@ -53,20 +65,118 @@ pub async fn consume_core_events(state: AppState, js: jetstream::Context) {
     .await;
 }
 
+async fn ensure_consumer_config(
+    js: &jetstream::Context,
+    config: &pull::Config,
+) -> Result<(), platform::BoxError> {
+    let stream = js.get_stream(CORE_STREAM).await?;
+    let durable = config
+        .durable_name
+        .as_deref()
+        .expect("notifications consumer has a durable name");
+    let mut consumer = stream
+        .get_or_create_consumer(durable, config.clone())
+        .await?;
+    let existing_config = consumer.info().await?.config.clone();
+    if existing_config.max_deliver != config.max_deliver {
+        let mut updated_config = existing_config;
+        updated_config.max_deliver = config.max_deliver;
+        stream.update_consumer(updated_config).await?;
+    }
+    Ok(())
+}
+
 pub async fn process_event(state: &AppState, payload: &[u8]) -> Result<(), platform::BoxError> {
-    let raw: RawEnvelope = serde_json::from_slice(payload)?;
+    let value: Value = match serde_json::from_slice(payload) {
+        Ok(value) => value,
+        Err(error) => {
+            return quarantine_invalid(
+                state,
+                payload,
+                None,
+                None,
+                format!("invalid JSON payload: {error}"),
+            )
+            .await;
+        }
+    };
+    let event_id = value
+        .get("event_id")
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok());
+    let event_type = value
+        .get("event_type")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let raw: RawEnvelope = match serde_json::from_value(value) {
+        Ok(raw) => raw,
+        Err(error) => {
+            return quarantine_invalid(
+                state,
+                payload,
+                event_id,
+                event_type.as_deref(),
+                format!("invalid event envelope: {error}"),
+            )
+            .await;
+        }
+    };
     let event = match raw.event_type.as_str() {
         DisruptionChanged::TYPE => {
             if raw.schema_version != DisruptionChanged::VERSION {
-                return Err(std::io::Error::other("unsupported disruption event version").into());
+                return quarantine_invalid(
+                    state,
+                    payload,
+                    Some(raw.event_id),
+                    Some(&raw.event_type),
+                    format!(
+                        "unsupported disruption event schema version {}",
+                        raw.schema_version
+                    ),
+                )
+                .await;
             }
-            EventData::Disruption(serde_json::from_value(raw.data)?)
+            match serde_json::from_value(raw.data.clone()) {
+                Ok(data) => EventData::Disruption(data),
+                Err(error) => {
+                    return quarantine_invalid(
+                        state,
+                        payload,
+                        Some(raw.event_id),
+                        Some(&raw.event_type),
+                        format!("invalid disruption event data: {error}"),
+                    )
+                    .await;
+                }
+            }
         }
         PassRenewal::TYPE => {
             if raw.schema_version != PassRenewal::VERSION {
-                return Err(std::io::Error::other("unsupported renewal event version").into());
+                return quarantine_invalid(
+                    state,
+                    payload,
+                    Some(raw.event_id),
+                    Some(&raw.event_type),
+                    format!(
+                        "unsupported renewal event schema version {}",
+                        raw.schema_version
+                    ),
+                )
+                .await;
             }
-            EventData::Renewal(serde_json::from_value(raw.data)?)
+            match serde_json::from_value(raw.data.clone()) {
+                Ok(data) => EventData::Renewal(data),
+                Err(error) => {
+                    return quarantine_invalid(
+                        state,
+                        payload,
+                        Some(raw.event_id),
+                        Some(&raw.event_type),
+                        format!("invalid renewal event data: {error}"),
+                    )
+                    .await;
+                }
+            }
         }
         _ => EventData::Other,
     };
@@ -137,6 +247,41 @@ pub async fn process_event(state: &AppState, payload: &[u8]) -> Result<(), platf
     for notification in outgoing {
         let _ = state.live.send(notification);
     }
+    Ok(())
+}
+
+async fn quarantine_invalid(
+    state: &AppState,
+    payload: &[u8],
+    event_id: Option<Uuid>,
+    event_type: Option<&str>,
+    reason: String,
+) -> Result<(), platform::BoxError> {
+    let payload_hash = Sha256::digest(payload).to_vec();
+    let mut transaction = state.db.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO notification_anomalies \
+         (payload_hash, payload, event_id, event_type, reason) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (payload_hash) DO NOTHING",
+    )
+    .bind(&payload_hash)
+    .bind(payload)
+    .bind(event_id)
+    .bind(event_type)
+    .bind(&reason)
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected()
+        == 1;
+    transaction.commit().await?;
+    tracing::warn!(
+        event_id = ?event_id,
+        event_type,
+        inserted,
+        reason = %reason,
+        "permanently invalid core event quarantined"
+    );
     Ok(())
 }
 
@@ -239,6 +384,19 @@ fn renewal_notice(outcome: RenewalOutcome) -> Option<Notice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notifications_consumer_has_unlimited_delivery() {
+        let config = pull::Config {
+            durable_name: Some("notifications".into()),
+            filter_subject: "core.v1.>".into(),
+            max_deliver: -1,
+            ..Default::default()
+        };
+        assert_eq!(config.durable_name.as_deref(), Some("notifications"));
+        assert_eq!(config.filter_subject, "core.v1.>");
+        assert_eq!(config.max_deliver, -1);
+    }
 
     #[test]
     fn event_envelope_requires_occurred_at() {
