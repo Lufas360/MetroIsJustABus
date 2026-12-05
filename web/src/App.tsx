@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import AccountPage from './pages/AccountPage'
+import { PassengerTickets } from './pages/TicketPage'
 import Placeholder from './pages/Placeholder'
 import AuthProvider from './auth/AuthProvider'
 import LoginPage from './pages/LoginPage'
@@ -42,7 +43,7 @@ function AppContent() {
           <Route path="/journeys" element={<JourneyPage />} />
           <Route
             path="/tickets"
-            element={<Placeholder surface="ticket" title="Bilhetes" />}
+            element={<PassengerTickets />}
           />
           <Route
             path="/validator"

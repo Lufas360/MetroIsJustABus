@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { authApi, AuthRequestError } from '../api/auth'
 import { useAuth } from '../auth/context'
 import { useRetryAfter } from '../auth/useRetryAfter'
@@ -22,6 +22,7 @@ function feedback(error: unknown) {
 export default function RegisterPage() {
   const { state, error: sessionError, retry, logout, clearError } = useAuth()
   const navigate = useNavigate()
+  const returnTo = useLocation().state?.returnTo === '/tickets' ? '/tickets' : '/account'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
@@ -35,7 +36,7 @@ export default function RegisterPage() {
     active.current = true
     return () => { active.current = false; pending.current?.abort() }
   }, [])
-  if (state.status === 'authenticated') return <Navigate to="/account" replace />
+  if (state.status === 'authenticated') return <Navigate to={returnTo} replace />
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending.current || blockedUntil > Date.now() || !event.currentTarget.checkValidity()) return
@@ -53,7 +54,7 @@ export default function RegisterPage() {
       const account = await authApi.register(email, submittedPassword, controller.signal)
       if (!active.current) return
       clearError()
-      navigate('/login', { replace: true, state: { registered: true, email: account.email } })
+      navigate('/login', { replace: true, state: { registered: true, email: account.email, returnTo } })
     } catch (failure) {
       if (!active.current) return
       setError(feedback(failure))
@@ -83,6 +84,6 @@ export default function RegisterPage() {
           {wait > 0 && <p role="status">Podes tentar novamente dentro de {wait} s.</p>}
         </form>
       </>}
-    <p>Já tens conta? <Link to="/login" state={{ email }} onClick={clearError}>Iniciar sessão</Link></p>
+    <p>Já tens conta? <Link to="/login" state={{ email, returnTo }} onClick={clearError}>Iniciar sessão</Link></p>
   </section>
 }
