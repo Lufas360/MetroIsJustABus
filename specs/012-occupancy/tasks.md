@@ -218,7 +218,10 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
   - `flagged_counts`, `out_of_range` and `first_recorded_at` are correct;
   - an empty input gives no summary.
 - [ ] T013 [P] [US1] Create `services/core-api/tests/occupancy/main.rs` with
-  `#[path = "../common/mod.rs"] mod common;` and the modules of this phase. Write
+  `#[path = "../common/mod.rs"] mod common;` and every module this feature's tests use, each in its
+  own file that starts empty: `counts`, `ordering`, `matching`, `durability`, `staff_http`,
+  `passenger_http`, `hub`, `capacity`, `independence` and `report`. No later task edits `main.rs`;
+  each fills only its own file, so the `[P]` tasks do not touch a shared file. Then write
   `services/core-api/tests/occupancy/counts.rs` (quickstart 3, OCC-005, SC-002):
   - the same count twice gives one `passenger_counts` row, one inbox row of kind `passenger_count`
     and outcome `Unchanged`;
@@ -249,8 +252,10 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
   - `UPDATE`, `DELETE` and `TRUNCATE` on `passenger_counts` fail with a message containing
     `OCC-007`;
   - the same on `bus_capacity_changes`, with `OCC-012`;
-  - a handler error inside the transaction (a forced failure after the inbox insert) leaves no inbox
-    row, no count and no summary.
+  - a handler error inside the transaction leaves no inbox row, no count and no summary. The test
+    forces it by creating, for that test only, a `BEFORE INSERT` trigger on `passenger_counts` that
+    raises an exception (the inbox insert comes first, so it is rolled back with it), and drops the
+    trigger at the end.
 
 ### Implementation for User Story 1
 
@@ -398,9 +403,14 @@ read the passenger route after each step (spec Story 3).
 ### Implementation for User Story 4
 
 - [ ] T027 [US4] In `services/core-api/src/live/store.rs`:
-  - extend `LIVE_TRIP_COLUMNS` with
-    `LEFT JOIN trip_occupancy o ON o.dated_trip_id = t.dated_trip_id AND o.vehicle_id = t.vehicle_id`,
-    selecting `o.raw_count` and `o.capacity`;
+  - rewrite `LIVE_TRIP_COLUMNS` (around line 643) as `SELECT t.dated_trip_id, t.line_id,
+    t.vehicle_id, t.delay_seconds, t.delay_recorded_at, t.activated_at, t.state, t.ended_reason,
+    o.raw_count, o.capacity FROM live_trips t LEFT JOIN trip_occupancy o ON o.dated_trip_id =
+    t.dated_trip_id AND o.vehicle_id = t.vehicle_id`;
+  - qualify the clauses its three callers append, because `dated_trip_id` and `vehicle_id` exist in
+    both tables after the join: `WHERE t.state = 'active' ORDER BY t.dated_trip_id` (around line
+    662) and `WHERE t.dated_trip_id = $1` (around lines 675 and 692);
+  - add the two nullable columns to `LiveTripRow`;
   - set `occupancy_level` in `live_trip()` with `occupancy::rules::level`, or `None` without a row
     (R7);
   - `cargo test -p core-api --test live --locked` must pass, with expected `LiveTrip` values given
@@ -449,7 +459,9 @@ values and other callers (spec Story 5).
   - Audit:
     - the same values again give `200`, with no row and no audit entry;
     - each saved change has exactly one `bus_capacity_changed` entry with `before` and `after`;
-    - a change whose transaction is forced to fail after the audit insert leaves no entry.
+    - with `app_state.events = Arc::new(common::FailingSink)` (the pattern of
+      `services/core-api/tests/audit_write.rs`), a `PUT` fails closed: no `bus_capacity_changes` row,
+      no audit entry, and no recompute of any `trip_occupancy` row.
   - Concurrency: a capacity change and a count of the same bus run concurrently, and the final
     summary equals a recompute.
 
@@ -532,10 +544,10 @@ Story 7).
     - `422 invalid_request` for a missing or malformed `date`;
   - serve the route in `services/core-api/src/access.rs`;
   - write `services/core-api/tests/occupancy/report.rs` (quickstart 17, SC-008):
-  - seeded trips with known counts and validations of every kind, some outside every window;
-  - boardings, journeys, difference and unattributed match the seed;
-  - counts and validations are unchanged after two reads;
-  - passenger, anonymous and device callers are refused.
+    - seeded trips with known counts and validations of every kind, some outside every window;
+    - boardings, journeys, difference and unattributed match the seed;
+    - counts and validations are unchanged after two reads;
+    - passenger, anonymous and device callers are refused.
   - Until then, `report.rs` holds only a test that the route answers `501` naming FR-31.
 
 **Checkpoint**: US7 is delivered, or left documented as pending on 007.

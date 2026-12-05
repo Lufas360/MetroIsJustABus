@@ -33,6 +33,9 @@ fixtures in its plan.md; the rest of 003's stack (#54–#57, #105) is also open.
 - Analysis, same day: OCC-019 follows the H4 gate (one approving review; Miguel asked to check the
   rows); ASM-09 names the attribution windows of research R12; an administrator may change the
   capacity of a disabled bus (OCC-013). Answered by Simão (owner).
+- Second analysis, same day: in the staff active view, the number of flagged counts is that of the
+  trip's current vehicle, as the contract says (OCC-010); the history shows them per bus. Answered
+  by Simão (owner).
 - Planning, same day: the live subscription carries the level without the time of the latest count,
   which would otherwise send an update for every count against OCC-015 (OCC-009); the staff
   trip-history route is also new and joins OCC-019's list.
@@ -122,7 +125,8 @@ passenger, an anonymous caller and a device are refused.
    it, **Then** they see 140, the flag, and level full.
 4. **Given** a trip whose count went out of range and later came back in range, **When** staff read
    it, **Then** the trip is no longer flagged as currently anomalous, but the count that went out of
-   range stays flagged in history and the trip shows how many flagged counts it had.
+   range stays flagged in history and the trip shows how many flagged counts its current vehicle had
+   on it (the history shows them per bus).
 5. **Given** a trip that has ended, **When** staff read its history, **Then** every stored count is
    still there with its flag, and it is not listed among the active trips.
 6. **Given** a passenger session, an anonymous caller or a device key, **When** it calls the staff
@@ -339,8 +343,8 @@ and validations before and after.
   time, so that a count that does not change the level sends nothing (OCC-015).
 - **OCC-010** (FR-29, FR-46, FR-43): Staff (operator or admin) MUST see, for each active dated trip,
   the bus, the exact raw count, the capacity used (with seated places), the level, whether the
-  current count is out of range, the number of flagged counts on the trip, and the time of the latest
-  count; and, for any trip that ever had counts, active or ended, its stop-by-stop history (stop,
+  current count is out of range, the number of flagged counts of the trip's current vehicle on the
+  trip, and the time of the latest count (all of the current vehicle, as OCC-003); and, for any trip that ever had counts, active or ended, its stop-by-stop history (stop,
   boarded, alighted, count after, flag, bus). Passengers, anonymous callers and devices MUST be
   refused as the access matrix defines.
 - **OCC-011** (FR-47, D-16): Any count after which the raw occupancy is below 0 or above the capacity
