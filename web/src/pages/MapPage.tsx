@@ -1,3 +1,4 @@
+import { lisbonServiceDate } from '../lisbonTime'
 import StopSchedule from '../components/StopSchedule'
 import MapStopBrowser from '../components/MapStopBrowser'
 import { useMemo, useState } from 'react'
@@ -85,7 +86,7 @@ export default function MapPage() {
       {clicked && result.state === 'ready' && <section className="map-stop-browser" aria-label="Partidas da paragem no mapa">
         <StopSchedule key={clicked.id} station={clicked.name} stopId={clicked.id} lineId={selectedId || undefined}
           destinations={Object.fromEntries(result.data.flatMap(line => line.variants.map(v => [v.id, v.stops.find(s => s.stop_id === v.destination_stop_id)?.name ?? v.destination_stop_id])))}
-          date={new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date())} />
+          date={lisbonServiceDate()} />
       </section>}
       {result.state === 'ready' && (selectedId
         ? result.data.filter((line) => line.id === selectedId).map((line) => <MapStopBrowser key={line.id} line={line} onVariant={id => { setVariantId(id); setClicked(null) }} />)

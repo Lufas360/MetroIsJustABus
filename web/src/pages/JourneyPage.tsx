@@ -1,3 +1,4 @@
+import { lisbonServiceDate } from '../lisbonTime'
 import { destinationTime } from '../api/stopTimes'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SubmitEvent } from 'react'
 import { api } from '../api/client'
@@ -8,14 +9,13 @@ import Failure from '../components/RequestFailure'
 import { directJourneys, findStop, matchingStops, sharedLines } from './directJourneys'
 import { gsap } from 'gsap'
 
-const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const localTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const clockTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const calendarDate = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 function JourneyTime({ at, serviceDate }: { at: string; serviceDate: string }) {
   const date = new Date(at)
-  const day = localDate.format(date)
+  const day = lisbonServiceDate(date)
   return <time dateTime={at} aria-label={localTime.format(date)} title={localTime.format(date)}>
     {clockTime.format(date)}
     {day !== serviceDate && <small>{calendarDate.format(date)}</small>}
@@ -65,7 +65,7 @@ function Results({ query }: { query: Query }) {
     {result.state === 'error' && <Failure message={result.message} retry={retry} />}
     {result.state === 'ready' && (() => {
       const journeys = directJourneys(result.data, query.origin.id, query.destination.id)
-      const nextDeparture = query.date === localDate.format(new Date())
+      const nextDeparture = query.date === lisbonServiceDate()
         ? journeys.find(({ origin }) => Date.parse(origin.expected_at) >= Date.now()) : undefined
       const missing = result.data.filter(({ answer }) => answer.availability === 'no_timetable')
       return <>
@@ -102,7 +102,7 @@ function Results({ query }: { query: Query }) {
 function JourneySearch({ stops, lines }: { stops: StopSummary[]; lines: LineSummary[] }) {
   const [originText, setOriginText] = useState('')
   const [destinationText, setDestinationText] = useState('')
-  const [date, setDate] = useState(() => localDate.format(new Date()))
+  const [date, setDate] = useState(() => lisbonServiceDate())
   const [error, setError] = useState('')
   const [query, setQuery] = useState<Query | null>(null)
   const clear = () => { setQuery(null); setError('') }

@@ -1,3 +1,4 @@
+import { lisbonServiceDate } from '../lisbonTime'
 import StopSchedule from '../components/StopSchedule'
 import { useCallback, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -17,12 +18,11 @@ function variantLabel(variant: LineVariant) {
   return `${name(variant.origin_stop_id)} → ${name(variant.destination_stop_id)}`
 }
 
-const lisbonDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 function Schedule({ lineId, variant, initialStopId = '', initialDate }: { lineId: string; variant: LineVariant; initialStopId?: string; initialDate?: string }) {
   const [stopId, setStopId] = useState(initialStopId)
   const validStop = variant.stops.some((stop) => stop.stop_id === stopId)
-  const [date, setDate] = useState(() => initialDate ?? lisbonDate.format(new Date()))
+  const [date, setDate] = useState(() => initialDate ?? lisbonServiceDate())
   const stops = [...variant.stops].sort((a, b) => a.position - b.position)
   return <section className="station-schedule" aria-label="Horários por paragem">
     <h3>Horários por paragem</h3>

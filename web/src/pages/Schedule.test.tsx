@@ -68,6 +68,19 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect((await passages()).textContent).toContain('Saída:')
   })
 
+  it('keeps both Lisbon 01:00 hours in chronological order when clocks go back', async () => {
+    const summer = '2026-10-25T00:50:00Z'
+    const winter = '2026-10-25T01:10:00Z'
+    server(() => response(answer([trip('winter', winter), trip('summer', summer)])))
+    await selectStop()
+    fireEvent.click(await screen.findByText('Horário completo'))
+    const board = await screen.findByRole('table')
+    expect(within(board).getAllByRole('rowheader').map(cell => cell.textContent)).toEqual([
+      '25/10/202601UTC+01:00', '01UTC',
+    ])
+    expect(Array.from(board.querySelectorAll('time'), time => time.dateTime)).toEqual([summer, winter])
+  })
+
   it.each([null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
     const data = trip('dwell', '2026-07-01T12:02:00Z')
     Object.assign(data.stop_times[0], { arrival_at })

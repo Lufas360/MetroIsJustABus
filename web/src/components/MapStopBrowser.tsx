@@ -1,12 +1,12 @@
+import { lisbonServiceDate } from '../lisbonTime'
 import { useState } from 'react'
 import type { LineDetail } from '../api/types'
 import StopSchedule from './StopSchedule'
 
-const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 export default function MapStopBrowser({ line, onVariant }: { line: LineDetail; onVariant: (id: string) => void }) {
   const [selection, setSelection] = useState({ variantId: line.variants[0]?.id ?? '', stopId: '' })
-  const [date, setDate] = useState(() => today.format(new Date()))
+  const [date, setDate] = useState(() => lisbonServiceDate())
   const variant = line.variants.find((item) => item.id === selection.variantId)
   const stop = variant?.stops.find((item) => item.stop_id === selection.stopId)
   return <section className="map-stop-browser" aria-label="Paragens da linha selecionada">

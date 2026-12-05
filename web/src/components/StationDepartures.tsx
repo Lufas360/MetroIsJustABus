@@ -1,3 +1,4 @@
+import { lisbonServiceDate } from '../lisbonTime'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { StopSummary } from '../api/types'
@@ -5,7 +6,6 @@ import { useRequest } from '../api/useRequest'
 import { scheduleHref } from '../pages/scheduleLinks'
 import Failure from './RequestFailure'
 
-const serviceDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', dateStyle: 'short' })
 const hour = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', timeStyle: 'short', hourCycle: 'h23' })
 const dayLabel = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', day: 'numeric', month: 'short' })
 const preference = 'metro.departures.stop'
@@ -40,7 +40,7 @@ function Departures({ stop, today, now }: { stop: StopSummary; today: string; no
     {result.data.missing && <p>Há datas sem horário publicado.</p>}
     {upcoming.length ? <ol className="station-times" aria-label="Próximas partidas programadas">{upcoming.map(row =>
       <li key={row.id}><time dateTime={row.iso}>{hour.format(row.at)}
-        {serviceDate.format(row.at) !== today && <small>{dayLabel.format(row.at)}</small>}</time>
+        {lisbonServiceDate(row.at) !== today && <small>{dayLabel.format(row.at)}</small>}</time>
         <a href={row.href} aria-label={`Ver horário de ${row.code} para ${row.terminal} às ${hour.format(row.at)}`}><span className="departure-code" style={{ borderColor: row.color }}>{row.code}</span>
           <span>{row.terminal}{row.demo && <small>Horário de demonstração</small>}</span></a></li>)}</ol>
       : <p>Sem partidas programadas até ao fim do serviço de amanhã.</p>}
@@ -58,7 +58,7 @@ export default function StationDepartures({ stops }: { stops: StopSummary[] }) {
     return () => window.clearInterval(timer)
   }, [])
   const stop = stops.find(item => item.id === selected)
-  const today = serviceDate.format(now)
+  const today = lisbonServiceDate(now)
   return <div className="station-selection">
     <label htmlFor="departure-stop">Paragem de partida</label>
     <select id="departure-stop" value={stop?.id ?? ''} onChange={event => {
