@@ -127,6 +127,10 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
     entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
     entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
+    // 012 (specs/012-occupancy/contracts/http-api.md, OCC-019): new rows, approved with the Plan
+    // gate's one approving review (H4); Miguel asked to check them (012 T001).
+    entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/admin/occupancy/report", STAFF, todo_route!(get, "FR-31")),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
     entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
@@ -139,6 +143,9 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, || post(devices::disable_device)),
     entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, || post(devices::issue_key)),
     entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, || post(devices::revoke_key)),
+    // 012 bus capacity (OCC-012..OCC-014, ASM-03): new rows, see the occupancy rows above.
+    entry("GET", "/api/v1/admin/devices/{id}/capacity", ADMIN, todo_route!(get, "FR-47")),
+    entry("PUT", "/api/v1/admin/devices/{id}/capacity", ADMIN, todo_route!(put, "FR-47")),
     // Internal, not proxied by nginx
     entry("POST", "/internal/v1/device-keys/verify", Access::Service, || post(devices::verify_key)),
 ];
@@ -277,6 +284,12 @@ mod tests {
         ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
         ("GET", "/api/v1/admin/audit", "Ad"),
+        // 012 (access-matrix.md "core-api, new routes of 012"): approved with the Plan gate's
+        // one approving review (H4); Miguel asked to check them.
+        ("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", "Op"),
+        ("GET", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("PUT", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("GET", "/api/v1/admin/occupancy/report", "Op"),
     ];
 
     #[test]

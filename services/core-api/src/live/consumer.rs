@@ -46,25 +46,26 @@ impl std::fmt::Display for HandlerError {
 
 impl std::error::Error for HandlerError {}
 
-/// The parts of the envelope a handler needs. Other envelope fields are ignored.
+/// The parts of the envelope a handler needs. Other envelope fields are ignored. Shared with
+/// 012's count handler (`occupancy::consumer`).
 #[derive(Deserialize)]
-struct RawEnvelope {
-    event_id: Uuid,
-    event_type: String,
-    data: Value,
+pub(crate) struct RawEnvelope {
+    pub(crate) event_id: Uuid,
+    pub(crate) event_type: String,
+    pub(crate) data: Value,
 }
 
 /// A decoded message whose identity has been checked.
-struct Checked<T> {
-    data: T,
-    data_json: Value,
-    sha256: Vec<u8>,
-    sequence: i64,
+pub(crate) struct Checked<T> {
+    pub(crate) data: T,
+    pub(crate) data_json: Value,
+    pub(crate) sha256: Vec<u8>,
+    pub(crate) sequence: i64,
 }
 
-type SenderParts = Option<(String, Option<i64>, Uuid)>;
+pub(crate) type SenderParts = Option<(String, Option<i64>, Uuid)>;
 
-enum Decoded<T> {
+pub(crate) enum Decoded<T> {
     Ok(Checked<T>),
     Anomaly(Anomaly, SenderParts),
 }
@@ -74,7 +75,7 @@ fn sha256(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Decodes `data` as `T` and checks that the envelope's id is `UUIDv5(vehicle_id:sequence)`.
-fn check<T: DeserializeOwned + Clone>(
+pub(crate) fn check<T: DeserializeOwned + Clone>(
     event_id: Uuid,
     data: Value,
     as_message: impl Fn(T) -> TelemetryMessage,
@@ -118,7 +119,7 @@ fn check<T: DeserializeOwned + Clone>(
 }
 
 /// Records an anomaly in the caller's transaction; nothing else has been written in it.
-async fn record_anomaly(
+pub(crate) async fn record_anomaly(
     conn: &mut PgConnection,
     reason: Anomaly,
     sender: SenderParts,
@@ -313,7 +314,7 @@ pub async fn apply_in(
     }
 }
 
-fn inbox_row<'a, T>(
+pub(crate) fn inbox_row<'a, T>(
     checked: &'a Checked<T>,
     vehicle_id: &'a str,
     event_id: Uuid,
@@ -332,7 +333,7 @@ fn inbox_row<'a, T>(
 }
 
 /// `None` when the identity is new and the caller applies the effect; otherwise the outcome.
-async fn record(
+pub(crate) async fn record(
     conn: &mut PgConnection,
     identity: &InboxRow<'_>,
     payload: &[u8],

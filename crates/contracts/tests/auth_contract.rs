@@ -199,6 +199,10 @@ fn security_event_kinds_are_snake_case() {
             SecurityEventKind::NetworkItemRetired,
             "network_item_retired",
         ),
+        (
+            SecurityEventKind::BusCapacityChanged,
+            "bus_capacity_changed",
+        ),
     ];
     for (kind, name) in expected {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(name));

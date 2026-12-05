@@ -11,6 +11,7 @@ pub mod disruptions;
 pub mod http;
 pub mod live;
 pub mod network;
+pub mod occupancy;
 pub mod outbox;
 pub mod passwords;
 pub mod purchase;

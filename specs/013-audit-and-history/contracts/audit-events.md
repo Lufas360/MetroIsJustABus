@@ -52,6 +52,7 @@ Each constructor is named for its kind and fixes `before`, `after` and which of 
 | `network_item_created` | absent | `{"item_kind", "edit_id", "fields", "sha256"}` | 005; subject kind is the `item_kind` (`line`, `stop`, `variant`, `timetable`, `trip`). The full values are in `network_edits` row `edit_id` |
 | `network_item_edited` | absent | same summary | 005 |
 | `network_item_retired` | absent | same summary | 005 |
+| `bus_capacity_changed` | `{"capacity": <int>, "seated": <int>}` in effect before | same shape, the new values | 012 (OCC-014); subject kind `device`, the bus. Only when a value changed; a refused request writes nothing |
 
 ## Rules every producer and the sink follow
 
