@@ -20,8 +20,10 @@ message types stay at v1 in `crates/contracts/src/telemetry.rs`, unchanged (ASM-
 | --- | --- | --- |
 | `core-api-positions` | `telemetry.v1.position.>` | `New` (existing) |
 | `core-api-operational` | `telemetry.v1.stop.>`, `telemetry.v1.status.>` | `All` |
+| `core-api-occupancy` (012) | `telemetry.v1.passenger_count.>` | `All` |
 
-`telemetry.v1.passenger_count.>` is left to 012.
+`telemetry.v1.passenger_count.>` is consumed by 012 on its own durable, `core-api-occupancy`; see
+[occupancy-consumer.md](../../012-occupancy/contracts/occupancy-consumer.md).
 
 ## Handler outcomes
 

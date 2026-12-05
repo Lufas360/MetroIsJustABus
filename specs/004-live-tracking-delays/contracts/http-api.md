@@ -50,9 +50,13 @@ LiveTrip {
   dated_trip_id, line_id, vehicle_id,
   delay_seconds: integer|null,          // signed; null = unknown (no matched stop event yet)
   delay_recorded_at: string|null,       // recorded_at of the stop event the delay came from
-  activated_at
+  activated_at,
+  occupancy_level: "low"|"medium"|"full"|null   // level of the current vehicle; null = unknown
 }
 ```
+
+`occupancy_level` was added by 012, see `specs/012-occupancy/contracts/http-api.md`. It is additive:
+it deserialises with a default of null, and clients that ignore it keep working.
 
 ## `GET /api/v1/live/trips/{dated_trip_id}`
 
