@@ -54,7 +54,8 @@ and runtime stack remain the existing React/MapLibre/Vite stack. Keep package-lo
   missing route shapes are omitted with a notice.
 - Reset stop state on line/variant changes. Key schedules by variant/stop/date.
   Validate URL values against the loaded API before querying schedules.
-- Group departure-board rows by actual Lisbon date/hour, retaining exact seconds,
+- Group departure-board rows by actual Lisbon date/hour, showing minute labels
+  in the main board and retaining exact seconds in details and time metadata,
   duplicate instants and derived markers. Optional arrivals remain available in details.
 - Search every candidate line completely or fail the query. Pair within each dated
   trip using position order; never cross-match trips/directions. No transfer search.

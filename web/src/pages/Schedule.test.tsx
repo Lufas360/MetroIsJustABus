@@ -48,7 +48,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
 
-  it('groups departures by local date and hour, keeping minutes and seconds exact', async () => {
+  it('groups departures by local date and hour, showing minutes while preserving exact timestamps', async () => {
     server(() => response(answer([
       trip('first', '2026-07-01T06:05:00Z'),
       trip('second', '2026-07-01T06:25:15Z'),
@@ -60,7 +60,7 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(board.textContent).toContain('01/07/2026')
     expect(board.textContent).toContain('02/07/2026')
     expect(within(board).getByText('05')).toBeTruthy()
-    expect(within(board).getByText('25:15')).toBeTruthy()
+    expect(within(board).getByText('25')).toBeTruthy()
     expect(Array.from(board.querySelectorAll('time')).map((t) => t.dateTime)).toEqual([
       '2026-07-01T06:05:00Z', '2026-07-01T06:25:15Z', '2026-07-01T23:10:00Z',
     ])
@@ -89,6 +89,9 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(1)
     expect(list.textContent).toContain('02/07/2026')
     expect(list.textContent).toContain('00:30:15')
+    const board = screen.getByRole('table', { name: 'Hor\u00e1rio de sa\u00eddas' })
+    expect(board.querySelector('time')?.textContent).toBe('30*')
+    expect(board.querySelector('time')?.getAttribute('datetime')).toBe('2026-07-01T23:30:15Z')
     expect(list.textContent).toContain('Derivado para demonstração')
     const path = mock.mock.calls.find(([url]) => url.startsWith('/api/v1/trips'))![0]
     const query = new URL(path, 'http://localhost').searchParams

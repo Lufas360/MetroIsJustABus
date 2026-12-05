@@ -4,9 +4,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import { useVehicles } from '../api/useVehicles'
-import { vehicleLabel } from './vehicleLabels'
 import NetworkMap from '../components/NetworkMap'
-import NetworkSources from '../components/NetworkSources'
 import Failure from '../components/RequestFailure'
 import { networkGeometry } from './networkGeometry'
 import { vehiclesToGeoJson } from './vehicles'
@@ -20,7 +18,7 @@ async function loadNetwork(signal: AbortSignal) {
 export default function MapPage() {
   const { result, retry } = useRequest(loadNetwork, 'Uma linha da rede não foi encontrada. Tenta carregar novamente.')
   const [selectedId, setSelectedId] = useState('')
-  const { vehicles, mode, error } = useVehicles()
+  const { vehicles } = useVehicles()
   const network = useMemo(() => networkGeometry(result.state === 'ready'
     ? result.data.filter((line) => !selectedId || line.id === selectedId) : []), [result, selectedId])
   const vehicleGeometry = useMemo(() => vehiclesToGeoJson(vehicles), [vehicles])
@@ -53,26 +51,11 @@ export default function MapPage() {
               </li>)}</ul>
             </details>}
           </>)}
-          <p><Link to="/network">Consultar paragens e horários</Link></p>
         </section>
       </header>
       {result.state === 'ready' && (selectedId
         ? result.data.filter((line) => line.id === selectedId).map((line) => <MapStopBrowser key={line.id} line={line} />)
         : <p className="map-stop-hint">Escolhe uma linha para consultar as paragens e as saídas neste painel.</p>)}
-      <details className="vehicle-details"><summary>Autocarros em circulação</summary>
-      <section aria-label="Autocarros">
-        <h2>Autocarros</h2>
-        <p role="status">{mode === 'live' ? 'Atualizações em tempo real ligadas.'
-          : mode === 'connecting' ? 'A ligar as atualizações em tempo real…'
-            : 'Tempo real indisponível. A consultar os autocarros periodicamente.'}</p>
-        <p>Os autocarros amarelos têm posição recente; os cinzentos indicam a última posição conhecida.</p>
-        {error && <p role="alert" className="error">Dados dos autocarros indisponíveis: {error}</p>}
-        <ul>{vehicles.map((vehicle) => <li key={vehicle.vehicle_id}>
-          {vehicleLabel(vehicle)}
-        </li>)}</ul>
-      </section>
-      </details>
-      <NetworkSources />
     </aside>
   </div>
 }

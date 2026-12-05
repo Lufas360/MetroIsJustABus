@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { networkGeometry } from './networkGeometry'
 import MapPage from './MapPage'
+import DevelopmentPage from './DevelopmentPage'
 import { api } from '../api/client'
 
 vi.mock('../components/NetworkMap', () => ({ default: ({ network }: { network: ReturnType<typeof networkGeometry> }) =>
@@ -59,11 +60,12 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     server()
     vi.spyOn(api, 'vehicles').mockResolvedValue([{ vehicle_id: 'bus-frontend', trip_id: 'trip', lat: 40, lon: -8,
       recorded_at: new Date().toISOString(), stale: false, status: 'breakdown', trip_known: true, delay_seconds: -90 }])
-    mount()
+    render(<MemoryRouter><DevelopmentPage /></MemoryRouter>)
     expect(await screen.findByText(/bus-frontend/)).toBeTruthy()
     expect(screen.getByText(/bus-frontend/).textContent).toContain('avariado · 1 min 30 s adiantado')
     expect(screen.getByText(/A consultar os autocarros periodicamente/)).toBeTruthy()
     expect(screen.getByText(/Os autocarros amarelos/)).toBeTruthy()
+    expect(await screen.findByText('AGIT')).toBeTruthy()
   })
   it('shows all lines, filters without refetching, preserves API colors and works despite vehicle outage', async () => {
     const mock = server()
@@ -80,10 +82,9 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     fireEvent.change(select, { target: { value: '' } })
     expect(geometry().routes.features).toHaveLength(2)
     expect(mock.mock.calls).toHaveLength(calls)
-    expect(screen.getByText('AGIT')).toBeTruthy()
-    fireEvent.click(screen.getByText('Autocarros em circulação'))
-    expect(screen.getByRole('alert').textContent).toContain('autocarros indisponíveis')
-    expect(screen.getByRole('link', { name: 'Consultar paragens e horários' }).getAttribute('href')).toBe('/network')
+    expect(screen.queryByText('AGIT')).toBeNull()
+    expect(screen.queryByText(/Autocarros em circula/)).toBeNull()
+    expect(mock.mock.calls.some(([path]) => path.endsWith('/sources'))).toBe(false)
   })
 
   it('does not show a partial network as complete after a detail fails, and recovers on retry', async () => {
