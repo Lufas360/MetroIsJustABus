@@ -35,7 +35,9 @@ The table is append-only. Triggers refuse `UPDATE`, `DELETE` and `TRUNCATE` with
 containing `OCC-007` (the `audit_log` pattern; it guards against application statements, not
 against a database administrator). The index on
 `(dated_trip_id, vehicle_id, recorded_at, sequence) WHERE unmatched_reason IS NULL` serves the
-series read (research R3) and the history route.
+series read (research R3) and the history route. A second index, on `(dated_trip_id) WHERE
+unmatched_reason IS NOT NULL`, serves the history route's unmatched counts (added at
+implementation, US2).
 
 ## `trip_occupancy`: current state per trip and bus (OCC-002, OCC-003, OCC-010..OCC-012)
 

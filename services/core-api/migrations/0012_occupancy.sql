@@ -36,6 +36,10 @@ CREATE TABLE passenger_counts (
 -- The series read (research R3) and the history route.
 CREATE INDEX passenger_counts_series ON passenger_counts (dated_trip_id, vehicle_id, recorded_at, sequence)
     WHERE unmatched_reason IS NULL;
+-- The unmatched counts of a trip, for the history route (OCC-011); the table is permanent, so it
+-- must not be scanned whole.
+CREATE INDEX passenger_counts_unmatched ON passenger_counts (dated_trip_id)
+    WHERE unmatched_reason IS NOT NULL;
 
 COMMENT ON TABLE passenger_counts IS
     'OCC-001, OCC-005..OCC-007, FR-45: every door count as received, permanent, never updated';
