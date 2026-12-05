@@ -73,11 +73,12 @@ per trip; up to 1000 SSE clients per instance (004)
 | --- | --- | --- |
 | I. Independent components | Everything is in `core-api`. Telemetry reaches it only through the stream, the web only through HTTP. A failing occupancy consumer stops no other core function (R2) | Pass |
 | II. Traceability, honest status | Every rule cites OCC or FR ids. FR-30's end-to-end check and FR-31 are reported as pending until 007 merges. The no-loss claim depends on #57. Compose checks are reported as unverified if not run | Pass |
-| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. The new audit kind goes in `crates/contracts`. v1 telemetry is unchanged. Agreement is one approving review (H4) | **Pass with two deviations**, in Complexity Tracking |
+| III. Contract-first | [contracts/](contracts/) are written before code. `LiveTrip` changes additively. The new audit kind goes in `crates/contracts`. v1 telemetry is unchanged. Agreement is one approving review (H4) | **Pass with one deviation**, in Complexity Tracking; a team plan gate deviation is listed there too |
 | IV. Failure-aware correctness | Each case has a quickstart scenario: duplicates, concurrent copies, cross-kind conflicts, out-of-order and late first counts, restart backlog, concurrent capacity change, two instances on one durable, a locked table, and "validation never touches occupancy" | Pass |
 | V. Verified AI development | An `ai-log.csv` row per PR, with the checks actually run; review by an owner outside the feature (team plan 5) | Pass |
 
-*Re-check after design (2026-12-05)*: unchanged; two deviations, in Complexity Tracking. Design
+*Re-check after design (2026-12-05)*: unchanged; one constitution III deviation and one team plan
+gate deviation, in Complexity Tracking. Design
 added two clarifications to the spec: the stream carries the level without its time (OCC-009), and
 the trip-history route joins OCC-019.
 
@@ -105,6 +106,7 @@ crates/contracts/src/api.rs            # OccupancyLevel, TripOccupancy, StaffTri
                                        # StaffTripHistory, BusCapacity, OccupancyReport;
                                        # LiveTrip.occupancy_level (additive, default null)
 crates/contracts/src/auth.rs           # SecurityEventKind::BusCapacityChanged + constructor
+crates/contracts/src/audit.rs          # AuditSubject doc comment: subject kinds
 services/core-api/
 ├── migrations/0012_occupancy.sql
 ├── src/occupancy/
@@ -120,11 +122,19 @@ services/core-api/
 ├── src/audit.rs                       # subject kind for the new event kind (device)
 ├── src/access.rs                      # scaffolds replaced; new rows
 ├── src/main.rs                        # spawn the occupancy consumer
+├── src/lib.rs                         # declare the occupancy module
+├── tests/common/live.rs               # count and capacity builders for tests
+├── tests/audit_write.rs               # the new audit kind stored and read back
 └── tests/occupancy/                   # one test binary: main.rs, one module per scenario group
-tests/test_services.py                 # occupancy routes answer, never 501 once approved
+tests/test_services.py                 # occupancy routes answer; none 501 except the report while 007 is absent
 scripts/occupancy_e2e.py               # Compose: gateway -> core -> SSE, restart backlog, FR-30 if 007
 specs/002-auth-roles-devices/contracts/access-matrix.md   # four new rows; Miguel asked to check (H4 gate)
 specs/004-live-tracking-delays/contracts/http-api.md      # LiveTrip.occupancy_level noted
+specs/004-live-tracking-delays/data-model.md              # telemetry_inbox kind passenger_count
+specs/004-live-tracking-delays/contracts/telemetry-consumer.md  # the occupancy durable
+specs/013-audit-and-history/contracts/audit-events.md     # bus_capacity_changed row
+README.md                                                 # Occupancy section
+docs/team-plan.md                                         # 012 ticks (T044)
 ```
 
 **Structure Decision**: one new `occupancy` module in `core-api`, beside `live`. No new service
