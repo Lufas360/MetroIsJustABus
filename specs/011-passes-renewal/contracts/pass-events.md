@@ -24,7 +24,7 @@ Shared type: `contracts::core_events::PassRenewal`, type `core.pass_renewal`, sc
 
 | Field | Meaning |
 | --- | --- |
-| `attempt` | the attempt that produced the outcome, 1 to 4 (attempt 1 is the charge at period end, 2 to 4 are the retries); for `expired` the last attempt made, 0 when none was made |
+| `attempt` | the attempt that produced the outcome, 1 to 4 (attempt 1 is the charge at period end, 2 to 4 are the retries); for `expired` the last attempt whose outcome was decided, 0 when none was (an attempt still unknown at expiry is not counted) |
 | `outcome` | `renewed`: a charge was approved and a new period starts. `retry_scheduled`: a charge was declined and another is planned. `expired`: the pass stopped being valid |
 | `next_attempt_at` | **new, optional**: UTC time of the next charge. Present only for `retry_scheduled`, omitted otherwise. Old consumers ignore it |
 

@@ -49,6 +49,19 @@ those of 006.
 }
 ```
 
+After a declined charge the same pass shows the reason and the grace period:
+
+```json
+"renewal": {
+  "enabled": true,
+  "status": "grace",
+  "attempt": 1,
+  "next_attempt_at": "2027-01-06T10:00:03Z",
+  "grace_ends_at": "2027-01-08T10:00:03Z",
+  "last_failure": "declined"
+}
+```
+
 | Field | Meaning |
 | --- | --- |
 | `valid_until` | UTC end of the pass's current validity: the paid period end, or the grace end while retrying. All times are UTC; clients show Europe/Lisbon (NFR-11) |
@@ -58,6 +71,7 @@ those of 006.
 | `renewal.attempt` | the last attempt number in the current period, 0 to 4 |
 | `renewal.next_attempt_at` | when the next step is due; null when `expired` |
 | `renewal.grace_ends_at` | set only while `status` is `grace` |
+| `renewal.last_failure` | optional, omitted when there is none: `declined` when the last charge of the current period was declined or never recorded, `unknown` while a charge has no known outcome yet and nothing has been granted (PAS-015). No other detail is ever returned |
 
 A 3-day pass has `valid_until` and no `renewal`. All instants are UTC; showing them in Europe/Lisbon time is the client's job (009d). The card, the charge id and the idempotency keys
 of attempts are never returned.

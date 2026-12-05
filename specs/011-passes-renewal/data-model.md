@@ -88,6 +88,7 @@ orthogonal flag that removes every charge step.
 | any, a `pending` attempt | | look up by key | approved, declined, `failed`, or unchanged |
 | `active` or `grace`, not enabled, a `pending` attempt | | look up by key | approved: the period is still granted (PAS-018) and no further charge follows; declined or `failed`: handled as a decline without retries, expiry at the end |
 | `expired` | | nothing | a late approval of a `pending` attempt becomes `late_approved` |
+| any, the account is disabled | | treated as renewal off | no charge; the pass runs to the end of what was paid or of the grace period, then expires (PAS-016); a pending attempt is still looked up |
 
 Approved step (one transaction): attempt `approved`; `period_no + 1`; `period_end =
 period_end(anchor_at, period_no)`; `status = 'active'`; `attempt = 0`; `first_failed_at` and

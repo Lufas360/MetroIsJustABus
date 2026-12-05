@@ -130,7 +130,8 @@ decision. Findings about the code were read in `services/core-api` and `crates/c
 
 ## R10. Validation of passes
 
-- **Decision**: `decide()` gets the ticket's `kind` and `valid_until`. For a pass: voided is
+- **Decision**: `decide()` gets the ticket's `valid_until`, set only for a pass (a ticket with one is a
+  pass, and `ticket_types.kind` is not read on the validation path). For a pass: voided is
   `used`; a journey on this bus within `RESCAN_SECONDS` is a rescan (unchanged); otherwise
   `now < valid_until` is accepted, and `now >= valid_until` is rejected `expired`. The accepted
   journey is `first` when `first_validated_at` is null and `transfer` after that; the recorded
@@ -181,6 +182,9 @@ decision. Findings about the code were read in `services/core-api` and `crates/c
   a step twice.
 - **Rationale**: two instances can both run the job (PAS-010) and the payment call cannot sit
   inside a transaction (006b requires releasing connections before long calls).
+- **Built as**: the due scan also lists every pass that has an attempt `pending`, whatever its
+  `next_attempt_at` says, so an unresolved charge is always looked up, also after the passenger
+  cancelled (PAS-018). A disabled account is treated as renewal switched off (PAS-016).
 
 ## R14. Cancel and read
 

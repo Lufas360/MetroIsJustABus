@@ -174,6 +174,11 @@ Choices made while planning that the reviewers may overrule:
    `retry_scheduled` without a notification. Ivo and Miguel settle this in review; this feature
    always emits the event.
 9. **The migration is `0012`.** If another feature's migration merges first, the second renumbers.
+10. **Built differently from the first draft** (all recorded in the documents):
+    `create_or_load_with_card` keeps the card on the order in the same statement that creates
+    it; validation reads `tickets.valid_until` and not the ticket type; the renewal job always
+    looks up pending attempts; a disabled account is never charged (PAS-016); the ticket view
+    adds `renewal.last_failure` for the distinct reason of PAS-015.
 
 ## Approvals needed (Plan gate)
 

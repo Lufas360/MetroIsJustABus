@@ -72,6 +72,10 @@ services:
       ORDER_LEASE_SECS: ${ORDER_LEASE_SECS:-15}
       PENDING_STUCK_SECS: ${PENDING_STUCK_SECS:-120}
       RECONCILE_INTERVAL_SECS: ${RECONCILE_INTERVAL_SECS:-15}
+      # Pass renewal (feature 011): period of the renewal job, and the lease on one pass, which
+      # must exceed PAYMENT_TIMEOUT_MS or core-api refuses to start.
+      RENEWAL_INTERVAL_SECS: ${RENEWAL_INTERVAL_SECS:-30}
+      RENEWAL_LEASE_SECS: ${RENEWAL_LEASE_SECS:-15}
       # Development default; core-api refuses it when APP_ENV=production (research R2).
       PURCHASE_FINGERPRINT_SECRET: ${PURCHASE_FINGERPRINT_SECRET:-dev-only-purchase-fingerprint-secret-32b}
       # Audit log (feature 013): keys the fingerprint stored for a failed sign-in's attempted
