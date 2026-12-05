@@ -103,3 +103,9 @@ export interface LoginAnswer {
   token_type: 'Bearer'
   expires_in: number
 }
+
+export interface LiveTripOccupancy {
+  dated_trip_id: string
+  vehicle_id: string
+  occupancy_level?: 'low' | 'medium' | 'full' | null
+}

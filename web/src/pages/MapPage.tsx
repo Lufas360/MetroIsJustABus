@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
+import { useOccupancy } from '../api/useOccupancy'
 import { useVehicles } from '../api/useVehicles'
 import { vehicleLabel } from './vehicleLabels'
 import NetworkMap from '../components/NetworkMap'
@@ -13,6 +14,8 @@ import Failure from '../components/RequestFailure'
 import { networkGeometry } from './networkGeometry'
 import { vehiclesToGeoJson } from './vehicles'
 import type { ScheduleLink } from './scheduleLinks'
+
+const occupancyLabels = { low: 'Baixa', medium: 'Média', full: 'Elevada' } as const
 
 async function loadNetwork(signal: AbortSignal) {
   const lines = await api.lines(signal)
@@ -27,6 +30,9 @@ export default function MapPage() {
   const [clicked, setClicked] = useState<{ id: string; name: string } | null>(null)
   const [stopSearch, setStopSearch] = useState('')
   const { vehicles, mode, error } = useVehicles()
+  const [showVehicles, setShowVehicles] = useState(false)
+  const occupancy = useOccupancy(showVehicles)
+  const tripByVehicle = new Map(occupancy.map(trip => [trip.vehicle_id, trip]))
   const allPositionsStale = vehicles.length > 0 && vehicles.every(vehicle => vehicle.stale)
   const network = useMemo(() => networkGeometry(result.state === 'ready'
     ? result.data.filter((line) => !selectedId || line.id === selectedId).map(line => selectedId ? { ...line, variants: line.variants.filter(v => v.id === (variantId || line.variants[0]?.id)) } : line) : []), [result, selectedId, variantId])
@@ -91,15 +97,19 @@ export default function MapPage() {
       {result.state === 'ready' && (selectedId
         ? result.data.filter((line) => line.id === selectedId).map((line) => <MapStopBrowser key={line.id} line={line} onVariant={id => { setVariantId(id); setClicked(null) }} />)
         : <p className="map-stop-hint">Escolhe uma linha para consultar as paragens e as saídas neste painel.</p>)}
-      <details className="vehicle-details"><summary>Autocarros em circulação</summary>
+      <details className="vehicle-details" onToggle={event => setShowVehicles(event.currentTarget.open)}><summary>Autocarros em circulação</summary>
       <section aria-label="Autocarros">
         <h2>Autocarros</h2>
 
         <p>Os autocarros amarelos têm posição recente; os cinzentos indicam a última posição conhecida.</p>
         {error && <p role="alert" className="error">Dados dos autocarros indisponíveis: {error}</p>}
-        <ul>{vehicles.map((vehicle) => <li key={vehicle.vehicle_id}>
-          {vehicleLabel(vehicle)}
-        </li>)}</ul>
+        <ul>{vehicles.map(vehicle => {
+          const trip = tripByVehicle.get(vehicle.vehicle_id)
+          const level = !vehicle.stale && trip?.dated_trip_id === vehicle.trip_id ? trip?.occupancy_level : null
+          return <li key={vehicle.vehicle_id}>
+            {vehicleLabel(vehicle)} <small>· Ocupação: {level ? occupancyLabels[level] ?? 'Sem dados' : 'Sem dados'}</small>
+          </li>
+        })}</ul>
       </section>
       </details>
       <NetworkSources />

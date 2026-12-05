@@ -1,4 +1,4 @@
-import type { ApiError, LineDetail, LineSummary, NetworkSources, StopSummary, TripsAnswer, VehicleSnapshot } from './types'
+import type { ApiError, LineDetail, LineSummary, LiveTripOccupancy, NetworkSources, StopSummary, TripsAnswer, VehicleSnapshot } from './types'
 
 export class ApiRequestError extends Error {
   readonly status: number
@@ -31,5 +31,6 @@ export const api = {
     get<TripsAnswer>(`/api/v1/trips?${new URLSearchParams({ stop, date })}`, signal),
   lineTrips: (line: string, date: string, signal?: AbortSignal) =>
     get<TripsAnswer>(`/api/v1/trips?${new URLSearchParams({ line, date })}`, signal),
+  liveTripOccupancy: (signal: AbortSignal) => get<LiveTripOccupancy[]>('/api/v1/live/trips', signal),
   vehicles: (signal?: AbortSignal) => get<VehicleSnapshot[]>('/api/v1/vehicles', signal),
 }
