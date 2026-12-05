@@ -3,7 +3,6 @@ import { useCallback, useState, type SubmitEvent } from 'react'
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import type { LineSummary, StopSummary } from '../api/types'
-import NetworkSources from '../components/NetworkSources'
 import Failure from '../components/RequestFailure'
 import { directJourneys, findStop, matchingStops, sharedLines } from './directJourneys'
 
@@ -97,6 +96,5 @@ export default function JourneyPage() {
     {result.state === 'error' && <Failure message={result.message} retry={retry} />}
     {result.state === 'ready' && (result.data.stops.length === 0 ? <p>Não há paragens disponíveis.</p>
       : <JourneySearch stops={result.data.stops} lines={result.data.lines} />)}
-    <NetworkSources />
   </div>
 }
