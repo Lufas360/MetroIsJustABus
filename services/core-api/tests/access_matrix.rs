@@ -156,18 +156,18 @@ async fn every_route_answers_every_caller_exactly_as_the_matrix_says(pool: PgPoo
 async fn unimplemented_routes_answer_501_with_a_valid_identity(pool: PgPool) {
     let api = Api::new(state(pool.clone()));
     let fixture = fixture(&pool).await;
-    // Orders (006), the ticket QR and validation (007) and the disruptions list (005) are
-    // implemented; pass renewal (011) is still a scaffold.
+    // Orders (006), the ticket QR and validation (007), the disruptions list (005) and pass
+    // renewal (011) are implemented; the occupancy view (012) is still a scaffold.
     let reply = api
         .call(
-            "DELETE",
-            "/api/v1/tickets/x/renewal",
+            "GET",
+            "/api/v1/trips/x/occupancy",
             &[("authorization", &fixture.passenger)],
             None,
         )
         .await;
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.json["requirement"], "FR-22");
+    assert_eq!(reply.json["requirement"], "FR-29");
 }
 
 #[sqlx::test]

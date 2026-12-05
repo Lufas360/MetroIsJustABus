@@ -113,14 +113,16 @@ fn event_error(error: platform::BoxError) -> sqlx::Error {
 }
 
 /// The passes with something due, oldest first: a step is due when `next_attempt_at` has
-/// passed, and an expired pass stays in the list only while an attempt is still `pending`.
+/// passed, and a pass with an attempt still `pending` is always listed so its outcome is
+/// looked up whatever else is scheduled (an expired pass, or one the passenger cancelled
+/// while the charge was unknown).
 pub async fn due(db: &PgPool, now: DateTime<Utc>, limit: i64) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT p.ticket_id FROM pass_renewals p
          WHERE (p.status <> 'expired' AND p.next_attempt_at <= $1)
-            OR (p.status = 'expired' AND EXISTS (
+            OR EXISTS (
                   SELECT 1 FROM renewal_attempts a
-                  WHERE a.ticket_id = p.ticket_id AND a.state = 'pending'))
+                  WHERE a.ticket_id = p.ticket_id AND a.state = 'pending')
          ORDER BY p.next_attempt_at, p.ticket_id LIMIT $2",
     )
     .bind(now)
@@ -170,6 +172,35 @@ pub async fn pending_attempt(
     .await
 }
 
+/// Switches renewal off for the pass `ticket_id` of `account_id`: the card is erased and the
+/// next step becomes the end of what was paid, or the grace end while retrying. `true` when
+/// the pass is now (or already was) cancelled; `false` for a pass that is not the account's,
+/// not a monthly pass, or expired. One guarded statement, safe under any race with the job.
+pub async fn cancel(db: &PgPool, account_id: Uuid, ticket_id: Uuid) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE pass_renewals
+         SET renewal_enabled = false, card_number = NULL, updated_at = now(),
+             next_attempt_at = CASE WHEN status = 'grace' THEN grace_ends_at ELSE period_end END
+         WHERE ticket_id = $1 AND account_id = $2 AND status <> 'expired' AND renewal_enabled",
+    )
+    .bind(ticket_id)
+    .bind(account_id)
+    .execute(db)
+    .await?
+    .rows_affected();
+    if changed == 1 {
+        return Ok(true);
+    }
+    let already: Option<(String, bool)> = sqlx::query_as(
+        "SELECT status, renewal_enabled FROM pass_renewals WHERE ticket_id = $1 AND account_id = $2",
+    )
+    .bind(ticket_id)
+    .bind(account_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(matches!(already, Some((status, false)) if status != "expired"))
+}
+
 /// The card kept for this pass's renewal. Used only to build the charge request.
 pub async fn card(db: &PgPool, ticket_id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(
@@ -207,6 +238,7 @@ pub async fn begin_attempt(
     .await
 }
 
+#[derive(sqlx::FromRow)]
 struct Locked {
     account_id: Uuid,
     anchor_at: DateTime<Utc>,
@@ -222,33 +254,14 @@ async fn lock_pass(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ticket_id: Uuid,
 ) -> Result<Locked, sqlx::Error> {
-    let row: (
-        Uuid,
-        DateTime<Utc>,
-        i32,
-        String,
-        bool,
-        i32,
-        Option<DateTime<Utc>>,
-        Option<DateTime<Utc>>,
-    ) = sqlx::query_as(
+    sqlx::query_as::<_, Locked>(
         "SELECT account_id, anchor_at, period_no, status, renewal_enabled, attempt,
                 first_failed_at, grace_ends_at
          FROM pass_renewals WHERE ticket_id = $1 FOR UPDATE",
     )
     .bind(ticket_id)
     .fetch_one(&mut **tx)
-    .await?;
-    Ok(Locked {
-        account_id: row.0,
-        anchor_at: row.1,
-        period_no: row.2,
-        status: row.3,
-        renewal_enabled: row.4,
-        attempt: row.5,
-        first_failed_at: row.6,
-        grace_ends_at: row.7,
-    })
+    .await
 }
 
 /// Settles `attempt` from `pending` to `state`. `false` means it was no longer pending.

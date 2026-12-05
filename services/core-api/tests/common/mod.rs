@@ -481,7 +481,7 @@ pub async fn seed_pass(
 }
 
 /// The stored renewal state of one pass.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct PassSnapshot {
     pub status: String,
     pub period_no: i32,
@@ -496,38 +496,16 @@ pub struct PassSnapshot {
 }
 
 pub async fn pass_snapshot(pool: &PgPool, ticket: Uuid) -> PassSnapshot {
-    let row: (
-        String,
-        i32,
-        chrono::DateTime<chrono::Utc>,
-        i32,
-        bool,
-        Option<String>,
-        Option<chrono::DateTime<chrono::Utc>>,
-        Option<chrono::DateTime<chrono::Utc>>,
-        chrono::DateTime<chrono::Utc>,
-        Option<chrono::DateTime<chrono::Utc>>,
-    ) = sqlx::query_as(
-        "SELECT p.status, p.period_no, p.period_end, p.attempt, p.renewal_enabled, p.card_number,
-                p.first_failed_at, p.grace_ends_at, p.next_attempt_at, t.valid_until
+    sqlx::query_as::<_, PassSnapshot>(
+        "SELECT p.status, p.period_no, p.period_end, p.attempt, p.renewal_enabled,
+                p.card_number AS card, p.first_failed_at, p.grace_ends_at, p.next_attempt_at,
+                t.valid_until
          FROM pass_renewals p JOIN tickets t ON t.id = p.ticket_id WHERE p.ticket_id = $1",
     )
     .bind(ticket)
     .fetch_one(pool)
     .await
-    .unwrap();
-    PassSnapshot {
-        status: row.0,
-        period_no: row.1,
-        period_end: row.2,
-        attempt: row.3,
-        renewal_enabled: row.4,
-        card: row.5,
-        first_failed_at: row.6,
-        grace_ends_at: row.7,
-        next_attempt_at: row.8,
-        valid_until: row.9,
-    }
+    .unwrap()
 }
 
 /// The `core.v1.pass.renewal` envelopes in the outbox, oldest first.

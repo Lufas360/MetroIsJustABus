@@ -24,6 +24,20 @@ async fn setup(pool: &PgPool) -> (Api, FakePayment) {
     (api, fake)
 }
 
+#[derive(sqlx::FromRow)]
+struct RenewalRow {
+    ticket_id: Uuid,
+    account_id: Uuid,
+    anchor_at: DateTime<Utc>,
+    period_no: i32,
+    period_end: DateTime<Utc>,
+    status: String,
+    renewal_enabled: bool,
+    card_number: Option<String>,
+    attempt: i32,
+    next_attempt_at: DateTime<Utc>,
+}
+
 async fn ticket_times(pool: &PgPool) -> (Uuid, DateTime<Utc>, Option<DateTime<Utc>>) {
     sqlx::query_as("SELECT id, issued_at, valid_until FROM tickets")
         .fetch_one(pool)
@@ -74,35 +88,27 @@ async fn an_approved_monthly_pass_has_one_renewal_row_and_keeps_the_card_only_th
     let end = period::period_end(issued_at, 1);
     assert_eq!(valid_until, Some(end));
     assert_eq!(count(&pool, "SELECT count(*) FROM pass_renewals").await, 1);
-    let row: (
-        Uuid,
-        Uuid,
-        DateTime<Utc>,
-        i32,
-        DateTime<Utc>,
-        String,
-        bool,
-        Option<String>,
-        i32,
-        DateTime<Utc>,
-    ) = sqlx::query_as(
+    let row = sqlx::query_as::<_, RenewalRow>(
         "SELECT ticket_id, account_id, anchor_at, period_no, period_end, status,
-                    renewal_enabled, card_number, attempt, next_attempt_at
-             FROM pass_renewals",
+                renewal_enabled, card_number, attempt, next_attempt_at
+         FROM pass_renewals",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(row.0, ticket_id);
-    assert_eq!(row.1, account);
-    assert_eq!(row.2, issued_at);
-    assert_eq!(row.3, 1);
-    assert_eq!(row.4, end);
-    assert_eq!(row.5, "active");
-    assert!(row.6, "renewal starts on");
-    assert_eq!(row.7.as_deref(), Some(CARD_APPROVED));
-    assert_eq!(row.8, 0);
-    assert_eq!(row.9, end, "the first charge is due at the period end");
+    assert_eq!(row.ticket_id, ticket_id);
+    assert_eq!(row.account_id, account);
+    assert_eq!(row.anchor_at, issued_at);
+    assert_eq!(row.period_no, 1);
+    assert_eq!(row.period_end, end);
+    assert_eq!(row.status, "active");
+    assert!(row.renewal_enabled, "renewal starts on");
+    assert_eq!(row.card_number.as_deref(), Some(CARD_APPROVED));
+    assert_eq!(row.attempt, 0);
+    assert_eq!(
+        row.next_attempt_at, end,
+        "the first charge is due at the period end"
+    );
     assert_eq!(
         count(
             &pool,
