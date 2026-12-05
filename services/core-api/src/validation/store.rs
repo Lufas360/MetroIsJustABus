@@ -370,15 +370,16 @@ async fn decide_for_ticket(
     token_issued_at: i64,
 ) -> Result<ValidationResponse, Failure> {
     // The row lock is what makes exactly one concurrent scan the first validation (R5).
-    let ticket = sqlx::query_as::<_, (Option<DateTime<Utc>>, bool, i64)>(
+    // `valid_until` is set only for a pass (011); a single ride has none and uses its window.
+    let ticket = sqlx::query_as::<_, (Option<DateTime<Utc>>, bool, i64, Option<DateTime<Utc>>)>(
         "SELECT first_validated_at, voided_at IS NOT NULL,
-                floor(extract(epoch FROM issued_at))::bigint
+                floor(extract(epoch FROM issued_at))::bigint, valid_until
          FROM tickets WHERE id = $1 FOR UPDATE",
     )
     .bind(ticket_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((first_validated_at, voided, stored_issued_at)) = ticket else {
+    let Some((first_validated_at, voided, stored_issued_at, pass_valid_until)) = ticket else {
         return reject(tx, row, RejectionReason::Unknown).await;
     };
     if stored_issued_at != token_issued_at {
@@ -395,7 +396,11 @@ async fn decide_for_ticket(
     let state = TicketState {
         first_validated_at,
         voided,
+        pass_valid_until,
     };
+    // A pass is valid until its own end; a single ride for 60 minutes from its first scan.
+    let window_end =
+        |started: DateTime<Utc>| pass_valid_until.unwrap_or_else(|| valid_until(started));
     match decide(&state, last.as_ref(), now) {
         Decision::Rejected(reason) => reject(tx, row, reason).await,
         Decision::First => {
@@ -412,12 +417,12 @@ async fn decide_for_ticket(
                 // Impossible while the row is locked; never answer "first" on a guess.
                 return Err(protocol("first validation lost under the ticket lock"));
             }
-            accept(tx, row, AcceptedKind::First, now, valid_until(now)).await
+            accept(tx, row, AcceptedKind::First, now, window_end(now)).await
         }
         Decision::Transfer => {
             let started = first_validated_at
                 .ok_or_else(|| protocol("transfer decided for an unvalidated ticket"))?;
-            accept(tx, row, AcceptedKind::Transfer, now, valid_until(started)).await
+            accept(tx, row, AcceptedKind::Transfer, now, window_end(started)).await
         }
         Decision::Rescan { of } => {
             let (validated_at, until): (DateTime<Utc>, DateTime<Utc>) =
