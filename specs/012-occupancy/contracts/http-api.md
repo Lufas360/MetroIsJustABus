@@ -18,7 +18,8 @@ Europe/Lisbon belongs to the client (NFR-11).
 
 The new rows are approved with the Plan gate's one approving review (team plan H4, owner decision
 2026-12-05); Miguel, the 002 contract owner, is asked to check them, and his own approval is not
-required. Nothing merges before that review. Refusals follow the matrix: `401` without a valid session, and `403` for a session or device of the wrong kind.
+required. Nothing merges before that review. Refusals follow the matrix: `401` without a valid
+session, and `403` for a session or device of the wrong kind.
 
 ## Level
 
@@ -131,7 +132,7 @@ The body is `{ "capacity": integer, "seated": integer }`. On success it answers 
 
 | Case | Answer | Stored | Audit |
 | --- | --- | --- | --- |
-| `capacity >= 1`, `0 <= seated <= capacity`, values differ from those in effect | `200` | new change, effective now | one `bus_capacity_changed` entry, same transaction |
+| `capacity >= 1`, `0 <= seated <= capacity`, values differ from those in effect | `200` | new change, effective from `clock_timestamp()` after the bus lock (research R5) | one `bus_capacity_changed` entry, same transaction |
 | same values as those in effect | `200` | nothing | none |
 | `capacity < 1`, `seated < 0`, `seated > capacity`, missing or non-integer field | `422 invalid_request` | nothing | none |
 | unknown device, or a validator | `404 not_found` | nothing | none |
