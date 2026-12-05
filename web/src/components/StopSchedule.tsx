@@ -26,7 +26,7 @@ export default function StopSchedule({ stopId, lineId, variantId, date }: {
       : data.availability === 'no_service' || trips.length === 0 ? <p>Não há viagens neste percurso e paragem para a data selecionada.</p>
         : <><DepartureBoard trips={trips} stopId={stopId} />
           {trips.some((trip) => trip.timetable_kind === 'derived') && <p>* Horário derivado para demonstração.</p>}
-          <p className="board-help">Lê a hora na coluna da esquerda e os minutos na direita. Os segundos aparecem quando diferentes de zero.</p>
+          <p className="board-help">Hora à esquerda, minutos à direita. Consulta os detalhes para ver os segundos.</p>
           <details className="schedule-details"><summary>Ver chegadas e detalhes das passagens</summary>
           <p>Horas previstas na paragem. A chegada aparece quando está disponível no horário.</p>
           <p>Horas em Europe/Lisbon. Uma viagem após a meia-noite pode passar no dia seguinte à data de serviço.</p>

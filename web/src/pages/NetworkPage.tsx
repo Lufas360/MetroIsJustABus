@@ -4,7 +4,6 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import Failure from '../components/RequestFailure'
-import NetworkSources from '../components/NetworkSources'
 import type { LineDetail, LineSummary, LineVariant } from '../api/types'
 import type { ScheduleSelection } from './scheduleLinks'
 
@@ -96,6 +95,5 @@ function NetworkBrowser({ initial }: { initial: ScheduleSelection }) {
       </section>
       {selectedId ? <LinePanel key={`${selectedId}-${selection.variantId}-${selection.stopId}`} id={selectedId} initial={selection} /> : <p>Seleciona uma linha para ver as paragens.</p>}
     </div>
-    <NetworkSources />
   </div>
 }
