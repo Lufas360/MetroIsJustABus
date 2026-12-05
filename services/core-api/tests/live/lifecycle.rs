@@ -237,8 +237,10 @@ async fn two_concurrent_writers_on_one_trip_serialise(pool: PgPool) {
     load_network(&pool).await;
     let now = at("2026-11-16T08:10:00Z");
     for round in 0..10u64 {
-        sqlx::query(
-            "TRUNCATE trip_delay_log, stop_events, telemetry_inbox, live_trips, vehicle_live",
+        // DELETE, not TRUNCATE: 012's passenger_counts references telemetry_inbox (see inbox.rs).
+        sqlx::raw_sql(
+            "DELETE FROM trip_delay_log; DELETE FROM stop_events; DELETE FROM telemetry_inbox;
+             DELETE FROM live_trips; DELETE FROM vehicle_live;",
         )
         .execute(&pool)
         .await
