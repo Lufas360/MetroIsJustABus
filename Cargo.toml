@@ -20,7 +20,7 @@ publish = false
 contracts = { path = "crates/contracts" }
 platform = { path = "crates/platform" }
 argon2 = "0.6"
-async-nats = "0.50"
+async-nats = "0.53"
 axum = "0.8"
 base64 = "0.23"
 bytes = "1"
