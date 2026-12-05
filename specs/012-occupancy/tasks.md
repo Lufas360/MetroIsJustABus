@@ -142,7 +142,7 @@ stubs used by every story
       NULL`".
   - `trip_occupancy`:
     - columns as in the data model, with `PRIMARY KEY (dated_trip_id, vehicle_id)`;
-    - a check that `out_of_range` equals "`raw_count < 0 OR raw_count > capacity`".
+    - "`CHECK (out_of_range = (raw_count < 0 OR raw_count > capacity))`".
   - `bus_capacity_changes`:
     - columns: `id bigserial PRIMARY KEY`, `device_id text NOT NULL REFERENCES devices (id)`,
       `capacity` with "`CHECK (capacity >= 1)`", `seated` with
@@ -186,7 +186,8 @@ stubs used by every story
     - `GET /api/v1/admin/occupancy/report` as `STAFF`, "FR-31".
   - Update the inline expectations table there.
   - Add the rows to `specs/002-auth-roles-devices/contracts/access-matrix.md` under a heading
-    "core-api, new routes of 012", marked "pending Miguel's review".
+    "core-api, new routes of 012", noting that they are approved with the Plan gate's one
+    approving review (H4) and that Miguel is asked to check them (T001).
   - `services/core-api/tests/access_matrix.rs` passes for anonymous, passenger, device, operator and
     admin callers (OCC-019).
 - [ ] T011 Map `BusCapacityChanged` to subject kind `device` in `subject_kind` of
@@ -319,6 +320,7 @@ staff routes as an operator, and as passenger, anonymous and device callers (spe
     - an ended trip shows every count with `count_after` and `flagged`;
     - unmatched counts are listed;
     - `404 not_found` for an id with no count.
+  - With the pool closed, both routes answer `503 occupancy_unavailable` with `Retry-After: 3`.
   - Replacement bus: A counts, B takes over and counts. Both buses are in the history from zero, and
     the active view follows `live_trips.vehicle_id`.
   - Passenger, anonymous and device callers are refused on both routes.
@@ -403,9 +405,15 @@ read the passenger route after each step (spec Story 3).
     (R7);
   - `cargo test -p core-api --test live --locked` must pass, with expected `LiveTrip` values given
     `occupancy_level: None` where tests build them.
-- [ ] T028 [US4] Add `occupancy_level` to the `LiveTrip` block of
-  `specs/004-live-tracking-delays/contracts/http-api.md`, with the line "added by 012, see
-  `specs/012-occupancy/contracts/http-api.md`". 004 is merged, so this is edited on the 012 branch.
+- [ ] T028 [US4] Update 004's documents for what 012 changes; 004 is merged, so they are edited on
+  the 012 branch:
+  - `specs/004-live-tracking-delays/contracts/http-api.md`: add `occupancy_level` to the `LiveTrip`
+    block, with the line "added by 012, see `specs/012-occupancy/contracts/http-api.md`";
+  - `specs/004-live-tracking-delays/data-model.md`: the `telemetry_inbox` `kind` now also takes
+    `passenger_count` (012 migration `0012`);
+  - `specs/004-live-tracking-delays/contracts/telemetry-consumer.md`: replace "left to 012" with
+    the durable `core-api-occupancy` and a link to
+    `specs/012-occupancy/contracts/occupancy-consumer.md`.
 
 **Checkpoint**: US4 complete. The level is live.
 
@@ -428,12 +436,15 @@ values and other callers (spec Story 5).
     - a trip whose first count was recorded before it keeps 136;
     - a late count recorded before a trip's first count gives the capacity in effect at its own
       time;
-    - a count stored with a `recorded_at` 30 s after a later-saved change is recomputed to the new
-      capacity by the change's transaction.
+    - a count recorded at T+30 s (bus clock ahead) and stored before a change saved at T is
+      recomputed to the new capacity by the change's transaction.
   - Refusals:
     - capacity 0, seated -1, seated above capacity, and a missing or non-integer field each give
       `422 invalid_request`, with no row and no audit entry;
     - a validator device and an unknown id each give `404 not_found`;
+    - a disabled bus (`devices.disabled_at` set) is read and changed like any other bus, with its
+      audit entry, and its stored counts and trips are unchanged except for the R5 recompute (owner
+      decision 2026-12-05);
     - operator, passenger and anonymous callers are refused.
   - Audit:
     - the same values again give `200`, with no row and no audit entry;
@@ -446,7 +457,8 @@ values and other callers (spec Story 5).
 
 - [ ] T030 [US5] Implement `services/core-api/src/occupancy/capacity.rs` with `GET` and `PUT`
   following `specs/012-occupancy/contracts/http-api.md` "Bus capacity" (R5, R10, R11).
-  1. Check that the device exists and that `device_type = 'bus'`.
+  1. Check that the device exists and that `device_type = 'bus'`; a disabled bus is accepted
+     (owner decision 2026-12-05).
   2. Validate "`capacity >= 1`" and "`0 <= seated <= capacity`".
   3. Take the exclusive bus lock.
   4. Compare with the values in effect; if equal, answer `200` with nothing written.
@@ -484,7 +496,10 @@ full bus (spec Story 6).
   - a valid ticket validated on a bus whose trip is `full`, and on one with raw count above capacity,
     is accepted;
   - `trip_occupancy` and `passenger_counts` are identical before and after 20 validations on that
-    bus.
+    bus;
+  - with `passenger_counts` held under `LOCK TABLE ... IN ACCESS EXCLUSIVE MODE` by another
+    connection, `POST /api/v1/validations` for a valid ticket is accepted within 2 s (OCC-017,
+    SC-004, US6 scenario 3).
   - Until then, record SC-005 as **pending** in the PR description (ASM-10), never as passed.
 
 **Checkpoint**: US6 is proven as far as 007 allows.
@@ -554,6 +569,10 @@ Story 7).
     simulator's door fixtures.
   - Miguel: the four rows and `BusCapacityChanged`; and that 007's `0011` and 012's `0012` merge in
     either order (R13).
+  - Constitution III, consumer side (as 005's T043): record in the PR description whether 009d
+    (André) has a consumer test that deserializes `LiveTrip` with and without `occupancy_level` and
+    reads `TripOccupancy`; if not, the date it was asked for. Never record it as done without the
+    test.
 - [ ] T040 Run every check of quickstart.md and record each result. Anything blocked by the
   environment is reported as unverified.
   - `cargo fmt --all -- --check`

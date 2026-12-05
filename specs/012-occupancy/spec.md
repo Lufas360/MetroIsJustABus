@@ -30,6 +30,9 @@ fixtures in its plan.md; the rest of 003's stack (#54–#57, #105) is also open.
   `recorded_at` of that bus's first count on the trip, so the result does not depend on delivery
   order. Replaces "in effect when that bus's first count on the trip is processed". Answered by Simão
   (owner).
+- Analysis, same day: OCC-019 follows the H4 gate (one approving review; Miguel asked to check the
+  rows); ASM-09 names the attribution windows of research R12; an administrator may change the
+  capacity of a disabled bus (OCC-013). Answered by Simão (owner).
 - Planning, same day: the live subscription carries the level without the time of the latest count,
   which would otherwise send an update for every count against OCC-015 (OCC-009); the staff
   trip-history route is also new and joins OCC-019's list.
@@ -192,7 +195,7 @@ refused, and that each change is audited.
 
 **Acceptance Scenarios**:
 
-1. **Given** a registered bus with no setting, **When** staff read it, **Then** its capacity is 136,
+1. **Given** a registered bus with no setting, **When** an administrator reads it, **Then** its capacity is 136,
    of which 54 seated.
 2. **Given** an administrator sets a bus's capacity to 100 with 40 seated, **When** that bus's first
    count on a trip is recorded after the change, **Then** the trip's level and anomaly limit use
@@ -288,13 +291,15 @@ and validations before and after.
   on the trip becomes its first count, so the trip's capacity is the one in effect at that earlier
   time, and the levels and flags follow it (OCC-004, OCC-012).
 - **Bus deregistered or disabled after a trip**: its trips keep the capacity they used; history is
-  unchanged.
+  unchanged. An administrator may still change the capacity of a disabled bus (owner decision
+  2026-12-05); the change applies as to any bus (OCC-012), and history is unchanged.
 - **Counts produced before 012 runs**: they stay in the retained operational stream and are
   processed once when 012's consumer starts (ASM-05).
 - **Core database unavailable**: counts are not acknowledged until stored, so they are redelivered;
   occupancy routes answer with an error and never invent a level.
 - **Position unknown**: a bus that stops reporting keeps its trip's last level until the trip stops
-  being active; the level carries the time of its latest count.
+  being active; on the passenger route the level carries the time of its latest count (the live
+  subscription carries the level only, OCC-009).
 - **Many subscribers**: occupancy updates use 004's live subscription and its limits; a slow
   subscriber must not delay count processing.
 
@@ -349,7 +354,7 @@ and validations before and after.
 - **OCC-013** (FR-47, FR-40, FR-43): Only administrators MUST be able to change a bus's capacity. The
   capacity MUST be a whole number of at least 1 and the seated places a whole number from 0 to the
   capacity; any other value, an unknown bus or a device that is not a bus MUST be refused with no
-  change.
+  change. A disabled bus is not refused (owner decision 2026-12-05).
 - **OCC-014** (FR-41): Each capacity change MUST write one audit entry (who, when, which bus, values
   before and after) in the same transaction as the change; a refused or failed change MUST leave no
   entry.
@@ -369,8 +374,10 @@ and validations before and after.
   on a bus that was running no trip MUST be shown as unattributed. The report MUST be read-only and
   MUST change neither counts nor validations. Only staff MUST be able to read it.
 - **OCC-019** (FR-43): The capacity routes, the staff trip-history route and the FR-31 report route
-  are not in the 002 access matrix; each MUST get its own access-matrix row, reviewed by the 002 contract owner (Miguel),
-  before the Plan gate. Capacity as a new bus attribute in the device registry needs the same review.
+  are not in the 002 access matrix; each MUST get its own access-matrix row, approved with the Plan
+  gate's one approving review (team plan H4, owner decision 2026-12-05). The 002 contract owner
+  (Miguel) is asked to check the rows; his own approval is not required. Capacity is stored in its
+  own table that references the 002 bus registry (`devices`); the registry itself is not changed.
 
 ### Key Entities
 
@@ -382,7 +389,8 @@ and validations before and after.
 - **Bus capacity**: registered bus, capacity, seated places, when and by whom it was last changed.
   Default 136 and 54 when not set.
 - **Passenger level**: low, medium, full or unknown; derived, never stored as the only value.
-- **Telemetry anomaly** (shared with 004): a conflicting copy of an already processed count.
+- **Telemetry anomaly** (shared with 004): a conflicting copy of an already processed count (same
+  identity, other content, any telemetry kind), an undecodable message, or an identity mismatch.
 - **Fare-evasion indicator** (stretch): per dated trip, door-sensor boardings, validated journeys,
   the difference; plus unattributed validations per bus. Computed on read, never stored over counts or
   validations.
@@ -435,7 +443,9 @@ and validations before and after.
 - ASM-08: The thresholds (40%, 80%) and the capacity 136 / 54 seated are illustrative values from
   D-16 (manufacturer figure, not a verified legal limit).
 - ASM-09: For FR-31, a validation belongs to the dated trip its bus was running when the validation
-  was recorded, as known from 004's trip state; 007 records the bus, not the trip. The indicator is
+  was recorded. That is taken from the bus's window on the trip, from the first to the last
+  `recorded_at` of its matched stop events and counts (research R12), because 004 keeps only each
+  vehicle's current trip; 007 records the bus, not the trip. The indicator is
   not proof of fare evasion: sensors can miscount and transfers cross buses.
 - ASM-10: The FR-30 end-to-end check (full bus still validates) needs 007 on `develop`; until then
   012 proves it adds no input from occupancy to validation, and reports the end-to-end check as

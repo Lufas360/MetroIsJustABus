@@ -45,7 +45,7 @@ series read (research R3) and the history route.
 | `first_recorded_at` | timestamptz | earliest `recorded_at` of this bus's matched counts on the trip |
 | `capacity`, `seated` | integer, integer | in effect at `first_recorded_at` (research R5) |
 | `raw_count` | bigint | sum boarded minus sum alighted; may be negative or above capacity |
-| `out_of_range` | boolean | `raw_count < 0 OR raw_count > capacity` |
+| `out_of_range` | boolean | `CHECK (out_of_range = (raw_count < 0 OR raw_count > capacity))` |
 | `flagged_counts` | integer | counts after which the series was out of range |
 | `count_events` | integer | matched counts of this pair |
 | `last_recorded_at`, `last_sequence` | timestamptz, bigint | latest count in recorded order; passenger `as_of` |

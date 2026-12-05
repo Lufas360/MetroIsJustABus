@@ -123,7 +123,7 @@ services/core-api/
 └── tests/occupancy/                   # one test binary: main.rs, one module per scenario group
 tests/test_services.py                 # occupancy routes answer, never 501 once approved
 scripts/occupancy_e2e.py               # Compose: gateway -> core -> SSE, restart backlog, FR-30 if 007
-specs/002-auth-roles-devices/contracts/access-matrix.md   # four new rows, Miguel's review
+specs/002-auth-roles-devices/contracts/access-matrix.md   # four new rows; Miguel asked to check (H4 gate)
 specs/004-live-tracking-delays/contracts/http-api.md      # LiveTrip.occupancy_level noted
 ```
 

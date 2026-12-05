@@ -11,13 +11,14 @@ Europe/Lisbon belongs to the client (NFR-11).
 | --- | --- | --- |
 | `GET /api/v1/trips/{id}/occupancy` | P | in the matrix ("012, coarse label only"); `{id}` is a dated trip id |
 | `GET /api/v1/admin/occupancy` | Op | in the matrix ("012, FR-29 exact view") |
-| `GET /api/v1/admin/occupancy/trips/{dated_trip_id}` | Op | **new**, needs Miguel's review (OCC-019) |
-| `GET /api/v1/admin/devices/{id}/capacity` | Ad | **new**, needs Miguel's review (OCC-019) |
-| `PUT /api/v1/admin/devices/{id}/capacity` | Ad | **new**, needs Miguel's review (OCC-019, ASM-03) |
-| `GET /api/v1/admin/occupancy/report` | Op | **new**, needs Miguel's review (OCC-019); `501` naming FR-31 until 007 is on `develop` |
+| `GET /api/v1/admin/occupancy/trips/{dated_trip_id}` | Op | **new** (OCC-019) |
+| `GET /api/v1/admin/devices/{id}/capacity` | Ad | **new** (OCC-019) |
+| `PUT /api/v1/admin/devices/{id}/capacity` | Ad | **new** (OCC-019, ASM-03) |
+| `GET /api/v1/admin/occupancy/report` | Op | **new** (OCC-019); `501` naming FR-31 until 007 is on `develop` |
 
-A route whose row has not been approved answers `501` naming its requirement. Refusals follow
-the matrix: `401` without a valid session, and `403` for a session or device of the wrong kind.
+The new rows are approved with the Plan gate's one approving review (team plan H4, owner decision
+2026-12-05); Miguel, the 002 contract owner, is asked to check them, and his own approval is not
+required. Nothing merges before that review. Refusals follow the matrix: `401` without a valid session, and `403` for a session or device of the wrong kind.
 
 ## Level
 
@@ -120,7 +121,8 @@ BusCapacity {
 }
 ```
 
-`404 not_found` when `{id}` is not a registered device of type bus.
+`404 not_found` when `{id}` is not a registered device of type bus. A disabled bus is a registered
+bus: it is read and changed like any other (owner decision 2026-12-05).
 
 ### `PUT /api/v1/admin/devices/{id}/capacity`
 

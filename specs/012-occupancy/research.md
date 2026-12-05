@@ -180,7 +180,8 @@ transaction as the change (OCC-014). A refused request writes nothing. A request
 already in effect changes nothing and writes no entry.
 
 **Rationale**: the 005 pattern (disruption and network edits) and the 013 reader work unchanged.
-Adding a kind to `crates/contracts` needs Miguel's review (002/013 owner).
+Miguel (002/013 owner) is asked to check the new kind in `crates/contracts`; the gate is the one
+approving review (H4).
 
 ## R11. Lock order and concurrency
 
