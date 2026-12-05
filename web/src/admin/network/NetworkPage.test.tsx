@@ -162,6 +162,34 @@ describe('staff search and versioned network editing (FR-36, FR-43)', () => {
     })
   })
 
+  it('blocks dot-segment IDs and reopens a record with an ordinary dotted ID', async () => {
+    const saved = {...line, id: 'linha.1', name: 'Dotted line'}
+    const calls = host((path, options) => {
+      if (path === base + '/lines/linha.1' || isWrite(options)) return saved
+      return page([{id: saved.id, code: saved.code, name: saved.name, origin: 'staff', in_service: true}])
+    })
+    click('New line')
+    change('Name', saved.name)
+    change('Code', saved.code)
+    change('Color (hex)', saved.color)
+    for (const id of ['.', '..']) {
+      change('Record ID', id)
+      click('Create record')
+      expect(await editor().findByText(/The ID cannot be/)).toBeTruthy()
+      expect(calls.mock.calls.filter(([, options]) => isWrite(options))).toHaveLength(0)
+    }
+    change('Record ID', saved.id)
+    click('Create record')
+    expect(await editor().findByText(/In service.*version 1/)).toBeTruthy()
+    expect(calls.mock.calls.filter(([, options]) => isWrite(options))).toEqual([
+      [base + '/lines', expect.objectContaining({method: 'POST', body: expect.objectContaining({id: saved.id})})],
+    ])
+    click('Close active editor')
+    fireEvent.click(await result(/Dotted line/))
+    expect(await editor().findByText(/In service.*version 1/)).toBeTruthy()
+    expect(calls.mock.calls.some(([path]) => path === base + '/lines/linha.1')).toBe(true)
+  })
+
   it('reconciles an ambiguous creation and a duplicate by stable ID without sending another write', async () => {
     let stored: typeof line | undefined
     const calls = host((path, options) => {

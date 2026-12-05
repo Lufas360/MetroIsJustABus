@@ -142,8 +142,11 @@ export function RecordEditor({request, kind, initialId, open, onAccessLost, onSa
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (recovery || (detail && !detail.in_service)) return
-    if (!detail && !/^[a-zA-Z0-9.-]{1,64}$/.test(id)) {
-      setWriteError(failure({status: 422, message: 'Enter 1–64 letters, digits, hyphens or dots for the ID.'}))
+    if (!detail && (!/^[a-zA-Z0-9.-]{1,64}$/.test(id) || id === '.' || id === '..')) {
+      setWriteError(failure({
+        status: 422,
+        message: 'Enter 1–64 letters, digits, hyphens or dots for the ID. The ID cannot be "." or "..".',
+      }))
       return
     }
     void write(detail

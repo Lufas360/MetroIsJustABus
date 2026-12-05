@@ -893,9 +893,11 @@ pub async fn create(
     id: &str,
     values: Values,
 ) -> Result<Outcome, EditError> {
-    if !valid_id(id) {
+    // A standalone dot segment is normalized away in the detail URL.
+    if !valid_id(id) || matches!(id, "." | "..") {
         return Err(EditError::Invalid(
-            "id must be 1 to 64 ASCII letters, digits, '-' or '.'".to_owned(),
+            "id must be 1 to 64 ASCII letters, digits, '-' or '.', and cannot be '.' or '..'"
+                .to_owned(),
         ));
     }
     let values = checked(values)?;
