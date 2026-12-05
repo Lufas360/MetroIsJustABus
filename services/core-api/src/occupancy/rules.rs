@@ -1,6 +1,8 @@
 //! Pure occupancy rules, no I/O: the series in recorded order, the level, the capacity in
 //! effect at an instant (OCC-002, OCC-004, OCC-008, OCC-012; research R3, R5, R6).
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use contracts::api::OccupancyLevel;
 
@@ -121,6 +123,62 @@ pub fn level(raw: i64, capacity: i32) -> OccupancyLevel {
     } else {
         OccupancyLevel::Medium
     }
+}
+
+/// When one bus served one dated trip: from the first to the last `recorded_at` of its matched
+/// stop events and counts on that trip (research R12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Window {
+    pub dated_trip_id: String,
+    pub bus_id: String,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+}
+
+/// A 007 validation as the report needs it: `kind` and `outcome` as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationRow {
+    pub bus_id: String,
+    pub occurred_at: DateTime<Utc>,
+    pub kind: String,
+    pub outcome: String,
+}
+
+impl ValidationRow {
+    /// Only an accepted `first` or `transfer` is a journey; rescans and rejections are not.
+    pub fn is_journey(&self) -> bool {
+        self.outcome == "accepted" && (self.kind == "first" || self.kind == "transfer")
+    }
+}
+
+/// Journeys per dated trip, and journeys outside every window of their bus, per bus.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attribution {
+    pub journeys: BTreeMap<String, i64>,
+    pub unattributed: BTreeMap<String, i64>,
+}
+
+/// Attributes each journey to the trip whose window of the same bus contains it, edges
+/// included. Overlapping windows, which only bad data produces, give it to the window that starts
+/// later (ties by trip id, so the result is deterministic). Non-journeys are ignored (R12).
+pub fn attribute(windows: &[Window], validations: &[ValidationRow]) -> Attribution {
+    let mut attribution = Attribution::default();
+    for validation in validations.iter().filter(|v| v.is_journey()) {
+        let trip = windows
+            .iter()
+            .filter(|w| {
+                w.bus_id == validation.bus_id
+                    && w.from <= validation.occurred_at
+                    && validation.occurred_at <= w.to
+            })
+            .max_by(|a, b| (a.from, &a.dated_trip_id).cmp(&(b.from, &b.dated_trip_id)));
+        let (map, key) = match trip {
+            Some(window) => (&mut attribution.journeys, &window.dated_trip_id),
+            None => (&mut attribution.unattributed, &validation.bus_id),
+        };
+        *map.entry(key.clone()).or_default() += 1;
+    }
+    attribution
 }
 
 #[cfg(test)]
@@ -303,5 +361,107 @@ mod tests {
         reversed.reverse();
         assert_eq!(capacity_at(&reversed, t(25)), (90, 35));
         assert_eq!(capacity_at(&changes, t(30)), (70, 20));
+    }
+
+    // T033: attributing validations to trips (research R12, OCC-018).
+
+    fn window(trip: &str, bus: &str, from: i64, to: i64) -> Window {
+        Window {
+            dated_trip_id: trip.into(),
+            bus_id: bus.into(),
+            from: t(from),
+            to: t(to),
+        }
+    }
+
+    fn validation(bus: &str, minute: i64, kind: &str, outcome: &str) -> ValidationRow {
+        ValidationRow {
+            bus_id: bus.into(),
+            occurred_at: t(minute),
+            kind: kind.into(),
+            outcome: outcome.into(),
+        }
+    }
+
+    fn journey(bus: &str, minute: i64) -> ValidationRow {
+        validation(bus, minute, "first", "accepted")
+    }
+
+    fn pairs<V: Copy>(map: &std::collections::BTreeMap<String, V>) -> Vec<(&str, V)> {
+        map.iter().map(|(k, v)| (k.as_str(), *v)).collect()
+    }
+
+    #[test]
+    fn a_journey_inside_a_window_or_on_its_edges_belongs_to_that_trip() {
+        let windows = [window("T1", "bus-01", 0, 10)];
+        let attribution = attribute(
+            &windows,
+            &[
+                journey("bus-01", 0),
+                journey("bus-01", 5),
+                journey("bus-01", 10),
+            ],
+        );
+        assert_eq!(pairs(&attribution.journeys), [("T1", 3)]);
+        assert!(attribution.unattributed.is_empty());
+    }
+
+    #[test]
+    fn a_journey_outside_every_window_of_its_bus_is_unattributed() {
+        let windows = [
+            window("T1", "bus-01", 0, 10),
+            window("T2", "bus-02", 20, 30),
+        ];
+        let attribution = attribute(
+            &windows,
+            &[
+                journey("bus-01", -1),
+                journey("bus-01", 11),
+                // Inside a window, but of another bus.
+                journey("bus-01", 25),
+                journey("bus-03", 5),
+            ],
+        );
+        assert!(attribution.journeys.is_empty());
+        assert_eq!(
+            pairs(&attribution.unattributed),
+            [("bus-01", 3), ("bus-03", 1)]
+        );
+    }
+
+    #[test]
+    fn overlapping_windows_of_one_bus_give_the_journey_to_the_later_one() {
+        let windows = [
+            window("T1", "bus-01", 0, 20),
+            window("T2", "bus-01", 10, 30),
+        ];
+        let attribution = attribute(
+            &windows,
+            &[
+                journey("bus-01", 5),
+                journey("bus-01", 15),
+                journey("bus-01", 25),
+            ],
+        );
+        assert_eq!(pairs(&attribution.journeys), [("T1", 1), ("T2", 2)]);
+    }
+
+    #[test]
+    fn only_accepted_first_and_transfer_validations_are_journeys() {
+        let windows = [window("T1", "bus-01", 0, 10)];
+        let attribution = attribute(
+            &windows,
+            &[
+                validation("bus-01", 1, "first", "accepted"),
+                validation("bus-01", 2, "transfer", "accepted"),
+                validation("bus-01", 3, "rescan", "accepted"),
+                validation("bus-01", 4, "rejected", "rejected"),
+                // Outside: still not counted anywhere unless it is a journey.
+                validation("bus-01", 20, "rescan", "accepted"),
+                validation("bus-01", 20, "rejected", "rejected"),
+            ],
+        );
+        assert_eq!(pairs(&attribution.journeys), [("T1", 2)]);
+        assert!(attribution.unattributed.is_empty());
     }
 }

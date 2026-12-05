@@ -492,7 +492,7 @@ values and other callers (spec Story 5).
   8. Notify each recomputed trip.
   - Replace both stubs in `services/core-api/src/access.rs`.
 
-- [ ] T045 [US5] Show the capacity in 002's device item (owner decision 2026-12-05, Luís's
+- [X] T045 [US5] Show the capacity in 002's device item (owner decision 2026-12-05, Luís's
   suggestion on #112; Miguel reviews the 002 part).
   - Add `capacity: Option<i32>` and `seated: Option<i32>` to `DeviceItem` in
     `crates/contracts/src/auth.rs`, with `#[serde(default, skip_serializing_if = "Option::is_none")]`
@@ -550,15 +550,15 @@ full bus (spec Story 6).
 **Independent Test**: seed counts and validations of each kind and read the report twice (spec
 Story 7).
 
-- [ ] T033 [P] [US7] Unit tests for `attribute` in `services/core-api/src/occupancy/rules.rs` (R12):
+- [X] T033 [P] [US7] Unit tests for `attribute` in `services/core-api/src/occupancy/rules.rs` (R12):
   - a validation inside a bus's window on a trip, and on both edges (inclusive), is attributed;
   - one before the first or after the last telemetry is unattributed;
   - overlapping windows of one bus go to the window that starts later;
   - only `first` and `transfer` with outcome `accepted` are journeys.
-- [ ] T034 [US7] Implement the pure `attribute` in `services/core-api/src/occupancy/rules.rs`
+- [X] T034 [US7] Implement the pure `attribute` in `services/core-api/src/occupancy/rules.rs`
   (windows per bus and trip in, validations in, per-trip journeys and per-bus unattributed out; no
   I/O), so T033 passes. The route stays `501` naming FR-31 in `services/core-api/src/access.rs`.
-- [ ] T035 [US7] When 007's `validations` table is on `develop`, and only then:
+- [X] T035 [US7] When 007's `validations` table is on `develop`, and only then:
   - implement the report read in `services/core-api/src/occupancy/report.rs` (OCC-018):
     - a `READ ONLY` transaction (`SET TRANSACTION READ ONLY`);
     - windows from the matched `stop_events` and `passenger_counts` of each bus on each trip of the

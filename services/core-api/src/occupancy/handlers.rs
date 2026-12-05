@@ -14,7 +14,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use super::store;
 use crate::{AppState, http, live::rules::split_dated_trip_id};
 
-fn unavailable(cause: &sqlx::Error) -> Response {
+pub(super) fn unavailable(cause: &sqlx::Error) -> Response {
     tracing::warn!(error = %cause, "occupancy read failed");
     let mut response = platform::error(
         StatusCode::SERVICE_UNAVAILABLE,
