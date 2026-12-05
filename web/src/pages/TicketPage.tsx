@@ -3,6 +3,7 @@ import { useAuth } from '../auth/context'
 import { useCallback, useEffect, useState } from 'react'
 import { useRequest } from '../api/useRequest'
 import RequestFailure from '../components/RequestFailure'
+import TicketQr from '../components/TicketQr'
 
 const methods = {
   approve: { name: 'Aprovação imediata', card: '4242424242424242' },
@@ -27,7 +28,7 @@ const date = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', dateS
 const ticketsPerPage = 3
 
 export function PassengerTickets() {
-  const { state } = useAuth()
+  const { state, logout } = useAuth()
   if (state.status === 'restoring') return <p className="content-page" role="status">A confirmar a sessão…</p>
   if (state.status !== 'authenticated') return <Navigate to="/login" state={{ returnTo: '/tickets' }} replace />
   if (state.user.role !== 'passenger') return <section className="content-page">
@@ -35,16 +36,17 @@ export function PassengerTickets() {
     <p>A carteira está disponível para contas de passageiro.</p>
     <Link to="/account">Voltar à conta</Link>
   </section>
-  return <TicketPage key={state.user.id} owner={state.user.id} token={state.token} />
+  return <TicketPage key={state.user.id} owner={state.user.id} token={state.token} onSessionExpired={logout} />
 }
 
-export default function TicketPage({ token, owner }: { token: string; owner: string }) {
+export default function TicketPage({ token, owner, onSessionExpired }: { token: string; owner: string; onSessionExpired: () => void }) {
   const key = 'metro.purchase.' + owner
   const [intent, setIntent] = useState(() => restore(key))
   const [method, setMethod] = useState<Method>('approve')
   const [notice, setNotice] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [walletPage, setWalletPage] = useState(0)
+  const [openQr, setOpenQr] = useState<string | null>(null)
   const loadFares = useCallback(async (signal: AbortSignal): Promise<Fare[]> => {
     const response = await fetch('/api/v1/ticket-types', { signal })
     if (!response.ok) throw new Error()
@@ -94,6 +96,7 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
         setIntent(null)
         setNotice(order.state === 'issued' ? 'Bilhete emitido.' : order.failure_reason === 'card_declined' ? 'Pagamento recusado.' : 'Pagamento sem confirmação. A compra terminou.')
         if (order.state === 'issued') {
+          setOpenQr(null)
           setWalletPage(0)
           refreshWallet()
         }
@@ -104,6 +107,11 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
     void check()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [intent, key, token, attempt, refreshWallet])
+
+  function changePage(nextPage: number) {
+    setOpenQr(null)
+    setWalletPage(nextPage)
+  }
 
   function buy() {
     const purchase = restore(key) ?? { id: crypto.randomUUID(), method }
@@ -130,13 +138,28 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
     </section><section className="ticket-wallet"><h2>Os meus bilhetes</h2>
       {wallet.result.state === 'loading' && <p role="status">A carregar bilhetes…</p>}
       {wallet.result.state === 'error' && <RequestFailure message={wallet.result.message} retry={wallet.retry} />}
-      {wallet.result.state === 'ready' && (tickets.length ? <><ul className="wallet-list">{visibleTickets.map(ticket =>
-        <li key={ticket.ticket_id}><strong>{ticket.ticket_type_id === 'single-ride' ? 'Viagem simples' : ticket.ticket_type_id}</strong>
-          <div>Emitido em {date.format(new Date(ticket.issued_at))}</div><small>Ref. {ticket.ticket_id}</small></li>)}</ul>
+      {wallet.result.state === 'ready' && (tickets.length ? <><ul className="wallet-list">{visibleTickets.map(ticket => {
+        const expanded = openQr === ticket.ticket_id
+        const panelId = 'ticket-qr-' + ticket.ticket_id
+        const referenceId = panelId + '-ref'
+        return <li key={ticket.ticket_id}>
+          <strong>{ticket.ticket_type_id === 'single-ride' ? 'Viagem simples' : ticket.ticket_type_id}</strong>
+          <div>Emitido em {date.format(new Date(ticket.issued_at))}</div>
+          <small id={referenceId}>Ref. {ticket.ticket_id}</small>
+          <button type="button" className="wallet-qr-toggle" aria-expanded={expanded}
+            aria-controls={expanded ? panelId : undefined} aria-describedby={referenceId}
+            onClick={() => setOpenQr(expanded ? null : ticket.ticket_id)}>
+            {expanded ? 'Ocultar QR' : 'Mostrar QR'}
+          </button>
+          {expanded && <div id={panelId} className="wallet-qr-panel">
+            <TicketQr ticketId={ticket.ticket_id} token={token} onSessionExpired={onSessionExpired} />
+          </div>}
+        </li>
+      })}</ul>
         {pageCount > 1 && <div className="wallet-pagination" role="group" aria-label="Páginas dos bilhetes">
-          <button type="button" disabled={page === 0} onClick={() => setWalletPage(page - 1)}>Anterior</button>
+          <button type="button" disabled={page === 0} onClick={() => changePage(page - 1)}>Anterior</button>
           <span role="status">{page + 1} de {pageCount}</span>
-          <button type="button" disabled={page + 1 === pageCount} onClick={() => setWalletPage(page + 1)}>Seguinte</button>
+          <button type="button" disabled={page + 1 === pageCount} onClick={() => changePage(page + 1)}>Seguinte</button>
         </div>}</> : <p>Ainda não tens bilhetes.</p>)}
     </section></div></section>
 }

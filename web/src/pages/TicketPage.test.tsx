@@ -15,7 +15,7 @@ it('pages through the wallet while the purchase control stays available', async 
       ticket_id: 'ticket-' + index, issued_at: '2026-12-01T10:00:00Z', ticket_type_id: 'single-ride',
     })))
   }))
-  render(<TicketPage token="session" owner="passenger" />)
+  render(<TicketPage token="session" owner="passenger" onSessionExpired={() => {}} />)
   await screen.findByText('Ref. ticket-0')
   expect(screen.queryByText('Ref. ticket-3')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Seguinte' }))
@@ -36,7 +36,7 @@ it('recovers a lost purchase response after reload using the original key', asyn
     if (keys.length === 1) throw new Error('Connection interrupted')
     return Response.json({ state: 'issued' })
   }))
-  const open = () => render(<TicketPage token="session" owner="passenger" />)
+  const open = () => render(<TicketPage token="session" owner="passenger" onSessionExpired={() => {}} />)
   const first = open()
   fireEvent.click(await screen.findByRole('button', { name: /Comprar/ }))
   await screen.findByText(/Não foi possível confirmar/)
@@ -82,4 +82,82 @@ it('keeps the wallet unavailable to a verified operator', async () => {
   openTickets()
   await screen.findByText('A carteira está disponível para contas de passageiro.')
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+const firstQrPath = '/api/v1/tickets/ticket-0/qr'
+const secondQrPath = '/api/v1/tickets/ticket-1/qr'
+const signedFixture = 'v1.ticket-fixture.1796205600.fixture-signature'
+
+function qrWallet(handle: (path: string, init?: RequestInit) => Response | Promise<Response>, onSessionExpired = vi.fn()) {
+  const request = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.endsWith('/ticket-types')) return Response.json([])
+    if (path.startsWith('/api/v1/tickets?')) return Response.json([0, 1].map(index => ({
+      ticket_id: 'ticket-' + index, issued_at: '2026-12-01T10:00:00Z', ticket_type_id: 'single-ride',
+    })))
+    return handle(path, init)
+  })
+  vi.stubGlobal('fetch', request)
+  render(<TicketPage token="session" owner="passenger" onSessionExpired={onSessionExpired} />)
+  return request
+}
+
+it('fetches the signed QR only when opened and keeps the token out of storage and visible text', async () => {
+  const request = qrWallet(() => Response.json({ ticket_id: 'ticket-0', token: signedFixture }))
+  const [toggle] = await screen.findAllByRole('button', { name: 'Mostrar QR' })
+  expect(request.mock.calls.some(([path]) => path.endsWith('/qr'))).toBe(false)
+  fireEvent.click(toggle)
+  expect((await screen.findByRole('img', { name: 'Código QR do bilhete' })).querySelectorAll('path')).toHaveLength(2)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(request).toHaveBeenLastCalledWith(firstQrPath, expect.objectContaining({
+    headers: { Authorization: 'Bearer session' }, cache: 'no-store', signal: expect.any(AbortSignal),
+  }))
+  expect(document.body.textContent).not.toContain(signedFixture)
+  expect(sessionStorage.length).toBe(0)
+  expect(localStorage.length).toBe(0)
+  fireEvent.click(toggle)
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
+it('aborts the previous QR request when opening another ticket and ignores its late result', async () => {
+  let completeFirst!: (response: Response) => void
+  const first = new Promise<Response>(resolve => { completeFirst = resolve })
+  const request = qrWallet(path => path === firstQrPath ? first : Response.json({ ticket_id: 'ticket-1', token: signedFixture }))
+  const [firstToggle, secondToggle] = await screen.findAllByRole('button', { name: 'Mostrar QR' })
+  fireEvent.click(firstToggle)
+  await screen.findByText('A preparar o código QR…')
+  fireEvent.click(secondToggle)
+  await screen.findByRole('img', { name: 'Código QR do bilhete' })
+  const firstCall = request.mock.calls.find(([path]) => path === firstQrPath)
+  expect(firstCall?.[1]?.signal?.aborted).toBe(true)
+  expect(request.mock.calls.some(([path]) => path === secondQrPath)).toBe(true)
+  completeFirst(Response.json({ ticket_id: 'ticket-0', token: signedFixture }))
+  expect(firstToggle.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getAllByRole('img')).toHaveLength(1)
+})
+
+it('retries a transient failure for the same ticket', async () => {
+  const qr = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ ticket_id: 'ticket-0', token: signedFixture }))
+  const request = qrWallet(qr)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Mostrar QR' }))[0])
+  fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
+  await screen.findByRole('img', { name: 'Código QR do bilhete' })
+  expect(request.mock.calls.filter(([path]) => path === firstQrPath)).toHaveLength(2)
+})
+
+it.each([403, 404])('shows an unavailable QR after HTTP %s', async status => {
+  qrWallet(() => new Response(null, { status }))
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Mostrar QR' }))[0])
+  expect((await screen.findByRole('alert')).textContent).toContain('indisponível')
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
+it('offers a new sign-in after the server rejects an expired session', async () => {
+  const onSessionExpired = vi.fn()
+  qrWallet(() => new Response(null, { status: 401 }), onSessionExpired)
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Mostrar QR' }))[0])
+  fireEvent.click(await screen.findByRole('button', { name: 'Iniciar sessão novamente' }))
+  expect(onSessionExpired).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('img')).toBeNull()
 })
