@@ -438,7 +438,7 @@ values and other callers (spec Story 5).
 
 ### Tests for User Story 5
 
-- [ ] T029 [P] [US5] Write `services/core-api/tests/occupancy/capacity.rs` (quickstart 8 and 9;
+- [X] T029 [P] [US5] Write `services/core-api/tests/occupancy/capacity.rs` (quickstart 8 and 9;
   OCC-012..OCC-014; SC-006).
   - Reads and changes:
     - `GET` on a bus with no change gives 136/54 and `default` true;
@@ -474,7 +474,7 @@ values and other callers (spec Story 5).
 
 ### Implementation for User Story 5
 
-- [ ] T030 [US5] Implement `services/core-api/src/occupancy/capacity.rs` with `GET` and `PUT`
+- [X] T030 [US5] Implement `services/core-api/src/occupancy/capacity.rs` with `GET` and `PUT`
   following `specs/012-occupancy/contracts/http-api.md` "Bus capacity" (R5, R10, R11).
   1. Check that the device exists and that `device_type = 'bus'`; a disabled bus is accepted
      (owner decision 2026-12-05).

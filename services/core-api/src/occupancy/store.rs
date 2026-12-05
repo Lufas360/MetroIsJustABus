@@ -10,7 +10,8 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use contracts::api::{
-    BusOnTrip, CountRow, StaffTripHistory, StaffTripOccupancy, TripOccupancy, UnmatchedCount,
+    BusOnTrip, CapacityChange, CountRow, StaffTripHistory, StaffTripOccupancy, TripOccupancy,
+    UnmatchedCount,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -404,4 +405,84 @@ pub async fn passenger_view(
         level: known.map(|(level, _)| level),
         as_of: known.map(|(_, as_of)| as_of),
     })
+}
+
+// Bus capacity (US5, OCC-012..OCC-014, research R5).
+
+/// `device_type` of a registered device, disabled or not; `None` when unknown.
+pub async fn device_type(
+    conn: &mut PgConnection,
+    device_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT device_type FROM devices WHERE id = $1")
+        .bind(device_id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// The changes of a bus, newest first, with who saved each (`GET` capacity).
+pub async fn capacity_history(
+    conn: &mut PgConnection,
+    device_id: &str,
+) -> Result<Vec<CapacityChange>, sqlx::Error> {
+    let rows: Vec<(i32, i32, DateTime<Utc>, Uuid)> = sqlx::query_as(
+        "SELECT capacity, seated, effective_from, changed_by FROM bus_capacity_changes
+         WHERE device_id = $1 ORDER BY effective_from DESC, id DESC",
+    )
+    .bind(device_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(capacity, seated, effective_from, changed_by)| CapacityChange {
+                capacity,
+                seated,
+                effective_from,
+                changed_by,
+            },
+        )
+        .collect())
+}
+
+/// Saves a change effective from `clock_timestamp()`, read in this statement, so after the
+/// caller's exclusive bus lock: of two concurrent changes, the one that commits last has the
+/// latest `effective_from`. Never `now()`, which is the transaction's start (research R5).
+/// Returns the new `effective_from`.
+pub async fn insert_capacity_change(
+    conn: &mut PgConnection,
+    device_id: &str,
+    capacity: i32,
+    seated: i32,
+    changed_by: Uuid,
+) -> Result<DateTime<Utc>, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO bus_capacity_changes (device_id, capacity, seated, effective_from, changed_by)
+         VALUES ($1, $2, $3, clock_timestamp(), $4)
+         RETURNING effective_from",
+    )
+    .bind(device_id)
+    .bind(capacity)
+    .bind(seated)
+    .bind(changed_by)
+    .fetch_one(conn)
+    .await
+}
+
+/// Locks, in `dated_trip_id` order, the rows of a bus whose first count is at or after `from`,
+/// and returns their trips (data-model "Locks").
+pub async fn lock_trips_from(
+    conn: &mut PgConnection,
+    vehicle_id: &str,
+    from: DateTime<Utc>,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT dated_trip_id FROM trip_occupancy
+         WHERE vehicle_id = $1 AND first_recorded_at >= $2
+         ORDER BY dated_trip_id FOR UPDATE",
+    )
+    .bind(vehicle_id)
+    .bind(from)
+    .fetch_all(conn)
+    .await
 }
