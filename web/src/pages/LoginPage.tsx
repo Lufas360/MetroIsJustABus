@@ -6,13 +6,13 @@ import { useRetryAfter } from '../auth/useRetryAfter'
 export default function LoginPage() {
   const { state, busy, error, blockedUntil, login, retry, logout } = useAuth()
   const location = useLocation()
-  const registered = location.state as { registered?: boolean; email?: unknown } | null
+  const registered = location.state as { registered?: boolean; email?: unknown; returnTo?: unknown } | null
   const [email, setEmail] = useState(() => typeof registered?.email === 'string' ? registered.email : '')
   const [notice, setNotice] = useState(registered?.registered === true)
   const [password, setPassword] = useState('')
   const [visible, setVisible] = useState(false)
   const wait = useRetryAfter(blockedUntil)
-  if (state.status === 'authenticated') return <Navigate to="/account" replace />
+  if (state.status === 'authenticated') return <Navigate to={registered?.returnTo === '/notifications' ? '/notifications' : '/account'} replace />
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || wait || !email.trim() || !password) return

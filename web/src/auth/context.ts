@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react'
 import type { AccountProfile } from '../api/types'
 
-export type AuthState = { status: 'anonymous' } | { status: 'restoring' } | { status: 'unavailable' } | { status: 'authenticated'; user: AccountProfile }
+export type AuthState = { status: 'anonymous' } | { status: 'restoring' } | { status: 'unavailable' } | { status: 'authenticated'; user: AccountProfile; token: string }
 export interface AuthContextValue {
   state: AuthState
   busy: boolean
