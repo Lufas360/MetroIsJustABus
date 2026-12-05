@@ -165,13 +165,17 @@ class ServicesTest(unittest.TestCase):
         body = json.load(error.exception)
         self.assertEqual(body["checks"], {"database": "unavailable", "nats": "unavailable"})
 
-    def test_scaffolded_routes_name_their_requirement(self):
-        # A public scaffold; protected scaffolds answer 401 until a credential is shown.
-        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/trips/x/occupancy")
-        with self.assertRaises(urllib.error.HTTPError) as error:
-            urllib.request.urlopen(request, timeout=3)
-        self.assertEqual(error.exception.code, 501)
-        self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
+    def test_the_passenger_occupancy_route_is_served_not_scaffolded(self):
+        # 012 (OCC-009, research R8): it was the last public scaffold. A malformed id is 404
+        # without touching the database; a well-formed one answers 503 occupancy_unavailable
+        # here, never an invented level. Scaffold naming stays checked in access_matrix.rs.
+        base = self.urls["core-api"] + "/api/v1/trips/"
+        status, _, body = call("GET", base + "x/occupancy")
+        self.assertEqual((status, body["error"]), (404, "not_found"))
+        status, headers, body = call("GET", base + "S1-out.wd.1@2026-11-16/occupancy")
+        self.assertEqual((status, body["error"]), (503, "occupancy_unavailable"))
+        self.assertEqual(headers["Retry-After"], "3")
+        self.assertNotIn("level", body)
 
     def test_the_live_stream_is_served_not_scaffolded(self):
         # 004: /api/v1/live is served since Miguel approved its row (LIV-012). Without a

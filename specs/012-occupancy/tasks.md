@@ -312,7 +312,7 @@ staff routes as an operator, and as passenger, anonymous and device callers (spe
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Write `services/core-api/tests/occupancy/staff_http.rs`, through
+- [X] T021 [P] [US2] Write `services/core-api/tests/occupancy/staff_http.rs`, through
   `common::Api` (quickstart 6, 7 and 15; OCC-003, OCC-010, OCC-011).
   - `GET /api/v1/admin/occupancy`:
     - an active trip with count 120 on capacity 136 shows `seated` 54, `level` `full` and
@@ -332,12 +332,12 @@ staff routes as an operator, and as passenger, anonymous and device callers (spe
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Add the staff reads to `services/core-api/src/occupancy/store.rs`:
+- [X] T022 [US2] Add the staff reads to `services/core-api/src/occupancy/store.rs`:
   - `active_staff_view` joins `live_trips` (`state = 'active'`) with `trip_occupancy` on
     `(dated_trip_id, vehicle_id)` and computes the level with `rules::level`;
   - `trip_history` reads the buses of a trip ordered by `first_recorded_at`, their counts with the
     series recomputed by `rules::series`, and the unmatched counts.
-- [ ] T023 [US2] Implement both routes in `services/core-api/src/occupancy/handlers.rs`, following
+- [X] T023 [US2] Implement both routes in `services/core-api/src/occupancy/handlers.rs`, following
   the bodies of `specs/012-occupancy/contracts/http-api.md` "Staff data". Database errors answer
   `503 occupancy_unavailable` with `Retry-After: 3`.
   - Replace the `GET /api/v1/admin/occupancy` scaffold and the trip-history stub in
@@ -358,7 +358,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Tests for User Story 3
 
-- [ ] T024 [P] [US3] Write `services/core-api/tests/occupancy/passenger_http.rs` (quickstart 1 and
+- [X] T024 [P] [US3] Write `services/core-api/tests/occupancy/passenger_http.rs` (quickstart 1 and
   14, OCC-008, OCC-009, SC-001, SC-003):
   - `GET /api/v1/trips/{id}/occupancy` across the thresholds at capacity 136, and at 100 (through
     `insert_capacity` before the first count);
@@ -371,7 +371,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Implement the passenger route in `services/core-api/src/occupancy/handlers.rs` (R8):
+- [X] T025 [US3] Implement the passenger route in `services/core-api/src/occupancy/handlers.rs` (R8):
   - reject ids that `live::rules::split_dated_trip_id` cannot split with `404 not_found`;
   - read `live_trips` and the `trip_occupancy` row of its current vehicle;
   - answer `TripOccupancy`, with `as_of` = `last_recorded_at` only when the level is known.

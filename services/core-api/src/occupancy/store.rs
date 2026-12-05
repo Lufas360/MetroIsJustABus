@@ -6,11 +6,16 @@
 //! row(s) `FOR UPDATE` in `dated_trip_id` order. 004's `vehicle_live` and `live_trips` rows are
 //! never locked here.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
+use contracts::api::{
+    BusOnTrip, CountRow, StaffTripHistory, StaffTripOccupancy, TripOccupancy, UnmatchedCount,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::rules::{CapacityRow, CountInput, Summary};
+use super::rules::{CapacityRow, CountInput, Summary, level, series};
 
 /// Takes the bus's advisory lock in shared mode until the transaction ends: counts of one bus run
 /// together, and a capacity change waits for them (research R5, R11).
@@ -189,4 +194,214 @@ pub async fn write_summary(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+// Staff and passenger reads (US2, US3). Callers run them in one read-only snapshot.
+
+/// `(vehicle_id, capacity, seated, first_recorded_at, raw_count, out_of_range, flagged_counts)`.
+type BusRow = (String, i32, i32, DateTime<Utc>, i64, bool, i32);
+/// `(vehicle_id, stop_id, boarded, alighted, recorded_at, sequence, unmatched_reason)`.
+type UnmatchedRow = (String, String, i64, i64, DateTime<Utc>, i64, String);
+/// `(state, raw_count, capacity, last_recorded_at)` of a trip's current vehicle.
+type PassengerRow = (String, Option<i64>, Option<i32>, Option<DateTime<Utc>>);
+
+/// `GET /api/v1/admin/occupancy`: every active trip with its current vehicle's state; unknown
+/// when that vehicle has no count on the trip (OCC-003, OCC-010).
+pub async fn active_staff_view(
+    conn: &mut PgConnection,
+) -> Result<Vec<StaffTripOccupancy>, sqlx::Error> {
+    type Row = (
+        String,
+        String,
+        String,
+        Option<i64>,
+        Option<i32>,
+        Option<i32>,
+        Option<bool>,
+        Option<i32>,
+        Option<DateTime<Utc>>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT t.dated_trip_id, t.line_id, t.vehicle_id, o.raw_count, o.capacity, o.seated,
+                o.out_of_range, o.flagged_counts, o.last_recorded_at
+         FROM live_trips t
+         LEFT JOIN trip_occupancy o
+             ON o.dated_trip_id = t.dated_trip_id AND o.vehicle_id = t.vehicle_id
+         WHERE t.state = 'active'
+         ORDER BY t.dated_trip_id",
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
+                dated_trip_id,
+                line_id,
+                vehicle_id,
+                raw_count,
+                capacity,
+                seated,
+                out_of_range,
+                flagged_counts,
+                last_recorded_at,
+            )| StaffTripOccupancy {
+                dated_trip_id,
+                line_id,
+                vehicle_id,
+                level: raw_count.zip(capacity).map(|(raw, cap)| level(raw, cap)),
+                raw_count,
+                capacity,
+                seated,
+                out_of_range: out_of_range.unwrap_or(false),
+                flagged_counts: flagged_counts.unwrap_or(0),
+                last_recorded_at,
+            },
+        )
+        .collect())
+}
+
+/// `GET /api/v1/admin/occupancy/trips/{dated_trip_id}`: every bus that counted on the trip, from
+/// zero, with each count's value and flag recomputed in recorded order, and the unmatched counts
+/// (OCC-002, OCC-011). `None` when no count was ever stored for the id.
+pub async fn trip_history(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+) -> Result<Option<StaffTripHistory>, sqlx::Error> {
+    let buses: Vec<BusRow> = sqlx::query_as(
+        "SELECT vehicle_id, capacity, seated, first_recorded_at, raw_count, out_of_range,
+                flagged_counts
+         FROM trip_occupancy WHERE dated_trip_id = $1
+         ORDER BY first_recorded_at, vehicle_id",
+    )
+    .bind(dated_trip_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let unmatched: Vec<UnmatchedRow> = sqlx::query_as(
+        "SELECT vehicle_id, stop_id, boarded, alighted, recorded_at, sequence, unmatched_reason
+         FROM passenger_counts
+         WHERE dated_trip_id = $1 AND unmatched_reason IS NOT NULL
+         ORDER BY recorded_at, vehicle_id, sequence",
+    )
+    .bind(dated_trip_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if buses.is_empty() && unmatched.is_empty() {
+        return Ok(None);
+    }
+    let live: Option<(String, String)> =
+        sqlx::query_as("SELECT state, vehicle_id FROM live_trips WHERE dated_trip_id = $1")
+            .bind(dated_trip_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let counts: Vec<(String, String, i64, i64, DateTime<Utc>, i64)> = sqlx::query_as(
+        "SELECT vehicle_id, stop_id, boarded, alighted, recorded_at, sequence
+         FROM passenger_counts
+         WHERE dated_trip_id = $1 AND unmatched_reason IS NULL
+         ORDER BY vehicle_id, recorded_at, sequence",
+    )
+    .bind(dated_trip_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let buses = buses
+        .into_iter()
+        .map(
+            |(
+                vehicle_id,
+                capacity,
+                seated,
+                first_recorded_at,
+                raw_count,
+                out_of_range,
+                flagged,
+            )| {
+                let mine: Vec<_> = counts.iter().filter(|c| c.0 == vehicle_id).collect();
+                // The sequence identifies a count of one bus, so it finds the stop again.
+                let stops: HashMap<i64, &str> = mine.iter().map(|c| (c.5, c.1.as_str())).collect();
+                let inputs: Vec<CountInput> = mine
+                    .iter()
+                    .map(|c| CountInput {
+                        recorded_at: c.4,
+                        sequence: c.5,
+                        boarded: c.2,
+                        alighted: c.3,
+                    })
+                    .collect();
+                let rows = series(&inputs, capacity)
+                    .counts
+                    .into_iter()
+                    .map(|value| CountRow {
+                        stop_id: stops[&value.input.sequence].to_owned(),
+                        boarded: value.input.boarded,
+                        alighted: value.input.alighted,
+                        count_after: value.count_after,
+                        flagged: value.flagged,
+                        recorded_at: value.input.recorded_at,
+                        sequence: value.input.sequence,
+                    })
+                    .collect();
+                BusOnTrip {
+                    vehicle_id,
+                    capacity,
+                    seated,
+                    first_recorded_at,
+                    raw_count,
+                    level: level(raw_count, capacity),
+                    out_of_range,
+                    flagged_counts: flagged,
+                    counts: rows,
+                }
+            },
+        )
+        .collect();
+    Ok(Some(StaffTripHistory {
+        dated_trip_id: dated_trip_id.to_owned(),
+        active: live.as_ref().is_some_and(|(state, _)| state == "active"),
+        current_vehicle_id: live.map(|(_, vehicle)| vehicle),
+        buses,
+        unmatched: unmatched
+            .into_iter()
+            .map(
+                |(vehicle_id, stop_id, boarded, alighted, recorded_at, sequence, reason)| {
+                    UnmatchedCount {
+                        vehicle_id,
+                        stop_id,
+                        boarded,
+                        alighted,
+                        recorded_at,
+                        sequence,
+                        reason,
+                    }
+                },
+            )
+            .collect(),
+    }))
+}
+
+/// `GET /api/v1/trips/{id}/occupancy`: the level of the trip's current vehicle while the trip is
+/// active, never a count (OCC-003, OCC-008, OCC-009; research R8).
+pub async fn passenger_view(
+    conn: &mut PgConnection,
+    dated_trip_id: &str,
+) -> Result<TripOccupancy, sqlx::Error> {
+    let row: Option<PassengerRow> = sqlx::query_as(
+        "SELECT t.state, o.raw_count, o.capacity, o.last_recorded_at
+         FROM live_trips t
+         LEFT JOIN trip_occupancy o
+             ON o.dated_trip_id = t.dated_trip_id AND o.vehicle_id = t.vehicle_id
+         WHERE t.dated_trip_id = $1",
+    )
+    .bind(dated_trip_id)
+    .fetch_optional(conn)
+    .await?;
+    let active = row.as_ref().is_some_and(|(state, ..)| state == "active");
+    let known = row
+        .filter(|_| active)
+        .and_then(|(_, raw, capacity, as_of)| Some((level(raw?, capacity?), as_of?)));
+    Ok(TripOccupancy {
+        dated_trip_id: dated_trip_id.to_owned(),
+        active,
+        level: known.map(|(level, _)| level),
+        as_of: known.map(|(_, as_of)| as_of),
+    })
 }

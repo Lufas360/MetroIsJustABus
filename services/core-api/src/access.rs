@@ -18,7 +18,8 @@ use platform::{
 };
 
 use crate::{
-    AppState, accounts, audit, devices, disruptions, live, network, passes, purchase, validation,
+    AppState, accounts, audit, devices, disruptions, live, network, occupancy, passes, purchase,
+    validation,
 };
 
 pub struct Entry {
@@ -80,7 +81,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/live", Access::Public, || get(live::handlers::live_stream)),
     entry("GET", "/api/v1/live/trips", Access::Public, || get(live::handlers::list_live_trips)),
     entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, || get(live::handlers::live_trip_detail)),
-    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, || get(occupancy::handlers::passenger)),
     // Accounts (FR-42)
     entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
     entry("POST", "/api/v1/auth/login", Access::Public, || post(accounts::login)),
@@ -128,10 +129,10 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
     entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
     entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
-    entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/admin/occupancy", STAFF, || get(occupancy::handlers::list_staff)),
     // 012 (specs/012-occupancy/contracts/http-api.md, OCC-019): new rows, approved with the Plan
     // gate's one approving review (H4); Miguel asked to check them (012 T001).
-    entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, || get(occupancy::handlers::trip_history)),
     entry("GET", "/api/v1/admin/occupancy/report", STAFF, todo_route!(get, "FR-31")),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
