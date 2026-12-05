@@ -161,3 +161,35 @@ it('offers a new sign-in after the server rejects an expired session', async () 
   expect(onSessionExpired).toHaveBeenCalledOnce()
   expect(screen.queryByRole('img')).toBeNull()
 })
+
+it('buys a monthly pass using the selected fare and cancels renewal without changing validity', async () => {
+  const validUntil = '2027-01-05T10:00:00Z'
+  let enabled = true
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/ticket-types')) return Response.json([
+      { id: 'single-ride', currency: 'EUR', price_cents: 150 },
+      { id: 'monthly-pass', currency: 'EUR', price_cents: 3000, kind: 'pass_monthly' },
+    ])
+    if (url.includes('/orders/')) return new Response(null, { status: 404 })
+    if (url.endsWith('/orders')) return Response.json({ state: 'issued' })
+    if (url.endsWith('/renewal') && init?.method === 'DELETE') {
+      enabled = false
+      return new Response(null, { status: 204 })
+    }
+    return Response.json([{ ticket_id: 'ticket-pass', issued_at: '2026-12-05T10:00:00Z',
+      ticket_type_id: 'monthly-pass', valid_until: validUntil,
+      renewal: { enabled, status: 'active', next_attempt_at: validUntil },
+    }])
+  })
+  vi.stubGlobal('fetch', request)
+  render(<TicketPage token="session" owner="passenger" onSessionExpired={() => {}} />)
+  fireEvent.change(await screen.findByLabelText('Tipo de bilhete'), { target: { value: 'monthly-pass' } })
+  fireEvent.click(screen.getByRole('button', { name: /Comprar/ }))
+  await screen.findByText('Bilhete emitido.')
+  const purchase = request.mock.calls.find(([url]) => url.endsWith('/orders'))?.[1]
+  expect(JSON.parse(String(purchase?.body)).ticket_type_id).toBe('monthly-pass')
+  expect(new Headers(purchase?.headers).get('Idempotency-Key')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: /Cancelar renova/ }))
+  await screen.findByText(/desativada/)
+  expect(document.querySelector('time')?.dateTime).toBe(validUntil)
+})
