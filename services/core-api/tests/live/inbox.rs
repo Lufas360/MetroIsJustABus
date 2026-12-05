@@ -59,10 +59,14 @@ async fn two_concurrent_copies_produce_one_effect(pool: PgPool) {
         at("2026-11-16T08:00:00Z"),
     );
     for _ in 0..20 {
-        sqlx::query("TRUNCATE stop_events, telemetry_inbox, vehicle_live")
-            .execute(&pool)
-            .await
-            .unwrap();
+        // DELETE, not TRUNCATE: 012's passenger_counts references telemetry_inbox, and
+        // PostgreSQL refuses to truncate a referenced table even when nothing references a row.
+        sqlx::raw_sql(
+            "DELETE FROM stop_events; DELETE FROM telemetry_inbox; DELETE FROM vehicle_live;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let (first, second) = tokio::join!(
             handle_operational(&pool, ACTIVE, &bytes),
             handle_operational(&pool, ACTIVE, &bytes)

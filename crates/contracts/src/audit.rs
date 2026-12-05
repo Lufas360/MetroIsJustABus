@@ -35,7 +35,7 @@ pub struct AuditActor {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditSubject {
     /// `account`, `device` or `device_key`; since 005 also `disruption`, `line`, `stop`, `variant`,
-    /// `timetable` and `trip`.
+    /// `timetable` and `trip`. 012's `bus_capacity_changed` uses `device`.
     pub kind: String,
     pub id: String,
     /// Same rule as [`AuditActor::label`].

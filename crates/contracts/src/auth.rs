@@ -247,6 +247,9 @@ pub enum SecurityEventKind {
     NetworkItemCreated,
     NetworkItemEdited,
     NetworkItemRetired,
+    /// An administrator changed a bus's passenger capacity (feature 012, OCC-014). Subject kind
+    /// `device`; `before` and `after` are `{"capacity", "seated"}`.
+    BusCapacityChanged,
 }
 
 /// The editable values of a disruption, the `before` and `after` of its audit entries (005 R8).
@@ -598,6 +601,23 @@ impl SecurityEvent {
             item_id,
             summary,
         )
+    }
+
+    /// `before` and `after` are the `(capacity, seated)` in effect before and after the change
+    /// (012 research R10). The subject is the bus's device id.
+    pub fn bus_capacity_changed(
+        admin: Uuid,
+        device_id: &str,
+        before: (i32, i32),
+        after: (i32, i32),
+    ) -> Self {
+        let values = |(capacity, seated): (i32, i32)| serde_json::json!({ "capacity": capacity, "seated": seated });
+        let mut event = Self::new(SecurityEventKind::BusCapacityChanged)
+            .by_account(admin, Role::Admin)
+            .about(device_id);
+        event.before = Some(values(before));
+        event.after = Some(values(after));
+        event
     }
 
     pub fn device_key_revoked(admin: Uuid, key_id: Uuid) -> Self {

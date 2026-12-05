@@ -90,6 +90,20 @@ timetable routes below replace it (005 research R13).
 | `PUT /api/v1/admin/trips/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
 | `POST /api/v1/admin/trips/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
 
+## core-api, new routes of 012
+
+Specified in `specs/012-occupancy/contracts/http-api.md` (OCC-019). They are approved with the
+012 Plan gate's one approving review (team plan H4, #88); Miguel, the owner of this matrix, is asked
+to check them (012 task T001), and his own approval is not required. Until each route is
+implemented it answers `501` naming its requirement.
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/admin/occupancy/trips/{dated_trip_id}` | Op | 012 (FR-29, OCC-011: per-trip history, active or ended) |
+| `GET /api/v1/admin/devices/{id}/capacity` | Ad | 012 (FR-47, OCC-012) |
+| `PUT /api/v1/admin/devices/{id}/capacity` | Ad | 012 (FR-47, OCC-013, ASM-03) |
+| `GET /api/v1/admin/occupancy/report` | Op | 012 (FR-31, OCC-018; stretch) |
+
 ## Other services
 
 | Service and route | Access | Verified how |

@@ -4,7 +4,7 @@ use async_nats::jetstream;
 use core_api::{
     AppState, MIGRATOR, access, bootstrap,
     bootstrap::{AuthConfig, PassConfig, PurchaseConfig},
-    disruptions, live, network, outbox, passes, purchase,
+    disruptions, live, network, occupancy, outbox, passes, purchase,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
 
@@ -73,7 +73,9 @@ async fn main() -> Result<(), BoxError> {
     tokio::spawn(purchase::reconcile::run(state.clone()));
     tokio::spawn(passes::job::run(state.clone()));
     tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
-    tokio::spawn(live::consume_operational(js, db.clone(), active));
+    tokio::spawn(live::consume_operational(js.clone(), db.clone(), active));
+    // 012: door counts on their own durable (OCC-017).
+    tokio::spawn(occupancy::consume_counts(js, db.clone(), active));
     tokio::spawn(live::lifecycle::run_sweeper(db.clone()));
     tokio::spawn(state.live.clone().run(db.clone()));
     tokio::spawn(state.live.clone().run_ticks());

@@ -73,7 +73,10 @@ fn actor_kind(event: &SecurityEvent) -> &'static str {
 /// which item kind it is about; [`subject_kind_of`] reads that from its summary.
 fn subject_kind(kind: SecurityEventKind) -> &'static str {
     match kind {
-        SecurityEventKind::DeviceRegistered | SecurityEventKind::DeviceDisabled => "device",
+        // 012 (OCC-014): a capacity change is about the bus, a device.
+        SecurityEventKind::DeviceRegistered
+        | SecurityEventKind::DeviceDisabled
+        | SecurityEventKind::BusCapacityChanged => "device",
         SecurityEventKind::DeviceKeyIssued | SecurityEventKind::DeviceKeyRevoked => "device_key",
         SecurityEventKind::DisruptionCreated
         | SecurityEventKind::DisruptionEdited
@@ -581,6 +584,7 @@ mod tests {
         }
         assert_eq!(subject_kind(DeviceRegistered), "device");
         assert_eq!(subject_kind(DeviceDisabled), "device");
+        assert_eq!(subject_kind(BusCapacityChanged), "device");
         assert_eq!(subject_kind(DeviceKeyIssued), "device_key");
         assert_eq!(subject_kind(DeviceKeyRevoked), "device_key");
         for kind in [

@@ -578,18 +578,28 @@ pub async fn free_stop_position(
     if let Some(found) = free {
         return Ok(Ok(found));
     }
-    let on_trip: bool = sqlx::query_scalar(
+    Ok(Err(
+        if stop_on_trip(conn, &trip.planned_trip_id, stop_id).await? {
+            "stop_already_recorded"
+        } else {
+            "unknown_stop"
+        },
+    ))
+}
+
+/// Whether `stop_id` is a stop of the planned trip (research R4 step 3; also 012's count matching).
+pub(crate) async fn stop_on_trip(
+    conn: &mut PgConnection,
+    planned_trip_id: &str,
+    stop_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM stop_times WHERE planned_trip_id = $1 AND stop_id = $2)",
     )
-    .bind(&trip.planned_trip_id)
+    .bind(planned_trip_id)
     .bind(stop_id)
     .fetch_one(conn)
-    .await?;
-    Ok(Err(if on_trip {
-        "stop_already_recorded"
-    } else {
-        "unknown_stop"
-    }))
+    .await
 }
 
 pub async fn last_stop_position(
@@ -653,6 +663,8 @@ fn live_trip(
         delay_seconds: delay.map(i64::from),
         delay_recorded_at,
         activated_at,
+        // Set from `trip_occupancy` by 012's US4 (T027); unknown until then.
+        occupancy_level: None,
     }
 }
 
