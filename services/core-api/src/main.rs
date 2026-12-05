@@ -4,7 +4,7 @@ use async_nats::jetstream;
 use core_api::{
     AppState, MIGRATOR, access, bootstrap,
     bootstrap::{AuthConfig, PassConfig, PurchaseConfig},
-    disruptions, live, network, outbox, purchase,
+    disruptions, live, network, outbox, passes, purchase,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
 
@@ -71,6 +71,7 @@ async fn main() -> Result<(), BoxError> {
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
     tokio::spawn(disruptions::worker::run(db.clone(), disruptions_config));
     tokio::spawn(purchase::reconcile::run(state.clone()));
+    tokio::spawn(passes::job::run(state.clone()));
     tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
     tokio::spawn(live::consume_operational(js, db.clone(), active));
     tokio::spawn(live::lifecycle::run_sweeper(db.clone()));

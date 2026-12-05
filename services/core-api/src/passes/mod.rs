@@ -2,5 +2,7 @@
 //! Pure rules live in [`period`] and [`step`]; every function that depends on time takes
 //! `now` as an argument (research R12).
 
+pub mod job;
 pub mod period;
 pub mod step;
+pub mod store;
