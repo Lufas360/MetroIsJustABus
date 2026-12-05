@@ -29,7 +29,7 @@ the window is an accepted, recorded transfer. Decisions and alternatives: [resea
 `chrono-tz`, `hmac`, `sha2`, `uuid`, `tracing`; base64url from the existing encoder used by the
 session and audit cursor code. No new crate.
 
-**Storage**: PostgreSQL, `core` database, migration `0007_ticket_validation.sql`
+**Storage**: PostgreSQL, `core` database, migration `0011_ticket_validation.sql`
 ([data-model.md](data-model.md)): two columns on `tickets`, one on `devices`, one new append-only
 table `validations`; the existing `outbox` table for the event
 
@@ -80,7 +80,7 @@ specs/007-qr-validation/
 ├── spec.md
 ├── plan.md                      # this file
 ├── research.md                  # decisions R1 to R15
-├── data-model.md                # migration 0007
+├── data-model.md                # migration 0011
 ├── quickstart.md                # test files and manual scenarios
 ├── contracts/
 │   ├── validation-api.md        # QR route, validation, staff list and stats, device bus link
@@ -100,7 +100,7 @@ crates/contracts/src/
 crates/contracts/tests/validation_contract.rs
 
 services/core-api/
-├── migrations/0007_ticket_validation.sql
+├── migrations/0011_ticket_validation.sql
 └── src/
     ├── qr.rs                    # token sign and parse, secret type; pure and unit-tested
     ├── validation/              # new module
@@ -146,7 +146,7 @@ These are choices made while planning that the reviewers may overrule:
 1. **HMAC-SHA256, verified only online** (R1, R2). A leaked secret lets someone mint tokens but a
    token only works for an existing ticket id.
 2. **The bus link is checked in the write path, not by the database** (R10). A non-bus target is
-   `400` at registration and a test covers it. Re-linking needs disabling and re-registering.
+   `422` at registration and a test covers it. Re-linking needs disabling and re-registering.
 3. **A rescan within 2 minutes repeats an accepted answer even if the 60 minutes ended in between**
    (R5): at most 2 minutes past the window, same bus only.
 4. **A new `GET /api/v1/admin/validations/stats` route** (R11), which is not in the access matrix.
@@ -157,7 +157,7 @@ These are choices made while planning that the reviewers may overrule:
 7. **Rescans and rejections are stored** (R6, R7, R13), with no retention rule and no per-device rate
    limit. A runaway validator is disabled by an administrator.
 8. **The database clock decides** (R8); tests backdate rows instead of injecting a clock.
-9. **Migration number.** `0007` follows `0006_audit_log.sql` on `main`. If another feature's migration
+9. **Migration number.** `0009` follows `0008_stop_time_arrivals.sql` on `main` (renumbered from `0007` on 2026-12-04 after 004 took `0007` and 001b `0008`). If another feature's migration
    merges first, whichever merges second renumbers its file.
 
 ## Approvals needed (Plan gate)

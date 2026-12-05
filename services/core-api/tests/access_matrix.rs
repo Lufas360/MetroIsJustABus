@@ -156,24 +156,18 @@ async fn every_route_answers_every_caller_exactly_as_the_matrix_says(pool: PgPoo
 async fn unimplemented_routes_answer_501_with_a_valid_identity(pool: PgPool) {
     let api = Api::new(state(pool.clone()));
     let fixture = fixture(&pool).await;
-    // `POST /api/v1/orders` is implemented by feature 006; the ticket QR is still a scaffold.
+    // Orders (006), the ticket QR and validation (007) and the disruptions list (005) are
+    // implemented; pass renewal (011) is still a scaffold.
     let reply = api
-        .get(
-            "/api/v1/tickets/x/qr",
+        .call(
+            "DELETE",
+            "/api/v1/tickets/x/renewal",
             &[("authorization", &fixture.passenger)],
+            None,
         )
         .await;
     assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.json["requirement"], "FR-23");
-    let validation = api
-        .post(
-            "/api/v1/validations",
-            &[("x-device-key", VALIDATOR_KEY)],
-            json!({}),
-        )
-        .await;
-    assert_eq!(validation.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(validation.json["requirement"], "FR-04");
+    assert_eq!(reply.json["requirement"], "FR-22");
 }
 
 #[sqlx::test]
@@ -369,6 +363,8 @@ async fn oversized_and_malformed_input_is_refused_without_crashing(pool: PgPool)
 async fn device_keys_stop_working_when_the_key_or_the_device_is_disabled(pool: PgPool) {
     let api = Api::new(state(pool.clone()));
     fixture(&pool).await;
+    // A working key reaches the handler, which refuses the request for its missing
+    // `Idempotency-Key` (422); a key that does not work never gets that far (401).
     let call = || {
         api.post(
             "/api/v1/validations",
@@ -376,7 +372,7 @@ async fn device_keys_stop_working_when_the_key_or_the_device_is_disabled(pool: P
             json!({}),
         )
     };
-    assert_eq!(call().await.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(call().await.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     sqlx::query("UPDATE devices SET disabled_at = now() WHERE id = 'validator-test'")
         .execute(&pool)
@@ -388,7 +384,7 @@ async fn device_keys_stop_working_when_the_key_or_the_device_is_disabled(pool: P
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(call().await.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(call().await.status, StatusCode::UNPROCESSABLE_ENTITY);
     sqlx::query("UPDATE device_keys SET revoked_at = now() WHERE device_id = 'validator-test'")
         .execute(&pool)
         .await

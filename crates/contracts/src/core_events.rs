@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::Event;
+use crate::{Event, validation::JourneyKind};
 
 /// What a disruption applies to (Brief p.7).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -107,6 +107,26 @@ impl Event for PassRenewal {
     const VERSION: u16 = 1;
     fn subject(&self) -> String {
         "core.v1.pass.renewal".into()
+    }
+}
+
+/// A ticket was validated as a journey: a `first` validation or a transfer (QRV-014). Not
+/// written for rescans or rejections. Carries no account id and no token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketValidated {
+    pub validation_id: i64,
+    pub ticket_id: Uuid,
+    pub kind: JourneyKind,
+    pub bus_id: String,
+    pub validated_at: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+impl Event for TicketValidated {
+    const TYPE: &'static str = "core.ticket_validated";
+    const VERSION: u16 = 1;
+    fn subject(&self) -> String {
+        "core.v1.ticket.validated".into()
     }
 }
 

@@ -77,6 +77,9 @@ services:
       # Audit log (feature 013): keys the fingerprint stored for a failed sign-in's attempted
       # email. Development default; core-api refuses it when APP_ENV=production.
       AUDIT_FINGERPRINT_SECRET: ${AUDIT_FINGERPRINT_SECRET:-dev-only-audit-fingerprint-secret-32b-min}
+      # QR tokens (feature 007): signs the token a passenger shows. Development default;
+      # core-api refuses it when APP_ENV=production.
+      QR_SIGNING_SECRET: ${QR_SIGNING_SECRET:-dev-only-qr-signing-secret-32-bytes-min}
     depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"

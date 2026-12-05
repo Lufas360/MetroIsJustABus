@@ -1,7 +1,7 @@
 # Data model: QR Ticket Validation (API)
 
-Migration `services/core-api/migrations/0007_ticket_validation.sql` (the next number after
-`0006_audit_log.sql`; if another feature's migration merges first, the later one renumbers its
+Migration `services/core-api/migrations/0011_ticket_validation.sql` (the next free number after
+`0010_network_editing.sql`; it was `0009` until 005 took `0009` and `0010`; if another feature's migration merges first, the later one renumbers its
 file, the model does not depend on the number). No card data and no account id is stored here.
 Decisions are in [research.md](research.md).
 

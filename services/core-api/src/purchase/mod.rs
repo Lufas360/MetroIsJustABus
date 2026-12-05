@@ -40,7 +40,7 @@ fn valid_card_number(card: &str) -> bool {
 }
 
 /// The `Idempotency-Key` header as a UUID, `None` when missing or malformed.
-fn idempotency_key(headers: &HeaderMap) -> Option<Uuid> {
+pub(crate) fn idempotency_key(headers: &HeaderMap) -> Option<Uuid> {
     let value = headers.get(IDEMPOTENCY_KEY_HEADER)?.to_str().ok()?;
     Uuid::parse_str(value.trim()).ok()
 }

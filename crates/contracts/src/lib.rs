@@ -10,6 +10,7 @@ pub mod network;
 pub mod network_edit;
 pub mod payment;
 pub mod telemetry;
+pub mod validation;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

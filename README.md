@@ -148,7 +148,7 @@ are public in this repository). Set `SEED_DEV_IDENTITIES=false` to skip them.
 | operator | `operator@metro.test` | password `dev-operator-pass` |
 | admin | `admin@metro.test` | password `dev-admin-pass` |
 | bus device | `bus-01`, `bus-02`, `bus-03` | keys `dev-key-01`, `dev-key-02`, `dev-key-03` |
-| validator device | `validator-01` | key `dev-validator-key-01` |
+| validator device | `validator-01` (linked to `bus-01`) | key `dev-validator-key-01` |
 
 Sign in with `POST /api/v1/auth/login` and send the token as `Authorization: Bearer <token>`;
 devices send `X-Device-Key: <key>`. The session secret and the internal service token also
@@ -180,6 +180,29 @@ recorded survives a restart and `core-api` finds it on the lookup. An order fail
 `payment_not_recorded` only on a `404`. `core-api` starts without `payment-mock`; purchases
 answer `202` (outcome not yet known) until it is back.
 
+## Ticket QR and validation
+
+A passenger fetches the signed QR token of a ticket they own with
+`GET /api/v1/tickets/{id}/qr`. A validator device submits it with
+`POST /api/v1/validations` (an `Idempotency-Key` UUID header, reused on every retry) and gets
+`accepted` or `rejected` with a reason (`expired`, `used`, `invalid`, `unknown`). A single ride
+is valid for 60 minutes from its first validation; a later scan on another bus inside that
+window is an accepted transfer, and a rescan on the same bus within 2 minutes is the same
+validation. Validation is online only: when the database cannot decide, the answer is `503`
+and the validator shows "cannot validate" and retries with the same key. Exactly one of any
+number of concurrent scans is the first validation. Every decided request is recorded in an
+append-only table (triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`; as for the audit log this
+is **not** tamper-proof against a database administrator), and staff read it with
+`GET /api/v1/admin/validations` and `GET /api/v1/admin/validations/stats`. An administrator
+links a validator to a bus when registering it (`bus_id` on `POST /api/v1/admin/devices`); a
+validator with no bus is refused. A QR code can be photographed and shown by someone else: the
+60 minute window and the rescan rule bound the damage, they do not stop a copied code being
+shown first. There is no limit on rejected rows. Contracts: `specs/007-qr-validation/contracts/`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `QR_SIGNING_SECRET` | committed development default | HMAC key that signs the QR token of a ticket; at least 32 bytes, the default is refused when `APP_ENV=production`, and a changed secret makes every old token `invalid` until the passenger fetches a new one |
+
 ## Audit log
 
 `core-api` keeps an append-only audit log (FR-41) of staff changes and security events: who,
@@ -203,8 +226,8 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
   table owner, and a database administrator can drop the triggers or the table.
 - History visibility for operators and passengers (FR-46) is exposed by the features that
   produce it. `services/core-api/tests/history_visibility.rs` checks their access classes and
-  lists the producers that are not built yet (validations 007, disruptions 004 and 005,
-  occupancy 012, notifications 008) as pending, not passed.
+  lists the producers that are not built yet (disruptions 004 and 005, occupancy 012,
+  notifications 008) as pending, not passed; the validation history of feature 007 is checked.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

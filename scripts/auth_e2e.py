@@ -28,7 +28,8 @@ ACCOUNTS = {
 }
 KEYS = {"bus": ("bus-01", "dev-key-01"), "validator": ("validator-01", "dev-validator-key-01")}
 
-# One representative route per rule of the access matrix; 501 means "reached the scaffold".
+# One representative route per rule of the access matrix. A caller that is allowed gets any
+# answer but 401 or 403 (a scaffold answers 501, a built route its own answer).
 PASSENGER_ROUTE = ("GET", "/api/v1/tickets")
 OPERATOR_ROUTE = ("GET", "/api/v1/admin/validations")
 ADMIN_ROUTE = ("GET", "/api/v1/admin/staff")

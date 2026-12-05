@@ -338,3 +338,89 @@ pub async fn buy(api: &Api, token: &str, key: Uuid, ticket_type_id: &str, card: 
     )
     .await
 }
+
+// Feature 007: tickets, validators and tokens for the validation tests.
+
+/// An issued ticket, with the issue time in whole Unix seconds as the QR token carries it.
+#[derive(Debug, Clone, Copy)]
+pub struct Ticket {
+    pub id: Uuid,
+    pub issued_at: i64,
+}
+
+/// Inserts an issued single ride for `account` without going through the purchase saga.
+pub async fn insert_ticket(pool: &PgPool, account: Uuid) -> Ticket {
+    let order = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO orders (id, account_id, ticket_type_id, amount_cents, currency,
+                             request_fingerprint, state, charge_id)
+         VALUES ($1, $2, 'single-ride', 150, 'EUR', $3, 'issued', $4)",
+    )
+    .bind(order)
+    .bind(account)
+    .bind(order.as_bytes().to_vec())
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .unwrap();
+    let id = Uuid::new_v4();
+    let issued_at: i64 = sqlx::query_scalar(
+        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id)
+         VALUES ($1, $2, $3, 'single-ride')
+         RETURNING floor(extract(epoch FROM issued_at))::bigint",
+    )
+    .bind(id)
+    .bind(order)
+    .bind(account)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    Ticket { id, issued_at }
+}
+
+/// A bus device (no key), if it does not exist yet.
+pub async fn ensure_bus(pool: &PgPool, id: &str) {
+    sqlx::query(
+        "INSERT INTO devices (id, device_type, name) VALUES ($1, 'bus', $1) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A validator linked to `bus` (created if needed) with the device key `key`.
+pub async fn linked_validator(pool: &PgPool, id: &str, bus: &str, key: &str) {
+    ensure_bus(pool, bus).await;
+    sqlx::query(
+        "INSERT INTO devices (id, device_type, name, bus_device_id) VALUES ($1, 'validator', $1, $2)",
+    )
+    .bind(id)
+    .bind(bus)
+    .execute(pool)
+    .await
+    .unwrap();
+    insert_key(pool, id, key).await;
+}
+
+/// The token `core-api` signs for `ticket` under the development secret.
+pub fn token_for(ticket: &Ticket) -> String {
+    core_api::qr::sign(
+        core_api::bootstrap::DEV_QR_SIGNING_SECRET.as_bytes(),
+        ticket.id,
+        ticket.issued_at,
+    )
+}
+
+/// `POST /api/v1/validations` as the validator holding `key`.
+pub async fn validate(api: &Api, key: &str, idempotency: Uuid, token: &str) -> Reply {
+    api.post(
+        "/api/v1/validations",
+        &[
+            ("x-device-key", key),
+            ("idempotency-key", &idempotency.to_string()),
+        ],
+        serde_json::json!({ "token": token }),
+    )
+    .await
+}

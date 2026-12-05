@@ -24,6 +24,8 @@ pub const DEV_FINGERPRINT_SECRET: &str = "dev-only-purchase-fingerprint-secret-3
 pub const MIN_FINGERPRINT_SECRET_BYTES: usize = 32;
 /// Development default of `AUDIT_FINGERPRINT_SECRET` (AUD-013). Never acceptable in production.
 pub const DEV_AUDIT_FINGERPRINT_SECRET: &str = "dev-only-audit-fingerprint-secret-32b-min";
+/// Development default of `QR_SIGNING_SECRET` (QRV-016). Never acceptable in production.
+pub const DEV_QR_SIGNING_SECRET: &str = "dev-only-qr-signing-secret-32-bytes-min";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppEnv {
@@ -44,6 +46,8 @@ pub struct AuthConfig {
     pub service_token: String,
     /// Key of the fingerprint recorded for a failed sign-in's attempted email (AUD-013).
     pub audit_secret: String,
+    /// Key that signs the QR token of a ticket (QRV-002, QRV-016).
+    pub qr_secret: String,
     pub app_env: AppEnv,
     pub seed_dev_identities: bool,
     pub initial_admin: Option<InitialAdmin>,
@@ -79,6 +83,7 @@ impl AuthConfig {
             service_token: text("AUTH_SERVICE_TOKEN").unwrap_or_else(|| DEV_SERVICE_TOKEN.into()),
             audit_secret: text("AUDIT_FINGERPRINT_SECRET")
                 .unwrap_or_else(|| DEV_AUDIT_FINGERPRINT_SECRET.into()),
+            qr_secret: text("QR_SIGNING_SECRET").unwrap_or_else(|| DEV_QR_SIGNING_SECRET.into()),
             app_env: if text("APP_ENV").is_some_and(|v| v.eq_ignore_ascii_case("production")) {
                 AppEnv::Production
             } else {
@@ -102,6 +107,10 @@ impl AuthConfig {
         self.audit_secret == DEV_AUDIT_FINGERPRINT_SECRET
     }
 
+    pub fn uses_dev_qr_secret(&self) -> bool {
+        self.qr_secret == DEV_QR_SIGNING_SECRET
+    }
+
     /// Refuses unsafe settings; the service exits instead of starting. Returns the warnings
     /// to log loudly when a development default is in use outside production.
     pub fn validate(&self) -> Result<Vec<&'static str>, ConfigError> {
@@ -111,6 +120,9 @@ impl AuthConfig {
         }
         if self.audit_secret.len() < MIN_FINGERPRINT_SECRET_BYTES {
             problems.push("AUDIT_FINGERPRINT_SECRET must be at least 32 bytes");
+        }
+        if self.qr_secret.len() < MIN_FINGERPRINT_SECRET_BYTES {
+            problems.push("QR_SIGNING_SECRET must be at least 32 bytes");
         }
         let mut warnings = Vec::new();
         if self.app_env == AppEnv::Production {
@@ -126,7 +138,15 @@ impl AuthConfig {
             if self.uses_dev_audit_secret() {
                 problems.push("AUDIT_FINGERPRINT_SECRET is the development default");
             }
+            if self.uses_dev_qr_secret() {
+                problems.push("QR_SIGNING_SECRET is the development default");
+            }
         } else {
+            if self.uses_dev_qr_secret() {
+                warnings.push(
+                    "QR_SIGNING_SECRET is the development default; QR tokens of tickets can be forged",
+                );
+            }
             if self.uses_dev_audit_secret() {
                 warnings.push(
                     "AUDIT_FINGERPRINT_SECRET is the development default; audit fingerprints of attempted emails can be guessed",
@@ -177,6 +197,9 @@ pub const DEV_DEVICES: [(&str, DeviceType, &str); 4] = [
         "dev-validator-key-01",
     ),
 ];
+
+/// The bus each development validator is linked to (QRV-008): validator id, bus id.
+pub const DEV_VALIDATOR_BUS: [(&str, &str); 1] = [("validator-01", "bus-01")];
 
 const NO_ADMIN: &str = "no active administrator exists: set INITIAL_ADMIN_EMAIL and \
 INITIAL_ADMIN_PASSWORD (or SEED_DEV_IDENTITIES=true in development)";
@@ -262,6 +285,22 @@ pub async fn run(
         .bind(key.chars().take(8).collect::<String>())
         .execute(&mut *tx)
         .await?;
+    }
+    // Link the development validator to its bus. A link that is already set stays, so an
+    // administrator's choice is not undone; a missing one (a database seeded before feature
+    // 007) is repaired.
+    if !prepared.keys.is_empty() {
+        for (validator, bus) in DEV_VALIDATOR_BUS {
+            sqlx::query(
+                "UPDATE devices SET bus_device_id = $2
+                 WHERE id = $1 AND device_type = 'validator' AND bus_device_id IS NULL
+                   AND EXISTS (SELECT 1 FROM devices WHERE id = $2 AND device_type = 'bus')",
+            )
+            .bind(validator)
+            .bind(bus)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
 
     let has_admin = active_admins(&mut tx).await? > 0;
@@ -382,6 +421,7 @@ mod tests {
 
     const GOOD_SECRET: &str = "a-production-secret-that-is-long-enough-123";
     const GOOD_AUDIT_SECRET: &str = "a-production-audit-secret-that-is-long-enough";
+    const GOOD_QR_SECRET: &str = "a-production-qr-signing-secret-that-is-long-enough";
 
     /// The audit secret is a real one here, so the cases below count only the settings they
     /// are about; `audit_secret_*` tests cover that secret on its own.
@@ -397,6 +437,7 @@ mod tests {
             "AUTH_SESSION_SECRET" => secret.map(str::to_owned),
             "AUTH_SERVICE_TOKEN" => token.map(str::to_owned),
             "AUDIT_FINGERPRINT_SECRET" => Some(GOOD_AUDIT_SECRET.to_owned()),
+            "QR_SIGNING_SECRET" => Some(GOOD_QR_SECRET.to_owned()),
             _ => None,
         })
     }
@@ -407,8 +448,73 @@ mod tests {
             "AUTH_SESSION_SECRET" => Some(GOOD_SECRET.to_owned()),
             "AUTH_SERVICE_TOKEN" => Some("real-token".to_owned()),
             "AUDIT_FINGERPRINT_SECRET" => audit.map(str::to_owned),
+            "QR_SIGNING_SECRET" => Some(GOOD_QR_SECRET.to_owned()),
             _ => None,
         })
+    }
+
+    /// Everything else is real, so only the QR signing secret is under test.
+    fn with_qr_secret(env: Option<&str>, qr: Option<&str>) -> AuthConfig {
+        AuthConfig::from_lookup(|key| match key {
+            "APP_ENV" => env.map(str::to_owned),
+            "AUTH_SESSION_SECRET" => Some(GOOD_SECRET.to_owned()),
+            "AUTH_SERVICE_TOKEN" => Some("real-token".to_owned()),
+            "AUDIT_FINGERPRINT_SECRET" => Some(GOOD_AUDIT_SECRET.to_owned()),
+            "QR_SIGNING_SECRET" => qr.map(str::to_owned),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn qr_secret_defaults_outside_production_with_a_warning() {
+        assert!(DEV_QR_SIGNING_SECRET.len() >= MIN_FINGERPRINT_SECRET_BYTES);
+        for env in [None, Some("development"), Some("test")] {
+            let config = with_qr_secret(env, None);
+            assert!(config.uses_dev_qr_secret(), "{env:?}");
+            let warnings = config.validate().unwrap();
+            assert_eq!(warnings.len(), 1, "{env:?}");
+            assert!(warnings[0].contains("QR_SIGNING_SECRET"));
+        }
+    }
+
+    #[test]
+    fn qr_secret_default_is_refused_in_production() {
+        for qr in [None, Some(DEV_QR_SIGNING_SECRET)] {
+            let error = with_qr_secret(Some("production"), qr)
+                .validate()
+                .unwrap_err();
+            assert_eq!(
+                error.0,
+                vec!["QR_SIGNING_SECRET is the development default"]
+            );
+        }
+        assert_eq!(
+            with_qr_secret(Some("production"), Some(GOOD_QR_SECRET)).validate(),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn qr_secret_that_is_too_short_names_the_variable_in_every_environment() {
+        for env in [None, Some("production")] {
+            let error = with_qr_secret(env, Some("too-short"))
+                .validate()
+                .unwrap_err();
+            assert!(
+                error
+                    .0
+                    .iter()
+                    .any(|p| p.contains("QR_SIGNING_SECRET") && p.contains("32 bytes")),
+                "{env:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_qr_secret_is_not_the_audit_or_purchase_secret() {
+        // One leaked secret must not forge tickets (research R3).
+        assert_ne!(DEV_QR_SIGNING_SECRET, DEV_AUDIT_FINGERPRINT_SECRET);
+        assert_ne!(DEV_QR_SIGNING_SECRET, DEV_FINGERPRINT_SECRET);
     }
 
     #[test]

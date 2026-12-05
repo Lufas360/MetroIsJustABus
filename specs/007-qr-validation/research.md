@@ -139,7 +139,7 @@ decision. Findings about the code were read in `services/core-api` and `crates/c
 
 - **Decision**: `devices.bus_device_id text NULL REFERENCES devices (id)`, with a `CHECK` that only a
   validator carries it. A trigger-free rule that the target is of type `bus` is enforced where the
-  link is written (the admin registration route returns `400` for a non-bus target) and covered by
+  link is written (the admin registration route returns `422` for a non-bus target) and covered by
   a test. The registration request gains an optional `bus_id`; the device view shows it. A
   validator with no link is refused on the validation route (`403 validator_not_linked`).
 - **Why not a composite foreign key**: ensuring the target's type in the database needs a generated
@@ -184,7 +184,7 @@ decision. Findings about the code were read in `services/core-api` and `crates/c
 | Case | Response |
 | --- | --- |
 | accepted or rejected (any reason, including `invalid` and `unknown`) | `200` with the result body |
-| missing, malformed or non-UUID `Idempotency-Key`, or no `token` field | `400 invalid_request` |
+| missing, malformed or non-UUID `Idempotency-Key`, or no `token` field | `422 invalid_request` |
 | same key, different token | `409 idempotency_conflict` |
 | validator with no linked bus | `403 validator_not_linked` |
 | database cannot decide | `503 database_unavailable`, nothing recorded |

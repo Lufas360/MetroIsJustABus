@@ -43,6 +43,8 @@ async fn revoke(api: &Api, auth: &str, key_id: Uuid) -> common::Reply {
     .await
 }
 
+/// The status of a validator route for `key`: a working key reaches the handler, which refuses
+/// the empty request (422); a key that does not work gets 401 or 403 first.
 async fn on_device_route(api: &Api, key: &str) -> StatusCode {
     api.post("/api/v1/validations", &[("x-device-key", key)], json!({}))
         .await
@@ -63,7 +65,7 @@ async fn a_revoked_key_is_refused_while_other_keys_and_devices_are_unaffected(po
     assert_eq!(outcome(&api, "doomed-key").await, "valid");
     assert_eq!(
         on_device_route(&api, "doomed-key").await,
-        StatusCode::NOT_IMPLEMENTED
+        StatusCode::UNPROCESSABLE_ENTITY
     );
 
     assert_eq!(
@@ -80,7 +82,7 @@ async fn a_revoked_key_is_refused_while_other_keys_and_devices_are_unaffected(po
         assert_eq!(outcome(&api, key).await, "valid", "{key}");
         assert_eq!(
             on_device_route(&api, key).await,
-            StatusCode::NOT_IMPLEMENTED,
+            StatusCode::UNPROCESSABLE_ENTITY,
             "{key}"
         );
     }
