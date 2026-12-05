@@ -190,6 +190,13 @@ pub struct DeviceItem {
     /// The bus a validator is linked to; absent for buses and unlinked validators.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus_id: Option<String>,
+    /// On a bus: the passenger capacity in effect, 136 when never changed; absent for validators.
+    /// Read-only here, changed by `PUT /api/v1/admin/devices/{id}/capacity` (feature 012).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<i32>,
+    /// On a bus: the seated places in effect, 54 when never changed; absent for validators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seated: Option<i32>,
 }
 
 /// `201` of `POST /admin/devices/{id}/keys`: the only response that carries `key`.

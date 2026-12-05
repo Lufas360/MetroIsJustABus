@@ -27,6 +27,7 @@ use crate::{
         ApiJson, client_address, conflict, database_unavailable, invalid_request,
         is_unique_violation, no_content, not_found, unauthenticated,
     },
+    occupancy::rules::DEFAULT_CAPACITY,
     security_events::emit_event,
 };
 
@@ -176,6 +177,9 @@ pub async fn register_device(
             Json(DeviceItem {
                 id: body.id,
                 name: name.to_owned(),
+                // 012 (T045): a new bus has no capacity change yet, so the default is in effect.
+                capacity: (body.device_type == DeviceType::Bus).then_some(DEFAULT_CAPACITY.0),
+                seated: (body.device_type == DeviceType::Bus).then_some(DEFAULT_CAPACITY.1),
                 device_type: body.device_type,
                 disabled: false,
                 keys: Vec::new(),
@@ -190,19 +194,28 @@ pub async fn register_device(
     }
 }
 
+/// `(id, name, device_type, disabled_at, bus_device_id, capacity, seated)` of a device.
+type DeviceRow = (
+    String,
+    String,
+    String,
+    Option<DateTime<Utc>>,
+    Option<String>,
+    Option<i32>,
+    Option<i32>,
+);
+
 /// `GET /api/v1/admin/devices`: devices with their keys' hints and states, never a key.
 pub async fn list_devices(State(state): State<AppState>) -> Response {
-    let devices = sqlx::query_as::<
-        _,
-        (
-            String,
-            String,
-            String,
-            Option<DateTime<Utc>>,
-            Option<String>,
-        ),
-    >(
-        "SELECT id, name, device_type, disabled_at, bus_device_id FROM devices ORDER BY id",
+    // 012 (T045): the newest capacity change of each device, if any, in the same statement.
+    let devices = sqlx::query_as::<_, DeviceRow>(
+        "SELECT d.id, d.name, d.device_type, d.disabled_at, d.bus_device_id, c.capacity, c.seated
+         FROM devices d
+         LEFT JOIN LATERAL (
+             SELECT capacity, seated FROM bus_capacity_changes
+             WHERE device_id = d.id ORDER BY effective_from DESC, id DESC LIMIT 1
+         ) c ON true
+         ORDER BY d.id",
     )
     .fetch_all(&state.db)
     .await;
@@ -218,27 +231,40 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
     };
     let items: Vec<DeviceItem> = devices
         .into_iter()
-        .filter_map(|(id, name, device_type, disabled_at, bus_id)| {
-            Some(DeviceItem {
-                bus_id,
-                keys: keys
-                    .iter()
-                    .filter(|(device_id, ..)| *device_id == id)
-                    .map(
-                        |(_, key_id, key_hint, created_at, revoked_at)| DeviceKeyItem {
-                            key_id: *key_id,
-                            key_hint: key_hint.clone(),
-                            created_at: *created_at,
-                            revoked_at: *revoked_at,
-                        },
-                    )
-                    .collect(),
-                device_type: parse_device_type(&device_type)?,
-                disabled: disabled_at.is_some(),
-                id,
-                name,
-            })
-        })
+        .filter_map(
+            |(id, name, device_type, disabled_at, bus_id, capacity, seated)| {
+                let device_type = parse_device_type(&device_type)?;
+                // On a bus, the values in effect (OCC-012); never on a validator.
+                let (capacity, seated) = match device_type {
+                    DeviceType::Bus => (
+                        Some(capacity.unwrap_or(DEFAULT_CAPACITY.0)),
+                        Some(seated.unwrap_or(DEFAULT_CAPACITY.1)),
+                    ),
+                    DeviceType::Validator => (None, None),
+                };
+                Some(DeviceItem {
+                    bus_id,
+                    capacity,
+                    seated,
+                    keys: keys
+                        .iter()
+                        .filter(|(device_id, ..)| *device_id == id)
+                        .map(
+                            |(_, key_id, key_hint, created_at, revoked_at)| DeviceKeyItem {
+                                key_id: *key_id,
+                                key_hint: key_hint.clone(),
+                                created_at: *created_at,
+                                revoked_at: *revoked_at,
+                            },
+                        )
+                        .collect(),
+                    device_type,
+                    disabled: disabled_at.is_some(),
+                    id,
+                    name,
+                })
+            },
+        )
         .collect();
     Json(items).into_response()
 }
