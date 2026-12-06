@@ -626,11 +626,13 @@ Story 7).
   survivors with tests or a stated equivalence.
 - [X] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
   and the owner's review. Elapsed times are `not measured` unless they were measured.
-- [ ] T043 Before merging, re-check the migration numbers (R13). `0013` must be free on `develop`
+- [X] T043 Before merging, re-check the migration numbers (R13). `0013` must be free on `develop`
   and on every open branch. If it is taken, renumber 012's file before merging, never after.
   - Owner decision with Miguel, 2026-12-05: #128 (011) keeps `0012`; 012 was renumbered to
     `0013_occupancy.sql` (research R13). Re-check at merge time.
-- [ ] T044 When the review of T001 is in, tick 012 Spec and Plan in `docs/team-plan.md` in the PR
+  - Re-checked on 2026-12-06 before merging #130: `develop` ended at `0012_passes_renewal.sql` and
+    no open pull request had a migration numbered `0013` or above.
+- [X] T044 When the review of T001 is in, tick 012 Spec and Plan in `docs/team-plan.md` in the PR
   that delivers them. Tick Built only after the implementation merges with CI green and the evidence
   row (team plan, Progress tracker).
 
