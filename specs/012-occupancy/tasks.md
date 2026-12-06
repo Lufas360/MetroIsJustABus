@@ -66,7 +66,7 @@ The workspace already exists (plan.md):
 
 **Purpose**: gate, branch and module skeleton
 
-- [ ] T001 Plan-gate approval (owner decision at plan review, 2026-12-05). Before any PR of this
+- [X] T001 Plan-gate approval (done: Luís approved #112 on 2026-12-05; merged into `develop`) (owner decision at plan review, 2026-12-05). Before any PR of this
   feature merges, obtain one approving review (team plan H4, #88) and record who approved and when
   in the PR description.
   - The owners named here are still asked to check their parts:
@@ -84,7 +84,7 @@ The workspace already exists (plan.md):
   - If the review is still missing when implementation starts, keep the constitution III row of
     `specs/012-occupancy/plan.md` Complexity Tracking, and name in the PR description which of these
     checks are still open. If it is in, delete that row.
-- [ ] T002 Create the implementation branch.
+- [X] T002 Create the implementation branch.
   1. Only when the owner asks, commit any 012 documents still uncommitted on `012-occupancy` with
      `but commit -b 012-occupancy`.
   2. `but branch new 012-occupancy-impl --above 012-occupancy`.
@@ -93,8 +93,9 @@ The workspace already exists (plan.md):
      any other branch only with the owner's agreement).
   4. Re-check that `0012` is still free on every remote branch (`git ls-tree --name-only <branch>
      services/core-api/migrations/` for each `origin/*` branch), and record the result in the PR
-     description (R13).
-- [ ] T003 Create `services/core-api/src/occupancy/mod.rs`, declaring `rules`, `store`, `consumer`,
+     description (R13). (Free on 2026-12-05 at the start; #128 took `0012` later the same day, and
+     012 was renumbered to `0013`, see T043.)
+- [X] T003 Create `services/core-api/src/occupancy/mod.rs`, declaring `rules`, `store`, `consumer`,
   `capacity`, `handlers` and `report`, each starting as an empty module with a doc comment naming its
   OCC ids. Declare `pub mod occupancy;` in `services/core-api/src/lib.rs`.
 
@@ -102,10 +103,10 @@ The workspace already exists (plan.md):
 
 ## Phase 2: Foundational (blocking prerequisites)
 
-**Purpose**: contracts, migration `0012`, shared decoding, the level rule, test helpers and route
+**Purpose**: contracts, migration `0013`, shared decoding, the level rule, test helpers and route
 stubs used by every story
 
-- [ ] T004 [P] Add the bodies of `specs/012-occupancy/contracts/http-api.md` to
+- [X] T004 [P] Add the bodies of `specs/012-occupancy/contracts/http-api.md` to
   `crates/contracts/src/api.rs`.
   - The bodies are: `OccupancyLevel` (`#[serde(rename_all = "snake_case")]`: `low`, `medium`,
     `full`), `TripOccupancy`, `StaffTripOccupancy`, `StaffTripHistory`, `BusOnTrip`, `CountRow`,
@@ -119,7 +120,7 @@ stubs used by every story
     - a 004 `LiveTrip` JSON without the field deserializes with `None`;
     - the serialized JSON of `TripOccupancy` and `LiveTrip` contains none of the keys `raw_count`,
       `capacity`, `seated`, `out_of_range`, `flagged`, `flagged_counts` (OCC-009, SC-003).
-- [ ] T005 [P] Add `SecurityEventKind::BusCapacityChanged` to `crates/contracts/src/auth.rs`.
+- [X] T005 [P] Add `SecurityEventKind::BusCapacityChanged` to `crates/contracts/src/auth.rs`.
   - Add a constructor `bus_capacity_changed(admin, device_id, before, after)` whose `before` and
     `after` are `{"capacity", "seated"}`, with subject the device id (R10).
   - Update the subject-kind doc comment of `AuditSubject` in `crates/contracts/src/audit.rs`.
@@ -127,7 +128,7 @@ stubs used by every story
     later").
   - Test that the kind's name is `bus_capacity_changed` and matches the `audit_log.kind` pattern
     "`^[a-z][a-z_]{2,63}$`".
-- [ ] T006 Write `services/core-api/migrations/0012_occupancy.sql` exactly as
+- [X] T006 Write `services/core-api/migrations/0013_occupancy.sql` (first numbered `0012`, see T043) exactly as
   [data-model.md](data-model.md).
   - Widen `telemetry_inbox.kind`: drop the existing check and add
     "`('stop', 'status', 'passenger_count')`".
@@ -155,7 +156,7 @@ stubs used by every story
     - on `bus_capacity_changes`, with a message containing `OCC-012`.
   - A header comment states that the migration is additive and blue-green safe (ADR 0004), and that
     `0011` belongs to 007 (R13).
-- [ ] T007 [P] Implement `level(raw: i64, capacity: i32) -> OccupancyLevel` in
+- [X] T007 [P] Implement `level(raw: i64, capacity: i32) -> OccupancyLevel` in
   `services/core-api/src/occupancy/rules.rs`.
   - It clamps raw to `0..=capacity`, returns `low` when "`5 * c < 2 * capacity`", `full` when
     "`5 * c > 4 * capacity`", and `medium` otherwise (R6, OCC-008).
@@ -165,19 +166,19 @@ stubs used by every story
     - capacity 100, counts 39, 40, 80, 81 give low, medium, medium, full;
     - capacity 1, counts 0 and 1;
     - capacity `i32::MAX` with no overflow.
-- [ ] T008 Make the decoding helpers of `services/core-api/src/live/consumer.rs` `pub(crate)`, with
+- [X] T008 Make the decoding helpers of `services/core-api/src/live/consumer.rs` `pub(crate)`, with
   no behaviour change: `RawEnvelope`, `Checked`, `Decoded`, `check`, `inbox_row`, `record` and
   `record_anomaly`.
   - Add `pub(crate) async fn stop_on_trip(conn, planned_trip_id, stop_id) -> Result<bool, _>` to
     `services/core-api/src/live/store.rs`, extracting the existing `EXISTS ... stop_times` query.
     Reuse it there.
   - `cargo test -p core-api --test live --locked` passes unchanged.
-- [ ] T009 [P] Add count builders to `services/core-api/tests/common/live.rs`, next to
+- [X] T009 [P] Add count builders to `services/core-api/tests/common/live.rs`, next to
   `stop_event`, and do not change the existing helpers:
   - `passenger_count(vehicle, trip, stop, boarded, alighted, recorded_at, sequence)`;
   - `count_bytes(PassengerCount) -> Vec<u8>` (enveloped like `stop_bytes`);
   - `insert_capacity(pool, device, capacity, seated, effective_from)`.
-- [ ] T010 Add route stubs to `services/core-api/src/access.rs`.
+- [X] T010 Add route stubs to `services/core-api/src/access.rs`.
   - Add the four new rows of `specs/012-occupancy/contracts/http-api.md` "Access", each answering
     `501` naming its requirement:
     - `GET /api/v1/admin/occupancy/trips/{dated_trip_id}` as `STAFF`, "FR-29";
@@ -190,7 +191,7 @@ stubs used by every story
     approving review (H4) and that Miguel is asked to check them (T001).
   - `services/core-api/tests/access_matrix.rs` passes for anonymous, passenger, device, operator and
     admin callers (OCC-019).
-- [ ] T011 Map `BusCapacityChanged` to subject kind `device` in `subject_kind` of
+- [X] T011 Map `BusCapacityChanged` to subject kind `device` in `subject_kind` of
   `services/core-api/src/audit.rs`. Test in `services/core-api/tests/audit_write.rs` that an entry of
   this kind is stored and read back by `GET /api/v1/admin/audit` with its `before` and `after`.
 
@@ -209,7 +210,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
 
 ### Tests for User Story 1
 
-- [ ] T012 [P] [US1] Unit tests for `series` in `services/core-api/src/occupancy/rules.rs`
+- [X] T012 [P] [US1] Unit tests for `series` in `services/core-api/src/occupancy/rules.rs`
   (`#[cfg(test)]`), covering quickstart 2 and SC-002:
   - (10,0), (5,3), (0,4) give count-after 10, 12, 8;
   - all 120 orders of a 5-count trip, with one step below 0 and one above capacity, sorted by
@@ -217,7 +218,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
   - equal `recorded_at` is ordered by `sequence`;
   - `flagged_counts`, `out_of_range` and `first_recorded_at` are correct;
   - an empty input gives no summary.
-- [ ] T013 [P] [US1] Create `services/core-api/tests/occupancy/main.rs` with
+- [X] T013 [P] [US1] Create `services/core-api/tests/occupancy/main.rs` with
   `#[path = "../common/mod.rs"] mod common;` and every module this feature's tests use, each in its
   own file that starts empty: `counts`, `ordering`, `matching`, `durability`, `staff_http`,
   `passenger_http`, `hub`, `capacity`, `independence` and `report`. No later task edits `main.rs`;
@@ -230,7 +231,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
   - a count reusing the identity of a stored stop event gives a `conflicting_copy`;
   - an undecodable payload and a wrong event id give anomalies and acknowledgement;
   - none of these changes `trip_occupancy` beyond the first effect.
-- [ ] T014 [P] [US1] Write `services/core-api/tests/occupancy/ordering.rs` (quickstart 4, OCC-004):
+- [X] T014 [P] [US1] Write `services/core-api/tests/occupancy/ordering.rs` (quickstart 4, OCC-004):
   - counts of one trip delivered shuffled through the handler give the same `trip_occupancy` as in
     recorded order;
   - a count whose sequence is below the vehicle's position watermark is stored and counted;
@@ -238,14 +239,14 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
     `live_trips.state` stays `ended`;
   - two instances: two counts of one trip and bus applied concurrently on two connections give a
     summary equal to the recompute over both (R11).
-- [ ] T015 [P] [US1] Write `services/core-api/tests/occupancy/matching.rs` with
+- [X] T015 [P] [US1] Write `services/core-api/tests/occupancy/matching.rs` with
   `common::live::load_network` (quickstart 5, OCC-006):
   - unknown trip, inactive timetable, retired trip (`retire_trip`), wrong day type, stop not on the
     trip and empty trip id are each stored with their `unmatched_reason`, and no `trip_occupancy` row
     is created;
   - an after-midnight trip (`insert_after_midnight_trip`) is matched to its own service date;
   - a count before 004 activated the trip is matched and stored.
-- [ ] T016 [P] [US1] Write `services/core-api/tests/occupancy/durability.rs` (OCC-007, OCC-017,
+- [X] T016 [P] [US1] Write `services/core-api/tests/occupancy/durability.rs` (OCC-007, OCC-017,
   SC-004):
   - counts handled, then `common::live::restarted(pool)`, then the remaining counts handled: each is
     stored once and none is lost;
@@ -259,7 +260,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement in `services/core-api/src/occupancy/rules.rs` (R3, R5):
+- [X] T017 [US1] Implement in `services/core-api/src/occupancy/rules.rs` (R3, R5):
   - `CountInput { recorded_at, sequence, boarded, alighted }`;
   - `series(&[CountInput], capacity) -> Series`, which sorts by `(recorded_at, sequence)` and returns
     per count `count_after` and `flagged` ("`count_after < 0 OR count_after > capacity`"), plus the
@@ -267,7 +268,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
     `last_recorded_at`, `last_sequence`; `i64` sums, no I/O;
   - `capacity_at(changes, t) -> (capacity, seated)`: the change with the greatest
     `(effective_from, id)` among those with `effective_from <= t`, else `(136, 54)`.
-- [ ] T018 [US1] Implement `services/core-api/src/occupancy/store.rs`:
+- [X] T018 [US1] Implement `services/core-api/src/occupancy/store.rs`:
   - `lock_bus_shared(conn, vehicle_id)` runs
     `pg_advisory_xact_lock_shared(hashtext('occupancy.bus:' || $1))`; `lock_bus_exclusive` is the
     same with `pg_advisory_xact_lock`;
@@ -277,7 +278,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
   - `capacity_changes(conn, device_id)`;
   - `write_summary`;
   - the lock order is the one in data-model.md "Locks".
-- [ ] T019 [US1] Implement `services/core-api/src/occupancy/consumer.rs`: `handle_count`,
+- [X] T019 [US1] Implement `services/core-api/src/occupancy/consumer.rs`: `handle_count`,
   `handle_count_at` and `apply_count_in` (bytes, transaction, `live::consumer::Outcome`) (R2, R4,
   OCC-001..OCC-006).
   1. Decode with the T008 helpers, requiring `event_type == "telemetry.passenger_count"`; otherwise
@@ -290,7 +291,7 @@ and shuffled order; read `trip_occupancy` and the stored counts (spec Story 1).
      capacity at the earliest `recorded_at` (OCC-012), run `series`, write the summary, and call
      `live::store::notify(conn, "trip", dated_trip_id)`.
   - It never reads or writes `vehicle_live`'s watermark, and never changes `live_trips`.
-- [ ] T020 [US1] In `services/core-api/src/occupancy/mod.rs`:
+- [X] T020 [US1] In `services/core-api/src/occupancy/mod.rs`:
   - add `OCCUPANCY_DURABLE = "core-api-occupancy"` and `occupancy_config()` (filter
     "`telemetry.v1.passenger_count.>`", `DeliverPolicy::All`), with a unit test of name, filter and
     policy like `live::tests`;
@@ -312,7 +313,7 @@ staff routes as an operator, and as passenger, anonymous and device callers (spe
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Write `services/core-api/tests/occupancy/staff_http.rs`, through
+- [X] T021 [P] [US2] Write `services/core-api/tests/occupancy/staff_http.rs`, through
   `common::Api` (quickstart 6, 7 and 15; OCC-003, OCC-010, OCC-011).
   - `GET /api/v1/admin/occupancy`:
     - an active trip with count 120 on capacity 136 shows `seated` 54, `level` `full` and
@@ -332,12 +333,12 @@ staff routes as an operator, and as passenger, anonymous and device callers (spe
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Add the staff reads to `services/core-api/src/occupancy/store.rs`:
+- [X] T022 [US2] Add the staff reads to `services/core-api/src/occupancy/store.rs`:
   - `active_staff_view` joins `live_trips` (`state = 'active'`) with `trip_occupancy` on
     `(dated_trip_id, vehicle_id)` and computes the level with `rules::level`;
   - `trip_history` reads the buses of a trip ordered by `first_recorded_at`, their counts with the
     series recomputed by `rules::series`, and the unmatched counts.
-- [ ] T023 [US2] Implement both routes in `services/core-api/src/occupancy/handlers.rs`, following
+- [X] T023 [US2] Implement both routes in `services/core-api/src/occupancy/handlers.rs`, following
   the bodies of `specs/012-occupancy/contracts/http-api.md` "Staff data". Database errors answer
   `503 occupancy_unavailable` with `Retry-After: 3`.
   - Replace the `GET /api/v1/admin/occupancy` scaffold and the trip-history stub in
@@ -358,7 +359,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Tests for User Story 3
 
-- [ ] T024 [P] [US3] Write `services/core-api/tests/occupancy/passenger_http.rs` (quickstart 1 and
+- [X] T024 [P] [US3] Write `services/core-api/tests/occupancy/passenger_http.rs` (quickstart 1 and
   14, OCC-008, OCC-009, SC-001, SC-003):
   - `GET /api/v1/trips/{id}/occupancy` across the thresholds at capacity 136, and at 100 (through
     `insert_capacity` before the first count);
@@ -371,7 +372,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Implement the passenger route in `services/core-api/src/occupancy/handlers.rs` (R8):
+- [X] T025 [US3] Implement the passenger route in `services/core-api/src/occupancy/handlers.rs` (R8):
   - reject ids that `live::rules::split_dated_trip_id` cannot split with `404 not_found`;
   - read `live_trips` and the `trip_occupancy` row of its current vehicle;
   - answer `TripOccupancy`, with `as_of` = `last_recorded_at` only when the level is known.
@@ -390,7 +391,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Tests for User Story 4
 
-- [ ] T026 [P] [US4] Write `services/core-api/tests/occupancy/hub.rs`, using the helpers of
+- [X] T026 [P] [US4] Write `services/core-api/tests/occupancy/hub.rs`, using the helpers of
   `services/core-api/tests/live/hub.rs` as the model (quickstart 10, OCC-015):
   - the snapshot carries `occupancy_level`;
   - a count moving low to medium gives one `trip` event with `medium`;
@@ -402,7 +403,7 @@ read the passenger route after each step (spec Story 3).
 
 ### Implementation for User Story 4
 
-- [ ] T027 [US4] In `services/core-api/src/live/store.rs`:
+- [X] T027 [US4] In `services/core-api/src/live/store.rs`:
   - rewrite `LIVE_TRIP_COLUMNS` (around line 643) as `SELECT t.dated_trip_id, t.line_id,
     t.vehicle_id, t.delay_seconds, t.delay_recorded_at, t.activated_at, t.state, t.ended_reason,
     o.raw_count, o.capacity FROM live_trips t LEFT JOIN trip_occupancy o ON o.dated_trip_id =
@@ -415,12 +416,12 @@ read the passenger route after each step (spec Story 3).
     (R7);
   - `cargo test -p core-api --test live --locked` must pass, with expected `LiveTrip` values given
     `occupancy_level: None` where tests build them.
-- [ ] T028 [US4] Update 004's documents for what 012 changes; 004 is merged, so they are edited on
+- [X] T028 [US4] Update 004's documents for what 012 changes; 004 is merged, so they are edited on
   the 012 branch:
   - `specs/004-live-tracking-delays/contracts/http-api.md`: add `occupancy_level` to the `LiveTrip`
     block, with the line "added by 012, see `specs/012-occupancy/contracts/http-api.md`";
   - `specs/004-live-tracking-delays/data-model.md`: the `telemetry_inbox` `kind` now also takes
-    `passenger_count` (012 migration `0012`);
+    `passenger_count` (012 migration `0013`);
   - `specs/004-live-tracking-delays/contracts/telemetry-consumer.md`: replace "left to 012" with
     the durable `core-api-occupancy` and a link to
     `specs/012-occupancy/contracts/occupancy-consumer.md`.
@@ -438,7 +439,7 @@ values and other callers (spec Story 5).
 
 ### Tests for User Story 5
 
-- [ ] T029 [P] [US5] Write `services/core-api/tests/occupancy/capacity.rs` (quickstart 8 and 9;
+- [X] T029 [P] [US5] Write `services/core-api/tests/occupancy/capacity.rs` (quickstart 8 and 9;
   OCC-012..OCC-014; SC-006).
   - Reads and changes:
     - `GET` on a bus with no change gives 136/54 and `default` true;
@@ -474,7 +475,7 @@ values and other callers (spec Story 5).
 
 ### Implementation for User Story 5
 
-- [ ] T030 [US5] Implement `services/core-api/src/occupancy/capacity.rs` with `GET` and `PUT`
+- [X] T030 [US5] Implement `services/core-api/src/occupancy/capacity.rs` with `GET` and `PUT`
   following `specs/012-occupancy/contracts/http-api.md` "Bus capacity" (R5, R10, R11).
   1. Check that the device exists and that `device_type = 'bus'`; a disabled bus is accepted
      (owner decision 2026-12-05).
@@ -492,6 +493,21 @@ values and other callers (spec Story 5).
   8. Notify each recomputed trip.
   - Replace both stubs in `services/core-api/src/access.rs`.
 
+- [X] T045 [US5] Show the capacity in 002's device item (owner decision 2026-12-05, Luís's
+  suggestion on #112; Miguel reviews the 002 part).
+  - Add `capacity: Option<i32>` and `seated: Option<i32>` to `DeviceItem` in
+    `crates/contracts/src/auth.rs`, with `#[serde(default, skip_serializing_if = "Option::is_none")]`
+    like `bus_id`, and contract tests: an item without them still deserializes, a validator item
+    omits them, a bus item carries both.
+  - In `services/core-api/src/devices.rs`, fill them for every bus item of `GET
+    /api/v1/admin/devices` and of the `201` of `POST /api/v1/admin/devices` with the values in
+    effect (the newest `bus_capacity_changes` row, else 136 and 54), read in the same request; never
+    for a validator.
+  - Tests in `services/core-api/tests/devices.rs`: a new bus shows 136/54, a bus after a capacity
+    `PUT` shows the new values, a validator shows neither, and a disabled bus still shows them.
+  - The text is in `specs/012-occupancy/contracts/http-api.md` ("The capacity in 002's device
+    item") and `specs/002-auth-roles-devices/contracts/http-api.md`.
+
 **Checkpoint**: US5 complete. Capacity is configurable and audited.
 
 ---
@@ -504,7 +520,7 @@ failures stop nothing else.
 **Independent Test**: block the count table and run the other handlers; with 007, validate on a
 full bus (spec Story 6).
 
-- [ ] T031 [P] [US6] Write `services/core-api/tests/occupancy/independence.rs` (quickstart 13, OCC-016,
+- [X] T031 [P] [US6] Write `services/core-api/tests/occupancy/independence.rs` (quickstart 13, OCC-016,
   OCC-017, SC-004):
   - one connection holds `LOCK TABLE passenger_counts IN ACCESS EXCLUSIVE MODE`. The count handler,
     run under `tokio::time::timeout` of 2 s, does not complete. Meanwhile 004's position and stop
@@ -513,7 +529,7 @@ full bus (spec Story 6).
     `trip_occupancy`, `bus_capacity_changes`, `telemetry_inbox`, `telemetry_anomalies` and
     `audit_log`. Check this with an `md5(string_agg(...))` per table from `information_schema.tables`
     before and after (R14).
-- [ ] T032 [US6] When 007's `validations` table is on `develop`, and only then, add to
+- [X] T032 [US6] When 007's `validations` table is on `develop`, and only then, add to
   `services/core-api/tests/occupancy/independence.rs` (quickstart 16, SC-005):
   - a valid ticket validated on a bus whose trip is `full`, and on one with raw count above capacity,
     is accepted;
@@ -535,15 +551,15 @@ full bus (spec Story 6).
 **Independent Test**: seed counts and validations of each kind and read the report twice (spec
 Story 7).
 
-- [ ] T033 [P] [US7] Unit tests for `attribute` in `services/core-api/src/occupancy/rules.rs` (R12):
+- [X] T033 [P] [US7] Unit tests for `attribute` in `services/core-api/src/occupancy/rules.rs` (R12):
   - a validation inside a bus's window on a trip, and on both edges (inclusive), is attributed;
   - one before the first or after the last telemetry is unattributed;
   - overlapping windows of one bus go to the window that starts later;
   - only `first` and `transfer` with outcome `accepted` are journeys.
-- [ ] T034 [US7] Implement the pure `attribute` in `services/core-api/src/occupancy/rules.rs`
+- [X] T034 [US7] Implement the pure `attribute` in `services/core-api/src/occupancy/rules.rs`
   (windows per bus and trip in, validations in, per-trip journeys and per-bus unattributed out; no
   I/O), so T033 passes. The route stays `501` naming FR-31 in `services/core-api/src/access.rs`.
-- [ ] T035 [US7] When 007's `validations` table is on `develop`, and only then:
+- [X] T035 [US7] When 007's `validations` table is on `develop`, and only then:
   - implement the report read in `services/core-api/src/occupancy/report.rs` (OCC-018):
     - a `READ ONLY` transaction (`SET TRANSACTION READ ONLY`);
     - windows from the matched `stop_events` and `passenger_counts` of each bus on each trip of the
@@ -566,12 +582,12 @@ Story 7).
 
 ## Phase 10: Polish and cross-cutting concerns
 
-- [ ] T036 [P] Add to `tests/test_services.py`:
+- [X] T036 [P] Add to `tests/test_services.py`:
   - `GET /api/v1/trips/<well-formed id>/occupancy` answers `200`;
   - a malformed id answers `404`;
   - `GET /api/v1/admin/occupancy` without a session answers `401`;
   - no 012 route answers `501` except the report while 007 is absent.
-- [ ] T037 [P] Write `scripts/occupancy_e2e.py`, modelled on `scripts/live_e2e.py`: standard library
+- [X] T037 [P] Write `scripts/occupancy_e2e.py`, modelled on `scripts/live_e2e.py`: standard library
   only, the bus key from an environment variable and never printed, and exit status 0, 1 or 2
   (quickstart 11, 12 and 16).
   - Post stop events and counts through the gateway for one trip.
@@ -582,20 +598,20 @@ Story 7).
     count with no duplicates.
   - Run the FR-30 check when `POST /api/v1/validations` does not answer `501`; otherwise print "not
     verified".
-- [ ] T038 [P] Add an "Occupancy" section to `README.md`: the routes, the `core-api-occupancy`
+- [X] T038 [P] Add an "Occupancy" section to `README.md`: the routes, the `core-api-occupancy`
   durable, the default capacity 136/54, and how to run `scripts/occupancy_e2e.py`.
-- [ ] T039 [P] Draft the PR-description notices, which the owner posts:
+- [X] T039 [P] Draft the PR-description notices, which the owner posts:
   - André: `LiveTrip.occupancy_level` and the passenger route; `web/src/api/types.ts` is 009d's to
     change.
   - Luís: the late-count rule in `occupancy-consumer.md`, and that 012's tests do not need the
     simulator's door fixtures.
-  - Miguel: the four rows and `BusCapacityChanged`; and that 007's `0011` and 012's `0012` merge in
-    either order (R13).
+  - Miguel: the four rows and `BusCapacityChanged`; and that 007's `0011`, 011's `0012` and 012's
+    `0013` merge in either order (R13).
   - Constitution III, consumer side (as 005's T043): record in the PR description whether 009d
     (André) has a consumer test that deserializes `LiveTrip` with and without `occupancy_level` and
     reads `TripOccupancy`; if not, the date it was asked for. Never record it as done without the
     test.
-- [ ] T040 Run every check of quickstart.md and record each result. Anything blocked by the
+- [X] T040 Run every check of quickstart.md and record each result. Anything blocked by the
   environment is reported as unverified.
   - `cargo fmt --all -- --check`
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
@@ -605,13 +621,15 @@ Story 7).
   - `docker compose up --build -d --wait` with a distinct `-p` and `IMAGE_TAG`
   - `python3 scripts/smoke.py`
   - `python3 scripts/occupancy_e2e.py`
-- [ ] T041 Only if the owner authorises it, run `cargo mutants --in-diff` with `-j 1` on
+- [X] T041 Only if the owner authorises it, run `cargo mutants --in-diff` with `-j 1` on
   `services/core-api/src/occupancy/`. Record the caught, missed and unviable counts, and handle the
   survivors with tests or a stated equivalence.
-- [ ] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
+- [X] T042 Append one row to `docs/evidence/ai-log.csv` with the real checks, failures, corrections
   and the owner's review. Elapsed times are `not measured` unless they were measured.
-- [ ] T043 Before merging, re-check the migration numbers (R13). `0012` must be free on `develop`
+- [ ] T043 Before merging, re-check the migration numbers (R13). `0013` must be free on `develop`
   and on every open branch. If it is taken, renumber 012's file before merging, never after.
+  - Owner decision with Miguel, 2026-12-05: #128 (011) keeps `0012`; 012 was renumbered to
+    `0013_occupancy.sql` (research R13). Re-check at merge time.
 - [ ] T044 When the review of T001 is in, tick 012 Spec and Plan in `docs/team-plan.md` in the PR
   that delivers them. Tick Built only after the implementation merges with CI green and the evidence
   row (team plan, Progress tracker).
@@ -627,7 +645,7 @@ Phase 1: T001 (gate, runs alongside) ; T002 → T003
             ├─ US2 (Phase 4): T021 → T022 → T023
             ├─ US3 (Phase 5): T024 → T025
             ├─ US4 (Phase 6): T026 → T027 → T028
-            ├─ US5 (Phase 7): T029 → T030
+            ├─ US5 (Phase 7): T029 → T030 → T045
             ├─ US6 (Phase 8): T031 ; T032 after 007 merges
             └─ US7 (Phase 9): T033 → T034 ; T035 after 007 merges
                  └─ Polish (Phase 10): T036–T039 in parallel ; T040 → T041 → T042 ; T043 ; T044

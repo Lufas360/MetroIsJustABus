@@ -64,7 +64,9 @@ async fn register_a_bus_and_list_it(pool: PgPool) {
     assert_eq!(created.status, StatusCode::CREATED);
     assert_eq!(
         created.json,
-        json!({"id": "bus-09", "name": "Device bus-09", "device_type": "bus", "disabled": false, "keys": []})
+        // `capacity` and `seated` on bus items: 012 T045 (owner decision 2026-12-05).
+        json!({"id": "bus-09", "name": "Device bus-09", "device_type": "bus", "disabled": false, "keys": [],
+               "capacity": 136, "seated": 54})
     );
 
     let listed = admin.list().await;
@@ -453,4 +455,60 @@ async fn the_database_itself_refuses_a_link_on_a_bus_or_to_itself(pool: PgPool) 
             "{statement}"
         );
     }
+}
+
+// 012 T045 (owner decision 2026-12-05): bus items carry the capacity in effect; validators do not.
+
+#[sqlx::test]
+async fn bus_items_show_the_capacity_in_effect_and_validator_items_do_not(pool: PgPool) {
+    let admin = admin(&pool).await;
+    let created = admin.register("bus-07", "bus").await;
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(
+        (&created.json["capacity"], &created.json["seated"]),
+        (&json!(136), &json!(54))
+    );
+    let validator = admin.register("validator-07", "validator").await;
+    assert_eq!(validator.status, StatusCode::CREATED);
+    assert!(validator.json.get("capacity").is_none() && validator.json.get("seated").is_none());
+
+    let changed = admin
+        .api
+        .call(
+            "PUT",
+            "/api/v1/admin/devices/bus-07/capacity",
+            &[("authorization", &admin.auth)],
+            Some(json!({"capacity": 100, "seated": 40})),
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.json);
+    // A disabled bus still shows its capacity.
+    let disabled = admin
+        .api
+        .post(
+            "/api/v1/admin/devices/bus-07/disable",
+            &[("authorization", &admin.auth)],
+            json!(null),
+        )
+        .await;
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT);
+
+    let list = admin.list().await;
+    assert_eq!(list.status, StatusCode::OK);
+    let item = |id: &str| {
+        list.json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == json!(id))
+            .cloned()
+            .unwrap()
+    };
+    let bus = item("bus-07");
+    assert_eq!(
+        (&bus["capacity"], &bus["seated"], &bus["disabled"]),
+        (&json!(100), &json!(40), &json!(true))
+    );
+    let validator = item("validator-07");
+    assert!(validator.get("capacity").is_none() && validator.get("seated").is_none());
 }

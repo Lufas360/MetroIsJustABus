@@ -240,3 +240,31 @@ fn staff_audit_events_name_the_account_its_role_and_the_subject() {
     assert_eq!(event.before, None);
     assert_eq!(event.after.unwrap()["item_kind"], json!("stop"));
 }
+
+// Feature 012 (T005): `bus_capacity_changed`, copied from the 013 table row added by 012.
+
+/// The `audit_log.kind` CHECK, `^[a-z][a-z_]{2,63}$`, without a regex crate.
+fn matches_the_kind_pattern(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && (3..=64).contains(&name.len())
+        && chars.all(|c| c.is_ascii_lowercase() || c == '_')
+}
+
+#[test]
+fn a_capacity_change_names_the_bus_and_records_both_values() {
+    let event = SecurityEvent::bus_capacity_changed(id(1), "bus-07", (136, 54), (100, 40));
+    assert_eq!(event.kind, SecurityEventKind::BusCapacityChanged);
+    assert_eq!(event.actor, Some(id(1).to_string()));
+    assert_eq!(event.actor_role, Some(Role::Admin));
+    assert_eq!(event.subject.as_deref(), Some("bus-07"));
+    assert_eq!(event.before, Some(json!({"capacity": 136, "seated": 54})));
+    assert_eq!(event.after, Some(json!({"capacity": 100, "seated": 40})));
+    let name = serde_json::to_value(event.kind).unwrap();
+    assert_eq!(name, json!("bus_capacity_changed"));
+    assert!(matches_the_kind_pattern(name.as_str().unwrap()));
+    // The helper itself refuses what the CHECK refuses.
+    for bad in ["Bus_capacity", "bu", "bus-capacity", "_bus"] {
+        assert!(!matches_the_kind_pattern(bad), "{bad}");
+    }
+}
