@@ -134,5 +134,9 @@ below are extra decisions, not entries in the shared decision log. Affected-owne
   `RetryScheduled`.
 - The 002 access-matrix owner must review the exact `/read` endpoint and the passenger-only
   session-verification rule. The 009 owner should review the cursor/SSE client contract.
+- `notifications` verifies bearer sessions independently and has a committed development
+  fallback for `AUTH_SESSION_SECRET`. Therefore its `APP_ENV=production` guard must reject an
+  unset or development-default secret before connecting to PostgreSQL or NATS; core-api's guard
+  cannot protect this independently deployable service (AUTH-016, NFR-10).
 
 No behavior implementation, tests, builds, or owner approvals are claimed by this research.

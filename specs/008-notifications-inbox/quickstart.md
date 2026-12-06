@@ -66,6 +66,17 @@ claimed as run.
     query/body account id can widen access. Keep an authenticated stream open through token
     expiry; verify it emits `auth_expired` and closes, then verify the client stops retrying and
     enters the existing sign-in flow.
+18. **Blue-green consumer and quarantine**: with the blue notifications process consuming the
+    existing durable, start green against the same PostgreSQL and NATS data layer. Verify the
+    append-only anomaly migration applies, green updates the existing durable's delivery limit
+    in place without resetting its delivery state, an invalid event is stored once and
+    acknowledged only after commit, and a later valid event is processed while both colors
+    overlap. Roll back to blue and verify the shared durable and anomaly row remain. This is a
+    proposed validation scenario; it is not claimed to have been run.
+19. **Production secret guard**: start notifications with `APP_ENV=production` and either omit
+    `AUTH_SESSION_SECRET` or set it to the development default, while PostgreSQL and NATS are
+    unreachable. The process must exit on the configuration error before attempting either
+    dependency connection.
 
 ## Checks
 

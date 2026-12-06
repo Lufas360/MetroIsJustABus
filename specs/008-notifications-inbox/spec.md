@@ -247,6 +247,9 @@ verify only the owner receives notices for `Renewed` and `Expired`.
   present `delay_minutes` as the current delay, MUST include the start date for a future
   disruption, and MUST say a closed or dismissed disruption "no longer applies" (FR-34,
   proposed D-20, NFR-11).
+- **FR-008-17**: When `APP_ENV=production`, the notifications service MUST refuse to start if
+  `AUTH_SESSION_SECRET` is unset or equals its development default. It MUST do so before
+  connecting to PostgreSQL or NATS, independently of core-api (AUTH-016, NFR-10).
 
 ### Non-Goals
 
@@ -294,6 +297,8 @@ verify only the owner receives notices for `Renewed` and `Expired`.
   sequence order, so the late-visible row remains retrievable after the earlier commit's cursor.
 - **SC-009**: A dropped SSE frame is recovered while the stream remains open; token expiry closes
   the stream and an expired reconnect returns `401` without client retries.
+- **SC-010**: With `APP_ENV=production` and no `AUTH_SESSION_SECRET`, or with its development
+  default, the notifications process exits before attempting PostgreSQL or NATS connections.
 
 ## Assumptions and Dependencies
 
