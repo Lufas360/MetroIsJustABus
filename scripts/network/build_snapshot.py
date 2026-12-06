@@ -147,6 +147,7 @@ def build_geometry(config, data, relations, reporter):
                 )
 
     lines = []
+    line_colours = config.get("line_colours", {})
     for line in sorted({p.line for p in data.patterns}):
         name = config["line_names"].get(line)
         if name is None:
@@ -157,7 +158,8 @@ def build_geometry(config, data, relations, reporter):
                 netex.SOURCE_ID,
             )
             name = line
-        lines.append({"id": line, "code": line, "name": name, "color": data.colours.get(line, "")})
+        colour = line_colours.get(line, data.colours.get(line, ""))
+        lines.append({"id": line, "code": line, "name": name, "color": colour})
     return (
         lines,
         sorted(stops, key=lambda s: s["id"]),
