@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use contracts::{
     Envelope, Event,
     telemetry::{
-        PositionReport, StopEvent, StopEventKind, TelemetryMessage, VehicleStatus,
+        PassengerCount, PositionReport, StopEvent, StopEventKind, TelemetryMessage, VehicleStatus,
         VehicleStatusReport,
     },
 };
@@ -115,6 +115,55 @@ pub fn stop_event(
 
 pub fn stop_bytes(event: StopEvent) -> Vec<u8> {
     envelope(&TelemetryMessage::Stop(event.clone()), event)
+}
+
+/// A door count (012 T009): `boarded` and `alighted` are the people counted at that stop.
+pub fn passenger_count(
+    vehicle: &str,
+    trip: &str,
+    stop: &str,
+    boarded: u32,
+    alighted: u32,
+    recorded_at: DateTime<Utc>,
+    sequence: u64,
+) -> PassengerCount {
+    PassengerCount {
+        vehicle_id: vehicle.to_owned(),
+        trip_id: trip.to_owned(),
+        stop_id: stop.to_owned(),
+        boarded,
+        alighted,
+        recorded_at,
+        sequence,
+    }
+}
+
+/// The envelope the gateway publishes for a count, like [`stop_bytes`].
+pub fn count_bytes(count: PassengerCount) -> Vec<u8> {
+    envelope(&TelemetryMessage::PassengerCount(count.clone()), count)
+}
+
+/// Stores a capacity change of bus `device` (created if needed) directly, with a known
+/// `effective_from`, as `PUT /api/v1/admin/devices/{id}/capacity` would (012 T009).
+pub async fn insert_capacity(
+    pool: &PgPool,
+    device: &str,
+    capacity: i32,
+    seated: i32,
+    effective_from: DateTime<Utc>,
+) {
+    super::ensure_bus(pool, device).await;
+    sqlx::query(
+        "INSERT INTO bus_capacity_changes (device_id, capacity, seated, effective_from, changed_by)
+         VALUES ($1, $2, $3, $4, '00000000-0000-0000-0000-000000000001')",
+    )
+    .bind(device)
+    .bind(capacity)
+    .bind(seated)
+    .bind(effective_from)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 /// An envelope whose id is not `UUIDv5(vehicle_id:sequence)`.
@@ -312,4 +361,86 @@ pub async fn delay_log(pool: &PgPool) -> Vec<(String, String, Option<i32>, Optio
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+pub mod occupancy {
+    //! 012: calls the count handler and reads the occupancy tables (T009).
+    use chrono::{DateTime, Utc};
+    use core_api::{live::consumer::Outcome, occupancy::consumer::handle_count};
+    use sqlx::PgPool;
+
+    use super::run::ACTIVE;
+
+    /// Sends one count through the handler; panics on a transient error.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_count(
+        pool: &PgPool,
+        vehicle: &str,
+        sequence: u64,
+        trip: &str,
+        stop: &str,
+        boarded: u32,
+        alighted: u32,
+        recorded_at: DateTime<Utc>,
+    ) -> Outcome {
+        let bytes = super::count_bytes(super::passenger_count(
+            vehicle,
+            trip,
+            stop,
+            boarded,
+            alighted,
+            recorded_at,
+            sequence,
+        ));
+        handle_count(pool, ACTIVE, &bytes).await.unwrap()
+    }
+
+    /// A `trip_occupancy` row without its `updated_at`.
+    #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+    pub struct Summary {
+        pub first_recorded_at: DateTime<Utc>,
+        pub capacity: i32,
+        pub seated: i32,
+        pub raw_count: i64,
+        pub out_of_range: bool,
+        pub flagged_counts: i32,
+        pub count_events: i32,
+        pub last_recorded_at: DateTime<Utc>,
+        pub last_sequence: i64,
+    }
+
+    pub async fn summary(pool: &PgPool, trip: &str, vehicle: &str) -> Option<Summary> {
+        sqlx::query_as(
+            "SELECT first_recorded_at, capacity, seated, raw_count, out_of_range, flagged_counts,
+                    count_events, last_recorded_at, last_sequence
+             FROM trip_occupancy WHERE dated_trip_id = $1 AND vehicle_id = $2",
+        )
+        .bind(trip)
+        .bind(vehicle)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+    }
+
+    /// Every `trip_occupancy` row as text, without `updated_at`, in key order.
+    pub async fn occupancy_dump(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT (to_jsonb(o) - 'updated_at')::text FROM trip_occupancy o
+             ORDER BY dated_trip_id, vehicle_id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    /// `(vehicle_id, sequence, dated_trip_id, unmatched_reason)` of every stored count.
+    pub async fn stored_counts(pool: &PgPool) -> Vec<(String, i64, String, Option<String>)> {
+        sqlx::query_as(
+            "SELECT vehicle_id, sequence, dated_trip_id, unmatched_reason FROM passenger_counts
+             ORDER BY vehicle_id, sequence",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
 }

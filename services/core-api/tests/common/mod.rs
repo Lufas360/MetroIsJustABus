@@ -338,3 +338,195 @@ pub async fn buy(api: &Api, token: &str, key: Uuid, ticket_type_id: &str, card: 
     )
     .await
 }
+
+// Feature 007: tickets, validators and tokens for the validation tests.
+
+/// An issued ticket, with the issue time in whole Unix seconds as the QR token carries it.
+#[derive(Debug, Clone, Copy)]
+pub struct Ticket {
+    pub id: Uuid,
+    pub issued_at: i64,
+}
+
+/// Inserts an issued single ride for `account` without going through the purchase saga.
+pub async fn insert_ticket(pool: &PgPool, account: Uuid) -> Ticket {
+    let order = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO orders (id, account_id, ticket_type_id, amount_cents, currency,
+                             request_fingerprint, state, charge_id)
+         VALUES ($1, $2, 'single-ride', 150, 'EUR', $3, 'issued', $4)",
+    )
+    .bind(order)
+    .bind(account)
+    .bind(order.as_bytes().to_vec())
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .unwrap();
+    let id = Uuid::new_v4();
+    let issued_at: i64 = sqlx::query_scalar(
+        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id)
+         VALUES ($1, $2, $3, 'single-ride')
+         RETURNING floor(extract(epoch FROM issued_at))::bigint",
+    )
+    .bind(id)
+    .bind(order)
+    .bind(account)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    Ticket { id, issued_at }
+}
+
+/// A bus device (no key), if it does not exist yet.
+pub async fn ensure_bus(pool: &PgPool, id: &str) {
+    sqlx::query(
+        "INSERT INTO devices (id, device_type, name) VALUES ($1, 'bus', $1) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A validator linked to `bus` (created if needed) with the device key `key`.
+pub async fn linked_validator(pool: &PgPool, id: &str, bus: &str, key: &str) {
+    ensure_bus(pool, bus).await;
+    sqlx::query(
+        "INSERT INTO devices (id, device_type, name, bus_device_id) VALUES ($1, 'validator', $1, $2)",
+    )
+    .bind(id)
+    .bind(bus)
+    .execute(pool)
+    .await
+    .unwrap();
+    insert_key(pool, id, key).await;
+}
+
+/// The token `core-api` signs for `ticket` under the development secret.
+pub fn token_for(ticket: &Ticket) -> String {
+    core_api::qr::sign(
+        core_api::bootstrap::DEV_QR_SIGNING_SECRET.as_bytes(),
+        ticket.id,
+        ticket.issued_at,
+    )
+}
+
+/// `POST /api/v1/validations` as the validator holding `key`.
+pub async fn validate(api: &Api, key: &str, idempotency: Uuid, token: &str) -> Reply {
+    api.post(
+        "/api/v1/validations",
+        &[
+            ("x-device-key", key),
+            ("idempotency-key", &idempotency.to_string()),
+        ],
+        serde_json::json!({ "token": token }),
+    )
+    .await
+}
+
+// Feature 011: monthly passes and their renewal state for the renewal tests.
+
+/// A monthly pass inserted without going through the purchase saga: an issued order, a
+/// ticket whose first period ends at `period_end(issued_at, 1)` and its renewal row, due
+/// from that instant. `card` is the card kept for renewal (`None` means renewal is off).
+pub async fn seed_pass(
+    pool: &PgPool,
+    account: Uuid,
+    card: Option<&str>,
+    issued_at: chrono::DateTime<chrono::Utc>,
+) -> Uuid {
+    let order = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO orders (id, account_id, ticket_type_id, amount_cents, currency,
+                             request_fingerprint, state, charge_id)
+         VALUES ($1, $2, 'monthly-pass', 3000, 'EUR', $3, 'issued', $4)",
+    )
+    .bind(order)
+    .bind(account)
+    .bind(order.as_bytes().to_vec())
+    .bind(Uuid::new_v4())
+    .execute(pool)
+    .await
+    .unwrap();
+    let end = core_api::passes::period::period_end(issued_at, 1);
+    let ticket = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id, issued_at, valid_until)
+         VALUES ($1, $2, $3, 'monthly-pass', $4, $5)",
+    )
+    .bind(ticket)
+    .bind(order)
+    .bind(account)
+    .bind(issued_at)
+    .bind(end)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO pass_renewals (ticket_id, account_id, anchor_at, period_no, period_end,
+                                    status, renewal_enabled, card_number, next_attempt_at)
+         VALUES ($1, $2, $3, 1, $4, 'active', $5, $6, $4)",
+    )
+    .bind(ticket)
+    .bind(account)
+    .bind(issued_at)
+    .bind(end)
+    .bind(card.is_some())
+    .bind(card)
+    .execute(pool)
+    .await
+    .unwrap();
+    ticket
+}
+
+/// The stored renewal state of one pass.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct PassSnapshot {
+    pub status: String,
+    pub period_no: i32,
+    pub period_end: chrono::DateTime<chrono::Utc>,
+    pub attempt: i32,
+    pub renewal_enabled: bool,
+    pub card: Option<String>,
+    pub first_failed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub grace_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub next_attempt_at: chrono::DateTime<chrono::Utc>,
+    pub valid_until: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+pub async fn pass_snapshot(pool: &PgPool, ticket: Uuid) -> PassSnapshot {
+    sqlx::query_as::<_, PassSnapshot>(
+        "SELECT p.status, p.period_no, p.period_end, p.attempt, p.renewal_enabled,
+                p.card_number AS card, p.first_failed_at, p.grace_ends_at, p.next_attempt_at,
+                t.valid_until
+         FROM pass_renewals p JOIN tickets t ON t.id = p.ticket_id WHERE p.ticket_id = $1",
+    )
+    .bind(ticket)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The `core.v1.pass.renewal` envelopes in the outbox, oldest first.
+pub async fn renewal_events(pool: &PgPool) -> Vec<Value> {
+    sqlx::query_scalar::<_, Value>(
+        "SELECT payload FROM outbox WHERE subject = 'core.v1.pass.renewal'
+         ORDER BY created_at, id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The states of a pass's renewal attempts ordered by attempt, as `(period, attempt, state)`.
+pub async fn attempts(pool: &PgPool, ticket: Uuid) -> Vec<(i32, i32, String)> {
+    sqlx::query_as(
+        "SELECT period_no, attempt, state FROM renewal_attempts WHERE ticket_id = $1
+         ORDER BY period_no, attempt",
+    )
+    .bind(ticket)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}

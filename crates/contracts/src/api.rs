@@ -65,6 +65,10 @@ pub struct LiveTrip {
     /// `recorded_at` of the stop event the delay came from.
     pub delay_recorded_at: Option<DateTime<Utc>>,
     pub activated_at: DateTime<Utc>,
+    /// Coarse level of the trip's current vehicle; null when unknown. Added by 012
+    /// (`specs/012-occupancy/contracts/http-api.md`); defaults to null when absent (OCC-015).
+    #[serde(default)]
+    pub occupancy_level: Option<OccupancyLevel>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +143,156 @@ pub struct TripEnded {
     pub ended_reason: TripEndReason,
 }
 
+// Occupancy (feature 012, `specs/012-occupancy/contracts/http-api.md`). Passenger-facing bodies
+// carry no count, capacity, seated places or anomaly flag (OCC-009).
+
+/// `503` error value of the occupancy routes when the database cannot be read.
+pub const OCCUPANCY_UNAVAILABLE: &str = "occupancy_unavailable";
+
+/// Coarse level of a raw count against a capacity (OCC-008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OccupancyLevel {
+    Low,
+    Medium,
+    Full,
+}
+
+/// `GET /api/v1/trips/{id}/occupancy`, `{id}` a dated trip id (OCC-009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TripOccupancy {
+    pub dated_trip_id: String,
+    /// Active in 004's sense (LIV-019).
+    pub active: bool,
+    /// Null when not active, or active with unknown occupancy.
+    pub level: Option<OccupancyLevel>,
+    /// `recorded_at` of the latest count of the current vehicle; null with `level`.
+    pub as_of: Option<DateTime<Utc>>,
+}
+
+/// `GET /api/v1/admin/occupancy` item: an active trip's exact state (OCC-010).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffTripOccupancy {
+    pub dated_trip_id: String,
+    pub line_id: String,
+    /// The trip's current vehicle.
+    pub vehicle_id: String,
+    /// Null when unknown: the current vehicle has no count on the trip yet.
+    pub raw_count: Option<i64>,
+    /// Used by the trip (OCC-012); null with `raw_count`.
+    pub capacity: Option<i32>,
+    pub seated: Option<i32>,
+    pub level: Option<OccupancyLevel>,
+    /// `raw_count < 0` or `raw_count > capacity`.
+    pub out_of_range: bool,
+    /// Of the current vehicle on this trip.
+    pub flagged_counts: i32,
+    pub last_recorded_at: Option<DateTime<Utc>>,
+}
+
+/// `GET /api/v1/admin/occupancy/trips/{dated_trip_id}`: any trip with a stored count (OCC-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffTripHistory {
+    pub dated_trip_id: String,
+    pub active: bool,
+    /// Null when the trip never became active.
+    pub current_vehicle_id: Option<String>,
+    /// Ordered by `first_recorded_at`.
+    pub buses: Vec<BusOnTrip>,
+    pub unmatched: Vec<UnmatchedCount>,
+}
+
+/// One bus's counts on a trip, from zero (OCC-002).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusOnTrip {
+    pub vehicle_id: String,
+    pub capacity: i32,
+    pub seated: i32,
+    pub first_recorded_at: DateTime<Utc>,
+    pub raw_count: i64,
+    pub level: OccupancyLevel,
+    pub out_of_range: bool,
+    pub flagged_counts: i32,
+    /// Recorded order: `recorded_at`, then `sequence` (OCC-004).
+    pub counts: Vec<CountRow>,
+}
+
+/// One matched count with the values derived from its recorded place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountRow {
+    pub stop_id: String,
+    pub boarded: i64,
+    pub alighted: i64,
+    pub count_after: i64,
+    pub flagged: bool,
+    pub recorded_at: DateTime<Utc>,
+    pub sequence: i64,
+}
+
+/// A stored count that matched no trip or stop (OCC-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmatchedCount {
+    pub vehicle_id: String,
+    pub stop_id: String,
+    pub boarded: i64,
+    pub alighted: i64,
+    pub recorded_at: DateTime<Utc>,
+    pub sequence: i64,
+    pub reason: String,
+}
+
+/// `GET` and `PUT /api/v1/admin/devices/{id}/capacity` (OCC-012, OCC-013).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusCapacity {
+    pub device_id: String,
+    pub capacity: i32,
+    pub seated: i32,
+    /// True when no change was ever saved (136 / 54).
+    pub default: bool,
+    /// Newest first.
+    pub changes: Vec<CapacityChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapacityChange {
+    pub capacity: i32,
+    pub seated: i32,
+    pub effective_from: DateTime<Utc>,
+    pub changed_by: Uuid,
+}
+
+/// `PUT /api/v1/admin/devices/{id}/capacity` body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapacityInput {
+    pub capacity: i32,
+    pub seated: i32,
+}
+
+/// `GET /api/v1/admin/occupancy/report` (OCC-018, stretch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OccupancyReport {
+    pub service_date: chrono::NaiveDate,
+    pub line_id: Option<String>,
+    pub trips: Vec<ReportTrip>,
+    pub unattributed: Vec<UnattributedBus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportTrip {
+    pub dated_trip_id: String,
+    pub line_id: String,
+    pub boardings: i64,
+    pub validated_journeys: i64,
+    /// `boardings - validated_journeys`.
+    pub difference: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnattributedBus {
+    pub bus_id: String,
+    pub validations: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -208,6 +362,7 @@ mod tests {
             delay_seconds: None,
             delay_recorded_at: None,
             activated_at: "2026-11-16T08:00:00Z".parse().unwrap(),
+            occupancy_level: None,
         };
         let detail = LiveTripDetail {
             trip: trip.clone(),
@@ -228,7 +383,7 @@ mod tests {
                 "trip": {
                     "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1",
                     "vehicle_id": "bus-01", "delay_seconds": null, "delay_recorded_at": null,
-                    "activated_at": "2026-11-16T08:00:00Z"
+                    "activated_at": "2026-11-16T08:00:00Z", "occupancy_level": null
                 },
                 "state": "ended",
                 "ended_reason": "vehicle_moved_on",
@@ -254,6 +409,313 @@ mod tests {
         ] {
             assert_eq!(TripEndReason::parse(reason.as_str()), Some(reason));
         }
+    }
+
+    // Feature 012 (T004): the occupancy bodies of `specs/012-occupancy/contracts/http-api.md`.
+
+    /// Keys no passenger-facing body or live event may contain (OCC-009, SC-003).
+    const FORBIDDEN_KEYS: [&str; 6] = [
+        "raw_count",
+        "capacity",
+        "seated",
+        "out_of_range",
+        "flagged",
+        "flagged_counts",
+    ];
+
+    fn keys_of(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    found.push(key.clone());
+                    keys_of(inner, found);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| keys_of(item, found)),
+            _ => {}
+        }
+    }
+
+    fn assert_no_forbidden_key(value: &Value) {
+        let mut keys = Vec::new();
+        keys_of(value, &mut keys);
+        for key in FORBIDDEN_KEYS {
+            assert!(!keys.iter().any(|k| k == key), "{key} in {value}");
+        }
+    }
+
+    fn round_trip<T>(value: &T, expected: Value)
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        assert_eq!(serde_json::to_value(value).unwrap(), expected);
+        assert_eq!(&serde_json::from_value::<T>(expected).unwrap(), value);
+    }
+
+    fn time(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn occupancy_levels_are_snake_case() {
+        for (level, name) in [
+            (OccupancyLevel::Low, "low"),
+            (OccupancyLevel::Medium, "medium"),
+            (OccupancyLevel::Full, "full"),
+        ] {
+            round_trip(&level, json!(name));
+        }
+        assert!(serde_json::from_value::<OccupancyLevel>(json!("empty")).is_err());
+        assert_eq!(OCCUPANCY_UNAVAILABLE, "occupancy_unavailable");
+    }
+
+    #[test]
+    fn passenger_and_staff_occupancy_bodies_round_trip() {
+        round_trip(
+            &TripOccupancy {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                active: true,
+                level: Some(OccupancyLevel::Medium),
+                as_of: Some(time("2026-11-16T08:05:00Z")),
+            },
+            json!({
+                "dated_trip_id": "S1-out.wd.1@2026-11-16", "active": true, "level": "medium",
+                "as_of": "2026-11-16T08:05:00Z"
+            }),
+        );
+        round_trip(
+            &TripOccupancy {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                active: false,
+                level: None,
+                as_of: None,
+            },
+            json!({
+                "dated_trip_id": "S1-out.wd.1@2026-11-16", "active": false, "level": null,
+                "as_of": null
+            }),
+        );
+        round_trip(
+            &StaffTripOccupancy {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                line_id: "S1".into(),
+                vehicle_id: "bus-01".into(),
+                raw_count: Some(140),
+                capacity: Some(136),
+                seated: Some(54),
+                level: Some(OccupancyLevel::Full),
+                out_of_range: true,
+                flagged_counts: 1,
+                last_recorded_at: Some(time("2026-11-16T08:05:00Z")),
+            },
+            json!({
+                "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1", "vehicle_id": "bus-01",
+                "raw_count": 140, "capacity": 136, "seated": 54, "level": "full",
+                "out_of_range": true, "flagged_counts": 1,
+                "last_recorded_at": "2026-11-16T08:05:00Z"
+            }),
+        );
+        round_trip(
+            &StaffTripOccupancy {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                line_id: "S1".into(),
+                vehicle_id: "bus-01".into(),
+                raw_count: None,
+                capacity: None,
+                seated: None,
+                level: None,
+                out_of_range: false,
+                flagged_counts: 0,
+                last_recorded_at: None,
+            },
+            json!({
+                "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1", "vehicle_id": "bus-01",
+                "raw_count": null, "capacity": null, "seated": null, "level": null,
+                "out_of_range": false, "flagged_counts": 0, "last_recorded_at": null
+            }),
+        );
+    }
+
+    #[test]
+    fn the_trip_history_round_trips() {
+        round_trip(
+            &StaffTripHistory {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                active: false,
+                current_vehicle_id: Some("bus-01".into()),
+                buses: vec![BusOnTrip {
+                    vehicle_id: "bus-01".into(),
+                    capacity: 136,
+                    seated: 54,
+                    first_recorded_at: time("2026-11-16T08:00:00Z"),
+                    raw_count: -2,
+                    level: OccupancyLevel::Low,
+                    out_of_range: true,
+                    flagged_counts: 1,
+                    counts: vec![CountRow {
+                        stop_id: "s1-a".into(),
+                        boarded: 0,
+                        alighted: 2,
+                        count_after: -2,
+                        flagged: true,
+                        recorded_at: time("2026-11-16T08:00:00Z"),
+                        sequence: 7,
+                    }],
+                }],
+                unmatched: vec![UnmatchedCount {
+                    vehicle_id: "bus-01".into(),
+                    stop_id: "nowhere".into(),
+                    boarded: 3,
+                    alighted: 0,
+                    recorded_at: time("2026-11-16T08:01:00Z"),
+                    sequence: 8,
+                    reason: "unknown_stop".into(),
+                }],
+            },
+            json!({
+                "dated_trip_id": "S1-out.wd.1@2026-11-16", "active": false,
+                "current_vehicle_id": "bus-01",
+                "buses": [{
+                    "vehicle_id": "bus-01", "capacity": 136, "seated": 54,
+                    "first_recorded_at": "2026-11-16T08:00:00Z", "raw_count": -2, "level": "low",
+                    "out_of_range": true, "flagged_counts": 1,
+                    "counts": [{
+                        "stop_id": "s1-a", "boarded": 0, "alighted": 2, "count_after": -2,
+                        "flagged": true, "recorded_at": "2026-11-16T08:00:00Z", "sequence": 7
+                    }]
+                }],
+                "unmatched": [{
+                    "vehicle_id": "bus-01", "stop_id": "nowhere", "boarded": 3, "alighted": 0,
+                    "recorded_at": "2026-11-16T08:01:00Z", "sequence": 8, "reason": "unknown_stop"
+                }]
+            }),
+        );
+    }
+
+    #[test]
+    fn capacity_and_report_bodies_round_trip() {
+        let admin = Uuid::from_u128(1);
+        round_trip(
+            &BusCapacity {
+                device_id: "bus-01".into(),
+                capacity: 100,
+                seated: 40,
+                default: false,
+                changes: vec![CapacityChange {
+                    capacity: 100,
+                    seated: 40,
+                    effective_from: time("2026-11-16T07:00:00Z"),
+                    changed_by: admin,
+                }],
+            },
+            json!({
+                "device_id": "bus-01", "capacity": 100, "seated": 40, "default": false,
+                "changes": [{
+                    "capacity": 100, "seated": 40, "effective_from": "2026-11-16T07:00:00Z",
+                    "changed_by": admin.to_string()
+                }]
+            }),
+        );
+        round_trip(
+            &CapacityInput {
+                capacity: 100,
+                seated: 40,
+            },
+            json!({"capacity": 100, "seated": 40}),
+        );
+        assert!(serde_json::from_value::<CapacityInput>(json!({"capacity": 100})).is_err());
+        assert!(
+            serde_json::from_value::<CapacityInput>(json!({"capacity": 1.5, "seated": 0})).is_err()
+        );
+        round_trip(
+            &OccupancyReport {
+                service_date: "2026-11-16".parse().unwrap(),
+                line_id: None,
+                trips: vec![ReportTrip {
+                    dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                    line_id: "S1".into(),
+                    boardings: 15,
+                    validated_journeys: 12,
+                    difference: 3,
+                }],
+                unattributed: vec![UnattributedBus {
+                    bus_id: "bus-01".into(),
+                    validations: 2,
+                }],
+            },
+            json!({
+                "service_date": "2026-11-16", "line_id": null,
+                "trips": [{
+                    "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1", "boardings": 15,
+                    "validated_journeys": 12, "difference": 3
+                }],
+                "unattributed": [{"bus_id": "bus-01", "validations": 2}]
+            }),
+        );
+    }
+
+    #[test]
+    fn a_live_trip_from_004_without_the_level_still_deserialises() {
+        let trip: LiveTrip = serde_json::from_value(json!({
+            "dated_trip_id": "S1-out.wd.1@2026-11-16", "line_id": "S1", "vehicle_id": "bus-01",
+            "delay_seconds": null, "delay_recorded_at": null,
+            "activated_at": "2026-11-16T08:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(trip.occupancy_level, None);
+        let with_level = LiveTrip {
+            occupancy_level: Some(OccupancyLevel::Full),
+            ..trip
+        };
+        assert_eq!(
+            serde_json::to_value(&with_level).unwrap()["occupancy_level"],
+            "full"
+        );
+    }
+
+    #[test]
+    fn passenger_bodies_and_live_trips_carry_no_count_or_flag() {
+        let trip = LiveTrip {
+            dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+            line_id: "S1".into(),
+            vehicle_id: "bus-01".into(),
+            delay_seconds: Some(30),
+            delay_recorded_at: Some(time("2026-11-16T08:05:00Z")),
+            activated_at: time("2026-11-16T08:00:00Z"),
+            occupancy_level: Some(OccupancyLevel::Full),
+        };
+        assert_no_forbidden_key(&serde_json::to_value(&trip).unwrap());
+        assert_no_forbidden_key(
+            &serde_json::to_value(LiveSnapshot {
+                vehicles: vec![],
+                trips: vec![trip],
+            })
+            .unwrap(),
+        );
+        assert_no_forbidden_key(
+            &serde_json::to_value(TripOccupancy {
+                dated_trip_id: "S1-out.wd.1@2026-11-16".into(),
+                active: true,
+                level: Some(OccupancyLevel::Low),
+                as_of: Some(time("2026-11-16T08:05:00Z")),
+            })
+            .unwrap(),
+        );
+        // The scan itself finds a forbidden key when one is there.
+        let staff = serde_json::to_value(StaffTripOccupancy {
+            dated_trip_id: "x".into(),
+            line_id: "S1".into(),
+            vehicle_id: "bus-01".into(),
+            raw_count: Some(1),
+            capacity: Some(136),
+            seated: Some(54),
+            level: Some(OccupancyLevel::Low),
+            out_of_range: false,
+            flagged_counts: 0,
+            last_recorded_at: None,
+        })
+        .unwrap();
+        assert!(std::panic::catch_unwind(|| assert_no_forbidden_key(&staff)).is_err());
     }
 }
 
@@ -318,13 +780,71 @@ pub struct OrderResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-/// `GET /api/v1/tickets` item (FR-03). Validity and use state are added by feature 007.
+/// `GET /api/v1/tickets` item (FR-03). Use state of a single ride belongs to feature 007; the
+/// two optional fields are the pass fields of feature 011 (PAS-011), omitted for a single ride.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TicketResponse {
     pub ticket_id: Uuid,
     pub order_id: Uuid,
     pub ticket_type_id: String,
     pub issued_at: DateTime<Utc>,
+    /// UTC end of a pass's current validity: the paid period end, or the grace end while a
+    /// failed renewal is retried. Clients show Europe/Lisbon time (NFR-11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valid_until: Option<DateTime<Utc>>,
+    /// Present only for a monthly pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal: Option<RenewalView>,
+}
+
+/// What a ticket type is (FR-18, 011 research R1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketKind {
+    /// One journey, valid 60 minutes from its first validation (007).
+    #[default]
+    SingleRide,
+    /// A pass with a fixed number of days from its issue.
+    PassDays,
+    /// An auto-renewing pass of one calendar month.
+    PassMonthly,
+}
+
+/// Where a monthly pass is in its renewal (011 data model).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalStatus {
+    Active,
+    Grace,
+    Expired,
+}
+
+/// Why the last charge of the current period did not extend the pass (PAS-015): a distinct,
+/// non-sensitive reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalFailure {
+    /// The card was declined, or no charge was ever recorded for the attempt.
+    Declined,
+    /// The outcome of a charge is not known yet; nothing has been granted.
+    Unknown,
+}
+
+/// The renewal state of a monthly pass. Never carries a card, a charge id or an attempt key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenewalView {
+    /// False once the passenger cancelled; never true again.
+    pub enabled: bool,
+    pub status: RenewalStatus,
+    /// The last attempt number in the current period, 0 to 4.
+    pub attempt: u8,
+    /// When the next step is due; `None` once expired.
+    pub next_attempt_at: Option<DateTime<Utc>>,
+    /// Set only while `status` is `grace`.
+    pub grace_ends_at: Option<DateTime<Utc>>,
+    /// Present only after a charge of the current period failed or is still unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_failure: Option<RenewalFailure>,
 }
 
 /// `GET /api/v1/ticket-types` item (FR-18). Prices are in cents.
@@ -334,4 +854,7 @@ pub struct TicketTypeResponse {
     pub name: String,
     pub price_cents: i64,
     pub currency: String,
+    /// Added by feature 011; an older payload without it reads as a single ride.
+    #[serde(default)]
+    pub kind: TicketKind,
 }

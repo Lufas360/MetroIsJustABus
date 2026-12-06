@@ -2,8 +2,9 @@
 //! transition is one guarded `UPDATE ... WHERE state = <expected>`, so a step that lost a
 //! race changes zero rows and is safe to repeat after a crash. Only one actor works on an
 //! order at a time, through a lease (research R4), and the provider is idempotent on the
-//! key as a second line of defence. The card number exists only inside [`advance`], for
-//! the provider call: it is never stored or logged.
+//! key as a second line of defence. The card number is never logged; it is stored only for
+//! an open monthly-pass order (and then its renewal row) so the pass can renew (011
+//! research R3).
 
 use std::time::Duration;
 
@@ -17,9 +18,11 @@ use contracts::{
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use sqlx::PgPool;
+use sqlx::Row;
 use uuid::Uuid;
 
 use super::payment::ChargeOutcome;
+use crate::passes::period;
 use crate::{AppState, http::is_unique_violation, outbox};
 
 /// Namespace of the deterministic `core.v1.ticket.issued` event ids: the event id is the
@@ -177,13 +180,28 @@ pub async fn create_or_load(
     ticket_type_id: &str,
     fingerprint: &[u8],
 ) -> Result<Created, sqlx::Error> {
+    create_or_load_with_card(db, account_id, key, ticket_type_id, fingerprint, None).await
+}
+
+/// [`create_or_load`] that also keeps `card_number` on the order when the type is a monthly
+/// pass, in the same statement, so a crash can never leave a monthly order without the card
+/// its renewal needs (011 research R3). Other types never keep a card.
+pub async fn create_or_load_with_card(
+    db: &PgPool,
+    account_id: Uuid,
+    key: Uuid,
+    ticket_type_id: &str,
+    fingerprint: &[u8],
+    card_number: Option<&str>,
+) -> Result<Created, sqlx::Error> {
     if let Some(row) = load(db, key).await? {
         return Ok(classify(row, account_id, fingerprint));
     }
     let inserted = sqlx::query(
         "INSERT INTO orders (id, account_id, ticket_type_id, amount_cents, currency,
-                             request_fingerprint, state)
-         SELECT $1, $2, id, price_cents, currency, $4, 'pending'
+                             request_fingerprint, state, renewal_card)
+         SELECT $1, $2, id, price_cents, currency, $4, 'pending',
+                CASE WHEN kind = 'pass_monthly' THEN $5 END
          FROM ticket_types WHERE id = $3 AND active
          ON CONFLICT (id) DO NOTHING",
     )
@@ -191,6 +209,7 @@ pub async fn create_or_load(
     .bind(account_id)
     .bind(ticket_type_id)
     .bind(fingerprint)
+    .bind(card_number)
     .execute(db)
     .await?
     .rows_affected();
@@ -243,7 +262,8 @@ pub async fn transition(
 ) -> Result<bool, sqlx::Error> {
     let changed = sqlx::query(
         "UPDATE orders SET state = $3, charge_id = COALESCE($4, charge_id),
-                           failure_reason = $5, updated_at = now()
+                           failure_reason = $5, updated_at = now(),
+                           renewal_card = CASE WHEN $3 = 'failed' THEN NULL ELSE renewal_card END
          WHERE id = $1 AND state = $2",
     )
     .bind(id)
@@ -272,24 +292,33 @@ pub async fn issue(db: &PgPool, order: &OrderRow) -> Result<IssueOutcome, sqlx::
     let mut tx = db.begin().await?;
     let ticket_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO tickets (id, order_id, account_id, ticket_type_id) VALUES ($1, $2, $3, $4)
+         RETURNING issued_at",
     )
     .bind(ticket_id)
     .bind(order.id)
     .bind(order.account_id)
     .bind(&order.ticket_type_id)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await;
-    match inserted {
-        Ok(_) => {}
+    let issued_at: DateTime<Utc> = match inserted {
+        Ok(row) => row.try_get("issued_at")?,
         Err(error) if is_unique_violation(&error) => {
             tx.rollback().await?;
             return Ok(IssueOutcome::NotIssued);
         }
         Err(error) => return Err(error),
-    }
+    };
+    // The card the order kept for renewal, read under the row lock and given up below.
+    let card: Option<String> =
+        sqlx::query_scalar("SELECT renewal_card FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(order.id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
     let moved = sqlx::query(
-        "UPDATE orders SET state = 'issued', updated_at = now() WHERE id = $1 AND state = 'paid'",
+        "UPDATE orders SET state = 'issued', updated_at = now(), renewal_card = NULL
+         WHERE id = $1 AND state = 'paid'",
     )
     .bind(order.id)
     .execute(&mut *tx)
@@ -299,6 +328,7 @@ pub async fn issue(db: &PgPool, order: &OrderRow) -> Result<IssueOutcome, sqlx::
         tx.rollback().await?;
         return Ok(IssueOutcome::NotIssued);
     }
+    start_pass(&mut tx, order, ticket_id, issued_at, card.as_deref()).await?;
     // Same transaction as the ticket (NFR-09): a rolled-back issue publishes nothing.
     let event = Envelope::with_id(
         ticket_event_id(ticket_id),
@@ -413,4 +443,52 @@ async fn run_steps(
         issue(&state.db, &latest).await?;
     }
     Ok(Advance::Done)
+}
+
+/// Gives a pass its validity at issue and a monthly pass its renewal row, in the issue
+/// transaction (PAS-003, PAS-004, PAS-017). A single ride is left as it is: 007 decides its
+/// window from the first validation.
+async fn start_pass(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    order: &OrderRow,
+    ticket_id: Uuid,
+    issued_at: DateTime<Utc>,
+    card: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let kind: Option<(String, Option<i32>)> =
+        sqlx::query_as("SELECT kind, period_days FROM ticket_types WHERE id = $1")
+            .bind(&order.ticket_type_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let monthly = matches!(&kind, Some((kind, _)) if kind == "pass_monthly");
+    let valid_until = match &kind {
+        Some((kind, Some(days))) if kind == "pass_days" => Some(period::days_end(issued_at, *days)),
+        Some((kind, _)) if kind == "pass_monthly" => Some(period::period_end(issued_at, 1)),
+        _ => None,
+    };
+    let Some(valid_until) = valid_until else {
+        return Ok(());
+    };
+    sqlx::query("UPDATE tickets SET valid_until = $2 WHERE id = $1")
+        .bind(ticket_id)
+        .bind(valid_until)
+        .execute(&mut **tx)
+        .await?;
+    if monthly {
+        // Without a card the pass cannot renew; it then simply ends with its first period.
+        sqlx::query(
+            "INSERT INTO pass_renewals (ticket_id, account_id, anchor_at, period_no, period_end,
+                                        status, renewal_enabled, card_number, next_attempt_at)
+             VALUES ($1, $2, $3, 1, $4, 'active', $5, $6, $4)",
+        )
+        .bind(ticket_id)
+        .bind(order.account_id)
+        .bind(issued_at)
+        .bind(valid_until)
+        .bind(card.is_some())
+        .bind(card)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }

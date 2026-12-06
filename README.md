@@ -136,6 +136,43 @@ list entry (SC-002), and stops NATS and notifications to check that disruptions 
 and every event is published once NATS returns. Exit codes as for `live_e2e.py`. Until 008
 consumes disruption events, the inbox check stays not verified, so the expected exit code is 2.
 
+## Occupancy
+
+`core-api` derives occupancy from door counts only (feature 012, `specs/012-occupancy/`). It
+consumes `telemetry.v1.passenger_count.>` on its own durable, `core-api-occupancy` (deliver policy
+`All`), so a failing count never holds back positions or stop events. Each count is stored once
+and permanently, matched to its dated trip and stop, and each trip and bus is recomputed in
+recorded order, so delivery order does not change the result. A bus's capacity defaults to 136,
+of which 54 seated, until an administrator changes it; a trip uses the capacity in effect at its
+bus's first count. Routes:
+
+- `GET /api/v1/trips/{dated_trip_id}/occupancy` (public): `low`, `medium`, `full` or `null` for an
+  active trip, never a count. `LiveTrip` carries the same `occupancy_level`, so the trip list, the
+  trip detail and the `/api/v1/live` stream show it, and a `trip` event is sent when it changes.
+- `GET /api/v1/admin/occupancy` and `GET /api/v1/admin/occupancy/trips/{dated_trip_id}`
+  (operators and administrators): the exact count, capacity and sensor-anomaly flags of active
+  trips, and any trip's per-bus history.
+- `GET` and `PUT /api/v1/admin/devices/{id}/capacity` (administrators): the capacity and its
+  history; a change is audited (`bus_capacity_changed`). Bus items of `GET /api/v1/admin/devices`
+  also show `capacity` and `seated`.
+- `GET /api/v1/admin/occupancy/report?date=YYYY-MM-DD[&line=]` (operators and administrators):
+  boardings against validated journeys per trip, an indicator of fare evasion, not proof.
+
+End-to-end checks against a running stack; for a separate stack, export its project name as for
+`disruptions_e2e.py`:
+
+```sh
+python3 scripts/occupancy_e2e.py
+```
+
+It posts a stop event and counts through the gateway as `bus-03` (`OCC_E2E_VEHICLE`, with the key
+in `OCC_E2E_BUS_KEY`, never printed), checks the level on the live stream and the passenger route
+and records the time from a count to its `trip` event, stops `core-api` while counts are posted
+and checks each is stored once, and validates a ticket on a full bus. It stops the simulator while
+it runs and starts it again. Exit codes as for `live_e2e.py`. Do not demonstrate occupancy on a
+stack without 003's #55: a simulator that restarts its sequence reuses count identities, which
+are then taken as duplicates.
+
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these
@@ -148,7 +185,7 @@ are public in this repository). Set `SEED_DEV_IDENTITIES=false` to skip them.
 | operator | `operator@metro.test` | password `dev-operator-pass` |
 | admin | `admin@metro.test` | password `dev-admin-pass` |
 | bus device | `bus-01`, `bus-02`, `bus-03` | keys `dev-key-01`, `dev-key-02`, `dev-key-03` |
-| validator device | `validator-01` | key `dev-validator-key-01` |
+| validator device | `validator-01` (linked to `bus-01`) | key `dev-validator-key-01` |
 
 Sign in with `POST /api/v1/auth/login` and send the token as `Authorization: Bearer <token>`;
 devices send `X-Device-Key: <key>`. The session secret and the internal service token also
@@ -159,7 +196,8 @@ is in use; production creates its first administrator from `INITIAL_ADMIN_EMAIL`
 
 ## Ticket purchase
 
-`POST /api/v1/orders` buys a single ride (EUR 1.50, stored as 150 cents). The client sends an
+`POST /api/v1/orders` buys a single ride (EUR 1.50, stored as 150 cents), a 3-day pass (EUR 6.00)
+or a monthly pass (EUR 30.00; see "Passes and renewal" below). The client sends an
 `Idempotency-Key` UUID header and reuses it on every retry of the same purchase; the key is the
 order id and the payment charge key. `GET /api/v1/orders/{id}` shows an order's state,
 `GET /api/v1/tickets` lists the caller's tickets and `GET /api/v1/ticket-types` the prices. A
@@ -179,6 +217,29 @@ ticket. Contracts: `specs/006-ticket-purchase/contracts/`. Settings of `core-api
 recorded survives a restart and `core-api` finds it on the lookup. An order fails as
 `payment_not_recorded` only on a `404`. `core-api` starts without `payment-mock`; purchases
 answer `202` (outcome not yet known) until it is back.
+
+## Ticket QR and validation
+
+A passenger fetches the signed QR token of a ticket they own with
+`GET /api/v1/tickets/{id}/qr`. A validator device submits it with
+`POST /api/v1/validations` (an `Idempotency-Key` UUID header, reused on every retry) and gets
+`accepted` or `rejected` with a reason (`expired`, `used`, `invalid`, `unknown`). A single ride
+is valid for 60 minutes from its first validation; a later scan on another bus inside that
+window is an accepted transfer, and a rescan on the same bus within 2 minutes is the same
+validation. Validation is online only: when the database cannot decide, the answer is `503`
+and the validator shows "cannot validate" and retries with the same key. Exactly one of any
+number of concurrent scans is the first validation. Every decided request is recorded in an
+append-only table (triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`; as for the audit log this
+is **not** tamper-proof against a database administrator), and staff read it with
+`GET /api/v1/admin/validations` and `GET /api/v1/admin/validations/stats`. An administrator
+links a validator to a bus when registering it (`bus_id` on `POST /api/v1/admin/devices`); a
+validator with no bus is refused. A QR code can be photographed and shown by someone else: the
+60 minute window and the rescan rule bound the damage, they do not stop a copied code being
+shown first. There is no limit on rejected rows. Contracts: `specs/007-qr-validation/contracts/`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `QR_SIGNING_SECRET` | committed development default | HMAC key that signs the QR token of a ticket; at least 32 bytes, the default is refused when `APP_ENV=production`, and a changed secret makes every old token `invalid` until the passenger fetches a new one |
 
 ## Audit log
 
@@ -203,8 +264,8 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
   table owner, and a database administrator can drop the triggers or the table.
 - History visibility for operators and passengers (FR-46) is exposed by the features that
   produce it. `services/core-api/tests/history_visibility.rs` checks their access classes and
-  lists the producers that are not built yet (validations 007, disruptions 004 and 005,
-  occupancy 012, notifications 008) as pending, not passed.
+  lists the producers that are not built yet (disruptions 004 and 005, occupancy 012,
+  notifications 008) as pending, not passed; the validation history of feature 007 is checked.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -273,3 +334,35 @@ because the daemon is unavailable. GitHub Actions [CI/delivery run](https://gith
 and [documentation stack run](https://github.com/Lufas360/MetroIsJustABus/actions/runs/37443097413)
 passed Rust checks and container build, smoke, outage/recovery, and artifact checks.
 Development deployment was skipped on these PR runs. See `docs/evidence/ai-log.csv`.
+
+## Passes and renewal
+
+A 3-day pass (`3-day-pass`, 600 cents) is valid for 72 real hours from its purchase. A monthly
+pass (`monthly-pass`, 3000 cents) is valid for one Europe/Lisbon calendar month from its
+purchase and renews itself: when the period ends the renewal job in `core-api` charges the
+payment mock for the next month and extends the pass from the old end, with no gap. A declined
+charge keeps the pass valid for a grace period of 72 hours and is retried 24, 48 and 71 hours
+after the first failure; if every retry fails the pass expires. A renewal is only started
+within 24 hours after a period ended, so a long outage of the job expires the pass instead of
+charging for a month long past. An unknown payment outcome (timeout, lost response, provider
+down) grants nothing and is looked up by the charge's key later. `DELETE
+/api/v1/tickets/{id}/renewal` switches renewal off: the pass stays valid until the end of what
+was paid and nothing more is charged. Each outcome is one `core.v1.pass.renewal` event for
+notifications. `GET /api/v1/tickets` shows `valid_until` and, for a monthly pass, the renewal
+state. A validator accepts a valid pass for any number of journeys (the 007 rules, but no 60
+minute window) and rejects it as `expired` after its end. Contracts and decisions:
+`specs/011-passes-renewal/`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RENEWAL_INTERVAL_SECS` | `30` | period of the renewal job |
+| `RENEWAL_LEASE_SECS` | `15` | single-flight lease on one pass; must exceed `PAYMENT_TIMEOUT_MS` or `core-api` refuses to start |
+
+**Limit, stated plainly:** the payment mock accepts only a card number, so a monthly pass keeps
+the card number of its purchase in its renewal row (and in the open order until the ticket is
+issued). Only the published test card numbers exist here, so it is a public test value, it is
+not encrypted, and no response, event or log ever carries it; it is erased when renewal is
+cancelled, the pass expires or the purchase fails. With a real payment provider this design
+would have to be replaced by a provider token. Nothing here claims the renewal works against a
+deployed environment: it is checked by tests and by `scripts/passes_e2e.py` against a local
+Compose stack only.

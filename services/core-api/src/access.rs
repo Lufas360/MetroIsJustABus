@@ -17,7 +17,10 @@ use platform::{
     error, not_implemented,
 };
 
-use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase};
+use crate::{
+    AppState, accounts, audit, devices, disruptions, live, network, occupancy, passes, purchase,
+    validation,
+};
 
 pub struct Entry {
     pub method: &'static str,
@@ -78,7 +81,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/live", Access::Public, || get(live::handlers::live_stream)),
     entry("GET", "/api/v1/live/trips", Access::Public, || get(live::handlers::list_live_trips)),
     entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, || get(live::handlers::live_trip_detail)),
-    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, || get(occupancy::handlers::passenger)),
     // Accounts (FR-42)
     entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
     entry("POST", "/api/v1/auth/login", Access::Public, || post(accounts::login)),
@@ -89,10 +92,10 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/orders", PASSENGER, || post(purchase::create_order)),
     entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
     entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
-    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, todo_route!(get, "FR-23")),
-    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
+    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, || get(validation::ticket_qr)),
+    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, || delete(passes::cancel_renewal)),
     // Validators (FR-04, FR-24..28)
-    entry("POST", "/api/v1/validations", VALIDATOR, todo_route!(post, "FR-04")),
+    entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)
     // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
     // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
@@ -124,8 +127,13 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
     entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
     entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
-    entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
-    entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
+    entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
+    entry("GET", "/api/v1/admin/occupancy", STAFF, || get(occupancy::handlers::list_staff)),
+    // 012 (specs/012-occupancy/contracts/http-api.md, OCC-019): new rows, approved with the Plan
+    // gate's one approving review (H4); Miguel asked to check them (012 T001).
+    entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, || get(occupancy::handlers::trip_history)),
+    entry("GET", "/api/v1/admin/occupancy/report", STAFF, || get(occupancy::report::report)),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
     entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
@@ -138,6 +146,9 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, || post(devices::disable_device)),
     entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, || post(devices::issue_key)),
     entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, || post(devices::revoke_key)),
+    // 012 bus capacity (OCC-012..OCC-014, ASM-03): new rows, see the occupancy rows above.
+    entry("GET", "/api/v1/admin/devices/{id}/capacity", ADMIN, || get(occupancy::capacity::get_capacity)),
+    entry("PUT", "/api/v1/admin/devices/{id}/capacity", ADMIN, || put(occupancy::capacity::put_capacity)),
     // Internal, not proxied by nginx
     entry("POST", "/internal/v1/device-keys/verify", Access::Service, || post(devices::verify_key)),
 ];
@@ -273,8 +284,15 @@ mod tests {
         ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
+        ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
         ("GET", "/api/v1/admin/audit", "Ad"),
+        // 012 (access-matrix.md "core-api, new routes of 012"): approved with the Plan gate's
+        // one approving review (H4); Miguel asked to check them.
+        ("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", "Op"),
+        ("GET", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("PUT", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("GET", "/api/v1/admin/occupancy/report", "Op"),
     ];
 
     #[test]

@@ -649,3 +649,44 @@ async fn disruption_staff_changes_are_stored_and_read_back(pool: PgPool) {
         );
     }
 }
+
+/// 012 T011 (OCC-014): a `bus_capacity_changed` entry is stored with subject kind `device` and
+/// read back by the audit route with its `before` and `after`. The capacity route itself is
+/// 012's US5; here the entry is written through the sink as that route will write it.
+#[sqlx::test]
+async fn a_bus_capacity_change_is_stored_and_read_back(pool: PgPool) {
+    use contracts::auth::SecurityEvent;
+    use core_api::{audit::PgAuditSink, security_events::SecurityEventSink};
+
+    let setup = setup(&pool).await;
+    common::ensure_bus(&pool, "bus-07").await;
+    let mut tx = pool.begin().await.unwrap();
+    PgAuditSink
+        .record(
+            &mut tx,
+            SecurityEvent::bus_capacity_changed(setup.admin_id, "bus-07", (136, 54), (100, 40)),
+        )
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let rows = audit_rows_of(&pool, "bus_capacity_changed").await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].subject_kind.as_deref(), Some("device"));
+    assert_eq!(rows[0].subject_id.as_deref(), Some("bus-07"));
+    assert_eq!(rows[0].actor_role.as_deref(), Some("admin"));
+    let page = setup
+        .api
+        .get(
+            "/api/v1/admin/audit?kind=bus_capacity_changed",
+            &[("authorization", &setup.admin)],
+        )
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    let item = &page.json["items"][0];
+    assert_eq!(item["kind"], json!("bus_capacity_changed"));
+    assert_eq!(item["subject"]["kind"], json!("device"));
+    assert_eq!(item["subject"]["id"], json!("bus-07"));
+    assert_eq!(item["before"], json!({"capacity": 136, "seated": 54}));
+    assert_eq!(item["after"], json!({"capacity": 100, "seated": 40}));
+}
