@@ -100,6 +100,36 @@ pub struct PassRenewal {
     pub account_id: Uuid,
     pub attempt: u8,
     pub outcome: RenewalOutcome,
+    /// UTC time of the next charge. Set only for `retry_scheduled` (011 research R11). Added
+    /// after version 1 was drafted, so it is optional and the version stays 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt_at: Option<DateTime<Utc>>,
+}
+
+/// Namespace of the deterministic `core.v1.pass.renewal` event ids. Never change it.
+pub const PASS_EVENT_NAMESPACE: Uuid = Uuid::from_u128(0x6d65_7472_6f69_7361_6275_7300_0011_0001);
+
+/// The event id of one renewal decision: the same pass, period, attempt and outcome always
+/// give the same id, so a redelivered or repeated step is the same event (FR-35, PAS-009).
+pub fn pass_event_id(
+    ticket_id: Uuid,
+    period_no: u32,
+    attempt: u8,
+    outcome: RenewalOutcome,
+) -> Uuid {
+    let mut name = Vec::with_capacity(16 + 4 + 1 + 16);
+    name.extend_from_slice(ticket_id.as_bytes());
+    name.extend_from_slice(&period_no.to_be_bytes());
+    name.push(attempt);
+    name.extend_from_slice(
+        match outcome {
+            RenewalOutcome::Renewed => "renewed",
+            RenewalOutcome::RetryScheduled => "retry_scheduled",
+            RenewalOutcome::Expired => "expired",
+        }
+        .as_bytes(),
+    );
+    Uuid::new_v5(&PASS_EVENT_NAMESPACE, &name)
 }
 
 impl Event for PassRenewal {

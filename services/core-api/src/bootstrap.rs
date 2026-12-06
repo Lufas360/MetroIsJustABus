@@ -796,6 +796,140 @@ impl PurchaseConfig {
     }
 }
 
+/// Pass renewal settings read from the environment (feature 011, research R13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassConfig {
+    /// Period of the renewal job.
+    pub renewal_interval: Duration,
+    /// Single-flight lease on one pass; must exceed the payment timeout.
+    pub renewal_lease: Duration,
+}
+
+impl Default for PassConfig {
+    fn default() -> Self {
+        Self {
+            renewal_interval: Duration::from_secs(30),
+            renewal_lease: Duration::from_secs(15),
+        }
+    }
+}
+
+/// Why the pass settings are refused; the service exits instead of starting.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PassConfigError(pub Vec<String>);
+
+impl std::fmt::Display for PassConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid pass configuration: {}", self.0.join("; "))
+    }
+}
+
+impl std::error::Error for PassConfigError {}
+
+impl PassConfig {
+    pub fn from_env() -> Result<Self, PassConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Reads and validates the settings through `get`. A value that is not a positive whole
+    /// number is refused, not defaulted, and the lease must outlast one provider call
+    /// (`PAYMENT_TIMEOUT_MS`, read as the purchase settings read it).
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, PassConfigError> {
+        let defaults = Self::default();
+        let mut problems = Vec::new();
+        let mut number = |key: &str, default: u64| -> u64 {
+            match get(key).filter(|value| !value.is_empty()) {
+                None => default,
+                Some(text) => match text.trim().parse::<u64>() {
+                    Ok(value) if value > 0 => value,
+                    _ => {
+                        problems.push(format!("{key} must be a positive whole number"));
+                        default
+                    }
+                },
+            }
+        };
+        let interval_secs = number("RENEWAL_INTERVAL_SECS", defaults.renewal_interval.as_secs());
+        let lease_secs = number("RENEWAL_LEASE_SECS", defaults.renewal_lease.as_secs());
+        let timeout_ms = number(
+            "PAYMENT_TIMEOUT_MS",
+            PurchaseConfig::default().payment_timeout.as_millis() as u64,
+        );
+        if lease_secs.saturating_mul(1000) <= timeout_ms {
+            problems.push("RENEWAL_LEASE_SECS must be longer than PAYMENT_TIMEOUT_MS".to_owned());
+        }
+        if problems.is_empty() {
+            Ok(Self {
+                renewal_interval: Duration::from_secs(interval_secs),
+                renewal_lease: Duration::from_secs(lease_secs),
+            })
+        } else {
+            Err(PassConfigError(problems))
+        }
+    }
+}
+
+#[cfg(test)]
+mod pass_config_tests {
+    use super::*;
+
+    fn read(pairs: &'static [(&'static str, &'static str)]) -> Result<PassConfig, PassConfigError> {
+        PassConfig::from_lookup(|key| {
+            pairs
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| (*value).to_owned())
+        })
+    }
+
+    #[test]
+    fn defaults_apply_when_nothing_is_set() {
+        let config = read(&[]).unwrap();
+        assert_eq!(config, PassConfig::default());
+        assert_eq!(config.renewal_interval, Duration::from_secs(30));
+        assert_eq!(config.renewal_lease, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn overrides_are_read() {
+        let config = read(&[("RENEWAL_INTERVAL_SECS", "5"), ("RENEWAL_LEASE_SECS", "9")]).unwrap();
+        assert_eq!(config.renewal_interval, Duration::from_secs(5));
+        assert_eq!(config.renewal_lease, Duration::from_secs(9));
+    }
+
+    #[test]
+    fn invalid_values_are_refused_not_defaulted() {
+        for bad in ["0", "-1", "abc", "1.5"] {
+            let error = PassConfig::from_lookup(|key| {
+                (key == "RENEWAL_INTERVAL_SECS").then(|| bad.to_owned())
+            })
+            .unwrap_err();
+            assert!(
+                error.0[0].contains("RENEWAL_INTERVAL_SECS"),
+                "{bad}: {error}"
+            );
+            let error = PassConfig::from_lookup(|key| {
+                (key == "RENEWAL_LEASE_SECS").then(|| bad.to_owned())
+            })
+            .unwrap_err();
+            assert!(error.0[0].contains("RENEWAL_LEASE_SECS"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_lease_must_outlast_the_payment_timeout() {
+        let error = read(&[("RENEWAL_LEASE_SECS", "4")]).unwrap_err();
+        assert!(
+            error.0[0].contains("longer than PAYMENT_TIMEOUT_MS"),
+            "{error}"
+        );
+        let error =
+            read(&[("RENEWAL_LEASE_SECS", "5"), ("PAYMENT_TIMEOUT_MS", "5000")]).unwrap_err();
+        assert!(error.to_string().contains("longer"), "{error}");
+        assert!(read(&[("RENEWAL_LEASE_SECS", "6"), ("PAYMENT_TIMEOUT_MS", "5000")]).is_ok());
+    }
+}
+
 #[cfg(test)]
 mod purchase_config_tests {
     use super::*;

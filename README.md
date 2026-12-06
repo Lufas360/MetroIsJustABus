@@ -159,7 +159,8 @@ is in use; production creates its first administrator from `INITIAL_ADMIN_EMAIL`
 
 ## Ticket purchase
 
-`POST /api/v1/orders` buys a single ride (EUR 1.50, stored as 150 cents). The client sends an
+`POST /api/v1/orders` buys a single ride (EUR 1.50, stored as 150 cents), a 3-day pass (EUR 6.00)
+or a monthly pass (EUR 30.00; see "Passes and renewal" below). The client sends an
 `Idempotency-Key` UUID header and reuses it on every retry of the same purchase; the key is the
 order id and the payment charge key. `GET /api/v1/orders/{id}` shows an order's state,
 `GET /api/v1/tickets` lists the caller's tickets and `GET /api/v1/ticket-types` the prices. A
@@ -296,3 +297,35 @@ because the daemon is unavailable. GitHub Actions [CI/delivery run](https://gith
 and [documentation stack run](https://github.com/Lufas360/MetroIsJustABus/actions/runs/37443097413)
 passed Rust checks and container build, smoke, outage/recovery, and artifact checks.
 Development deployment was skipped on these PR runs. See `docs/evidence/ai-log.csv`.
+
+## Passes and renewal
+
+A 3-day pass (`3-day-pass`, 600 cents) is valid for 72 real hours from its purchase. A monthly
+pass (`monthly-pass`, 3000 cents) is valid for one Europe/Lisbon calendar month from its
+purchase and renews itself: when the period ends the renewal job in `core-api` charges the
+payment mock for the next month and extends the pass from the old end, with no gap. A declined
+charge keeps the pass valid for a grace period of 72 hours and is retried 24, 48 and 71 hours
+after the first failure; if every retry fails the pass expires. A renewal is only started
+within 24 hours after a period ended, so a long outage of the job expires the pass instead of
+charging for a month long past. An unknown payment outcome (timeout, lost response, provider
+down) grants nothing and is looked up by the charge's key later. `DELETE
+/api/v1/tickets/{id}/renewal` switches renewal off: the pass stays valid until the end of what
+was paid and nothing more is charged. Each outcome is one `core.v1.pass.renewal` event for
+notifications. `GET /api/v1/tickets` shows `valid_until` and, for a monthly pass, the renewal
+state. A validator accepts a valid pass for any number of journeys (the 007 rules, but no 60
+minute window) and rejects it as `expired` after its end. Contracts and decisions:
+`specs/011-passes-renewal/`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RENEWAL_INTERVAL_SECS` | `30` | period of the renewal job |
+| `RENEWAL_LEASE_SECS` | `15` | single-flight lease on one pass; must exceed `PAYMENT_TIMEOUT_MS` or `core-api` refuses to start |
+
+**Limit, stated plainly:** the payment mock accepts only a card number, so a monthly pass keeps
+the card number of its purchase in its renewal row (and in the open order until the ticket is
+issued). Only the published test card numbers exist here, so it is a public test value, it is
+not encrypted, and no response, event or log ever carries it; it is erased when renewal is
+cancelled, the pass expires or the purchase fails. With a real payment provider this design
+would have to be replaced by a provider token. Nothing here claims the renewal works against a
+deployed environment: it is checked by tests and by `scripts/passes_e2e.py` against a local
+Compose stack only.
