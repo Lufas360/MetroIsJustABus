@@ -32,6 +32,8 @@ subscription/inbox/read/SSE routes. Derive account ownership exclusively from th
 session `sub`, never from request data. The SSE client must send the bearer token in the
 Authorization header; it must not place credentials in the URL. A browser client can use
 `fetch` streaming or an equivalent header-capable EventSource implementation.
+When `APP_ENV=production`, refuse an unset or development-default `AUTH_SESSION_SECRET` before
+connecting to PostgreSQL or NATS; do not rely on core-api's startup guard.
 
 **Messaging**: Consume the `CORE` JetStream stream with a durable consumer filtered to
 `core.v1.>`. Reuse `platform::messaging::run_consumer`; acknowledge an event only after the

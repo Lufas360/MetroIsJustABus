@@ -73,6 +73,10 @@ claimed as run.
     acknowledged only after commit, and a later valid event is processed while both colors
     overlap. Roll back to blue and verify the shared durable and anomaly row remain. This is a
     proposed validation scenario; it is not claimed to have been run.
+19. **Production secret guard**: start notifications with `APP_ENV=production` and either omit
+    `AUTH_SESSION_SECRET` or set it to the development default, while PostgreSQL and NATS are
+    unreachable. The process must exit on the configuration error before attempting either
+    dependency connection.
 
 ## Checks
 

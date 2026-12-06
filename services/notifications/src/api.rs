@@ -2,7 +2,10 @@ use std::{convert::Infallible, sync::atomic::Ordering, time::Duration};
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, rejection::JsonRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{
         IntoResponse, Response,
@@ -248,11 +251,18 @@ async fn create_subscription(
 async fn delete_subscription(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
 ) -> Response {
     let claims = match authenticate(&state, &headers) {
         Ok(claims) => claims,
         Err(failure) => return failure.response(),
+    };
+    let Ok(id) = Uuid::parse_str(&id) else {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "id must be a UUID",
+        );
     };
     if let Err(failure) = data_ready(&state) {
         return failure.response();
@@ -278,11 +288,21 @@ async fn delete_subscription(
 async fn list_notifications(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<ListQuery>,
+    query: Result<Query<ListQuery>, QueryRejection>,
 ) -> Response {
     let claims = match authenticate(&state, &headers) {
         Ok(claims) => claims,
         Err(failure) => return failure.response(),
+    };
+    let Query(query) = match query {
+        Ok(query) => query,
+        Err(_) => {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "invalid query parameters",
+            );
+        }
     };
     if let Err(failure) = data_ready(&state) {
         return failure.response();
@@ -342,11 +362,18 @@ async fn list_notifications(
 async fn mark_read(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
 ) -> Response {
     let claims = match authenticate(&state, &headers) {
         Ok(claims) => claims,
         Err(failure) => return failure.response(),
+    };
+    let Ok(id) = Uuid::parse_str(&id) else {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "id must be a UUID",
+        );
     };
     if let Err(failure) = data_ready(&state) {
         return failure.response();

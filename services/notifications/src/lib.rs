@@ -30,10 +30,11 @@ impl AppState {
     pub fn new(db: PgPool, session_secret: String) -> Result<Self, platform::auth::AuthError> {
         let session_verifier = SessionVerifier::new(session_secret.as_bytes())?;
         let (live, _) = broadcast::channel(256);
+        let cursor_secret = cursor::derive_key(session_secret.as_bytes());
         Ok(Self {
             db,
             session_verifier,
-            cursor_secret: Arc::from(session_secret.into_bytes()),
+            cursor_secret: Arc::from(cursor_secret),
             live,
             migrations_ready: Arc::new(AtomicBool::new(false)),
         })

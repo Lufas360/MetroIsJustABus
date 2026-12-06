@@ -15,6 +15,13 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidCursor;
 
+pub fn derive_key(session_secret: &[u8]) -> [u8; 32] {
+    let mut mac =
+        HmacSha256::new_from_slice(session_secret).expect("HMAC accepts keys of any length");
+    mac.update(b"MetroIsJustABus:notifications:inbox-cursor:v1");
+    mac.finalize().into_bytes().into()
+}
+
 pub fn encode(account_id: Uuid, sequence: i64, secret: &[u8]) -> String {
     let payload = serde_json::to_vec(&Cursor {
         account_id,
@@ -58,5 +65,17 @@ mod tests {
         assert!(decode(&token, Uuid::new_v4(), b"test-secret").is_err());
         assert!(decode(&token, account, b"different-secret").is_err());
         assert!(decode(&format!("{token}x"), account, b"test-secret").is_err());
+    }
+
+    #[test]
+    fn cursor_key_is_domain_separated_from_the_session_secret() {
+        let session_secret = b"test-secret";
+        let key = derive_key(session_secret);
+        let account = Uuid::new_v4();
+        let token = encode(account, 17, &key);
+
+        assert_eq!(decode(&token, account, &key), Ok(17));
+        assert!(decode(&token, account, session_secret).is_err());
+        assert_ne!(key.as_slice(), session_secret);
     }
 }

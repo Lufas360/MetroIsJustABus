@@ -4,7 +4,8 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 use axum::{
     body::{Body, to_bytes},
-    http::{Method, Request, StatusCode},
+    http::{Method, Request, StatusCode, header},
+    response::Response,
 };
 use contracts::{
     Event,
@@ -45,6 +46,20 @@ async fn call(
     authorization: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let response = call_response(state, method, path, authorization, body).await;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let json = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+async fn call_response(
+    state: &AppState,
+    method: Method,
+    path: &str,
+    authorization: Option<&str>,
+    body: Option<Value>,
+) -> Response {
     let mut request = Request::builder().method(method).uri(path);
     if let Some(auth) = authorization {
         request = request.header("authorization", auth);
@@ -56,14 +71,10 @@ async fn call(
         }
         None => Body::empty(),
     };
-    let response = api::router(state.clone())
+    api::router(state.clone())
         .oneshot(request.body(body).unwrap())
         .await
-        .unwrap();
-    let status = response.status();
-    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    let json = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
-    (status, json)
+        .unwrap()
 }
 
 fn disruption_event(
@@ -166,6 +177,66 @@ async fn subscription_crud_is_passenger_owned_and_idempotent(pool: PgPool) {
     }
 }
 
+#[tokio::test]
+async fn malformed_extractors_authenticate_before_returning_json_errors() {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://metro:metro@127.0.0.1:5432/notifications")
+        .unwrap();
+    let state = ready_state(pool);
+    let malformed_requests = [
+        (Method::DELETE, "/api/v1/subscriptions/not-a-uuid"),
+        (Method::POST, "/api/v1/notifications/not-a-uuid/read"),
+        (Method::GET, "/api/v1/notifications?limit=abc"),
+    ];
+
+    for (method, path) in malformed_requests {
+        let response = call_response(&state, method.clone(), path, None, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "unauthenticated");
+
+        let (status, body) = call(
+            &state,
+            method,
+            path,
+            Some(&bearer(Uuid::new_v4(), Role::Passenger)),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "invalid_request");
+    }
+
+    let (status, body) = call(
+        &state,
+        Method::GET,
+        "/api/v1/notifications?limit=101",
+        Some(&bearer(Uuid::new_v4(), Role::Passenger)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"], "invalid_request");
+
+    for role in [Role::Operator, Role::Admin] {
+        let response = call_response(
+            &state,
+            Method::GET,
+            "/api/v1/notifications",
+            Some(&bearer(Uuid::new_v4(), role)),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "forbidden");
+    }
+}
+
 #[sqlx::test(migrator = "notifications::MIGRATOR")]
 async fn disruption_and_renewal_events_are_deduplicated_and_owner_scoped(pool: PgPool) {
     let state = ready_state(pool.clone());
@@ -180,6 +251,14 @@ async fn disruption_and_renewal_events_are_deduplicated_and_owner_scoped(pool: P
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO subscriptions (id, account_id, target_kind, target_id) VALUES ($1, $2, 'stop', 'STOP-1')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let event_id = Uuid::new_v4();
     let envelope = disruption_event(
@@ -187,7 +266,7 @@ async fn disruption_and_renewal_events_are_deduplicated_and_owner_scoped(pool: P
         DisruptionStatus::Active,
         vec![
             DisruptionScope::Line("U1".into()),
-            DisruptionScope::Stop("unused".into()),
+            DisruptionScope::Stop("STOP-1".into()),
         ],
     );
     let payload = serde_json::to_vec(&envelope).unwrap();
@@ -297,18 +376,25 @@ async fn inbox_cursor_and_mark_read_are_idempotent_and_owner_scoped(pool: PgPool
     let account_a = Uuid::new_v4();
     let account_b = Uuid::new_v4();
 
-    for sequence in [1_i64, 2] {
+    let mut notification_ids = Vec::new();
+    for (sequence, created_at) in [
+        (1_i64, "2026-12-06T00:00:02Z"),
+        (2_i64, "2026-12-06T00:00:01Z"),
+    ] {
+        let id = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO notifications (id, account_id, event_id, title, body, delivery_sequence) \
-             VALUES ($1, $2, $3, 'Title', 'Body', $4)",
+            "INSERT INTO notifications (id, account_id, event_id, title, body, delivery_sequence, created_at) \
+             VALUES ($1, $2, $3, 'Title', 'Body', $4, $5::timestamptz)",
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(account_a)
         .bind(Uuid::new_v4())
         .bind(sequence)
+        .bind(created_at)
         .execute(&pool)
         .await
         .unwrap();
+        notification_ids.push(id);
         sqlx::query(
             "INSERT INTO notification_counters (account_id, last_sequence) VALUES ($1, $2) \
              ON CONFLICT (account_id) DO UPDATE SET last_sequence = GREATEST(notification_counters.last_sequence, EXCLUDED.last_sequence)",
@@ -332,6 +418,7 @@ async fn inbox_cursor_and_mark_read_are_idempotent_and_owner_scoped(pool: PgPool
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(first["items"].as_array().unwrap().len(), 1);
+    assert_eq!(first["items"][0]["id"], notification_ids[0].to_string());
     let next_since = first["next_since"].as_str().unwrap();
 
     let (status, second) = call(
@@ -344,6 +431,11 @@ async fn inbox_cursor_and_mark_read_are_idempotent_and_owner_scoped(pool: PgPool
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second["items"][0]["id"], notification_ids[1].to_string());
+    assert!(
+        first["items"][0]["created_at"].as_str().unwrap()
+            > second["items"][0]["created_at"].as_str().unwrap()
+    );
 
     let id = first["items"][0]["id"].as_str().unwrap();
     let (status, read) = call(
