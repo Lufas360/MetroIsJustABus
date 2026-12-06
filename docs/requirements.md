@@ -124,6 +124,8 @@ Team decisions: D-01..D-13 on 2026-10-16, D-14 on 2026-10-18. D-15..D-18 come fr
 Miguel Santos's answers of 2026-10-19 and were approved by the team on 2026-10-27.
 The NeTEx source now stated in D-15 and FR-01.5 was approved by all team members on 2026-11-09
 (source: team chat; owner: Simão Cavaleiro, as proposer; spec 001, ASM-25).
+D-19, D-20, D-21 and D-22 are Ivo's proposals for 008 (2026-11-17), not approved decisions;
+rationale is in [008 research](../specs/008-notifications-inbox/research.md).
 
 | ID | Decision | Affects |
 | --- | --- | --- |
@@ -145,6 +147,10 @@ The NeTEx source now stated in D-15 and FR-01.5 was approved by all team members
 | D-16 | Bus capacity 136 passengers (54 seated), configurable; manufacturer figure, not a verified legal limit. Illustrative levels: low < 40% (0-54), medium 40-80% (55-108), full > 80% (109+). Staff see the raw count; passengers see the label from the count clamped to 0-136; a raw count outside 0-136 is flagged to staff as a sensor anomaly | FR-11, FR-29, FR-30, FR-47 |
 | D-17 | Invented prices, not real fares: single ride EUR 1.50, 3-day pass EUR 6.00, monthly pass EUR 30.00; stored in cents, one flat price per type, no discounts | FR-18..22, A-03 |
 | D-18 | Illustrative targets: bus position no older than 10 s; 95% of validations within 1 s, reads within 500 ms and purchases within 3 s; 0 domain events lost after a restart; 100 concurrent passengers and 35 buses at 5 s intervals. No availability percentage; a killed service must recover within 60 s | NFR-12, NFR-13 |
+| D-19 | Proposed: For 008, FR-06 notification preferences are satisfied by the FR-32 subscription list and D-08's in-app-only channel; no separate channel, quiet-hours, digest, or per-kind mute controls are added | FR-06, FR-32, FR-33 |
+| D-20 | Proposed; Simão's 005 producer contract in PR #90 (2026-11-26 and 2026-11-30) confirms publication of `active`, `closed`, and `dismissed` changes. 008 matches all three statuses against the same subscription scopes; resolution notices say the disruption "no longer applies". Delay wording describes the threshold, not the current delay, and future disruptions show their start date. Affected-owner approval remains pending. | FR-34, FR-35 |
+| D-21 | Proposed: Use SSE for best-effort live delivery; the persisted inbox is authoritative. The client opens the authenticated stream before paginating recovery from a separate persisted checkpoint, deduplicates HTTP/SSE items by notification id, and advances the checkpoint only after consuming non-empty persisted pages. Cursor order uses a per-account sequence allocated under a transaction-held lock until commit, not `created_at`; this prevents late-visible earlier transactions from falling behind an advanced cursor. The client reconciles periodically while connected and after SSE arrivals; the server does not replay missed SSE events. A stream ends at bearer-session expiry; expired reconnects return 401 and the client stops retrying into sign-in | FR-33, NFR-01, NFR-03, NFR-13 |
+| D-22 | Proposed; pending 011: 008 notifies on `Renewed` and `Expired`, not intermediate `RetryScheduled`; a retry notice is conditional on 011 Plan deciding that it is passenger-visible | FR-22, FR-34 |
 
 ## Assumptions
 

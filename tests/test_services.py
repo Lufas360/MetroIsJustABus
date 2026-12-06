@@ -378,6 +378,24 @@ class ServicesTest(unittest.TestCase):
         self.assertEqual(proxied, ["~ ^/api/v1/(notifications|subscriptions)", "/api/"])
         self.assertNotIn("$proxy_add_x_forwarded_for", config)
 
+    def test_notification_routes_require_a_session(self):
+        base = self.urls["notifications"]
+        requests = [
+            ("GET", "/api/v1/subscriptions", None),
+            ("POST", "/api/v1/subscriptions", json.dumps({"target_kind": "line", "target_id": "U1"}).encode()),
+            ("DELETE", "/api/v1/subscriptions/00000000-0000-0000-0000-000000000001", None),
+            ("GET", "/api/v1/notifications", None),
+            ("POST", "/api/v1/notifications/00000000-0000-0000-0000-000000000001/read", None),
+            ("GET", "/api/v1/notifications/stream", None),
+        ]
+        for method, path, body in requests:
+            request = urllib.request.Request(base + path, data=body, method=method)
+            if body is not None:
+                request.add_header("Content-Type", "application/json")
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request, timeout=3)
+            self.assertEqual(error.exception.code, 401, f"{method} {path}")
+
     def test_z_notification_failure_does_not_stop_core(self):
         self.stop(self.processes["notifications"])
         with self.assertRaises(urllib.error.URLError):
