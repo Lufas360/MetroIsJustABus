@@ -293,12 +293,12 @@ async fn disruption_and_renewal_events_are_deduplicated_and_owner_scoped(pool: P
         (RenewalOutcome::Expired, true),
     ] {
         let renewal_event_id = Uuid::new_v4();
-        let renewal = PassRenewal {
-            ticket_id: Uuid::new_v4(),
-            account_id: account,
-            attempt: 1,
-            outcome,
-        };
+        let renewal = json!({
+            "ticket_id": Uuid::new_v4(),
+            "account_id": account,
+            "attempt": 1,
+            "outcome": outcome,
+        });
         let envelope = json!({
             "event_id": renewal_event_id,
             "event_type": PassRenewal::TYPE,
