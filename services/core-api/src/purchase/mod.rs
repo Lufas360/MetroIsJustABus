@@ -245,7 +245,11 @@ impl TicketRow {
             } else {
                 self.next_attempt_at
             },
-            grace_ends_at: self.grace_ends_at,
+            grace_ends_at: if status == RenewalStatus::Grace {
+                self.grace_ends_at
+            } else {
+                None
+            },
             last_failure: match self.last_failure.as_deref() {
                 Some("declined") => Some(RenewalFailure::Declined),
                 Some("unknown") => Some(RenewalFailure::Unknown),

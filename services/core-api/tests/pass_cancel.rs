@@ -288,6 +288,11 @@ async fn the_ticket_list_shows_the_renewal_state_and_never_the_card(pool: PgPool
     assert_eq!(item["renewal"]["status"], "expired");
     assert_eq!(item["renewal"]["enabled"], false);
     assert_eq!(item["renewal"]["next_attempt_at"], serde_json::Value::Null);
+    assert_eq!(
+        item["renewal"]["grace_ends_at"],
+        serde_json::Value::Null,
+        "the grace end is shown only while the pass is in grace"
+    );
 
     for text in [
         listed.json.to_string(),

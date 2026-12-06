@@ -213,6 +213,24 @@ pub async fn account_disabled(db: &PgPool, account_id: Uuid) -> Result<bool, sql
     )
 }
 
+/// Stores the switch-off for a pass whose account was disabled (PAS-016), as `cancel` does for
+/// the owner: the card is erased and the next step becomes the end of what was paid, or the
+/// grace end while retrying. Without it the job would only decide in memory, so a later decline
+/// would still announce a retry and `due` would list the idle pass on every tick. One guarded
+/// statement, safe under any race with the job.
+pub async fn disable_renewal(db: &PgPool, ticket_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE pass_renewals
+         SET renewal_enabled = false, card_number = NULL, updated_at = now(),
+             next_attempt_at = CASE WHEN status = 'grace' THEN grace_ends_at ELSE period_end END
+         WHERE ticket_id = $1 AND status <> 'expired' AND renewal_enabled",
+    )
+    .bind(ticket_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// The card kept for this pass's renewal. Used only to build the charge request.
 pub async fn card(db: &PgPool, ticket_id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(

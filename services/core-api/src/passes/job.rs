@@ -88,10 +88,19 @@ async fn process(
     let pending = store::pending_attempt(&state.db, pass.ticket_id).await?;
     let mut pass_state = pass.state(pending.is_some());
     // A disabled (or missing) account is never charged: its pass runs to the end of what was
-    // paid, or of the grace period, and expires (PAS-016). An unresolved charge is still
-    // looked up, so a payment that was approved is not discarded (PAS-018).
-    if store::account_disabled(&state.db, pass.account_id).await? {
+    // paid, or of the grace period, and expires (PAS-016). The switch-off is stored, so a later
+    // decline schedules and announces no retry and the idle pass is not due on every tick. An
+    // unresolved charge is still looked up, so a payment that was approved is not discarded
+    // (PAS-018).
+    if pass_state.renewal_enabled && store::account_disabled(&state.db, pass.account_id).await? {
+        store::disable_renewal(&state.db, pass.ticket_id).await?;
         pass_state.renewal_enabled = false;
+        pass_state.next_attempt_at = match pass_state.status {
+            step::Status::Grace => pass_state
+                .grace_ends_at
+                .unwrap_or(pass_state.next_attempt_at),
+            _ => pass_state.period_end,
+        };
     }
     match step::next_step(&pass_state, now) {
         Step::Wait => Ok(Outcome::Left),

@@ -13,11 +13,15 @@ use common::{
 use contracts::{
     auth::Role,
     core_events::{RenewalOutcome, pass_event_id},
-    payment::{CARD_APPROVED, CARD_DECLINED},
+    payment::{CARD_APPROVED, CARD_DECLINED, CARD_TIMEOUT},
 };
 use core_api::{
     AppState,
-    passes::{job::renew_once, period, store::attempt_key},
+    passes::{
+        job::renew_once,
+        period,
+        store::{self, attempt_key},
+    },
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -406,4 +410,67 @@ async fn disabling_the_account_during_grace_stops_the_retries(pool: PgPool) {
         .unwrap();
     assert_eq!(end.expired, 1, "{end:?}");
     assert_eq!(pass_snapshot(&pool, ticket).await.status, "expired");
+}
+
+#[sqlx::test]
+async fn a_pass_of_a_disabled_account_in_grace_is_not_due_again_until_it_expires(pool: PgPool) {
+    let s = setup(&pool).await;
+    let ticket = seed_pass(&pool, s.owner, Some(CARD_DECLINED), anchor()).await;
+    let failed_at = first_end() + Duration::seconds(3);
+    renew_once(&s.state, failed_at).await.unwrap();
+    let grace_end = failed_at + Duration::hours(72);
+    sqlx::query("UPDATE accounts SET disabled_at = now() WHERE id = $1")
+        .bind(s.owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let tick = failed_at + Duration::hours(25);
+    renew_once(&s.state, tick).await.unwrap();
+
+    let pass = pass_snapshot(&pool, ticket).await;
+    assert!(!pass.renewal_enabled, "the switch-off is stored");
+    assert_eq!(pass.card, None, "the card is erased with it");
+    assert_eq!(pass.next_attempt_at, grace_end, "only the expiry remains");
+    let due = store::due(&pool, tick + Duration::hours(1), 50)
+        .await
+        .unwrap();
+    assert!(
+        due.is_empty(),
+        "an idle pass must not be claimed on every tick: {due:?}"
+    );
+}
+
+#[sqlx::test]
+async fn a_charge_found_declined_for_a_disabled_account_announces_no_retry(pool: PgPool) {
+    let s = setup(&pool).await;
+    let ticket = seed_pass(&pool, s.owner, Some(CARD_TIMEOUT), anchor()).await;
+    let t1 = first_end() + Duration::seconds(1);
+    renew_once(&s.state, t1).await.unwrap();
+    assert_eq!(
+        attempts(&pool, ticket).await,
+        vec![(1, 1, "pending".to_owned())]
+    );
+    sqlx::query("UPDATE accounts SET disabled_at = now() WHERE id = $1")
+        .bind(s.owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+    s.fake.record_declined(attempt_key(ticket, 1, 1));
+
+    let found = t1 + Duration::seconds(30);
+    renew_once(&s.state, found).await.unwrap();
+
+    let pass = pass_snapshot(&pool, ticket).await;
+    assert_eq!(pass.status, "grace");
+    assert_eq!(
+        pass.next_attempt_at,
+        found + Duration::hours(72),
+        "no retry is scheduled, only the expiry"
+    );
+    assert!(
+        renewal_events(&pool).await.is_empty(),
+        "no retry_scheduled for a retry that never happens"
+    );
+    assert_eq!(s.fake.posts(), 1, "no further charge");
 }
