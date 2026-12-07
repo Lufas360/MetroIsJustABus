@@ -32,6 +32,20 @@ const geometry = () => JSON.parse(screen.getByTestId('geometry').textContent!) a
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('map network controls (FR-01.3, NET-022)', () => {
+  it('reports the missing shape while preserving other geometry and the affected stops', async () => {
+    const withoutShape = {
+      ...details[1],
+      variants: [{ ...details[1].variants[0], shape: [], stops: [
+        { stop_id: 'unmapped', name: 'Paragem sem traçado', lat: 41, lon: -8.7, position: 1 },
+      ] }],
+    }
+    server((path) => response(path.endsWith('/lines') ? lines : path.endsWith('/A') ? details[0] : withoutShape))
+    mount()
+    await screen.findByText(/não têm traçado disponível/)
+    expect(geometry().routes.features.map((route) => route.properties.lineId)).toEqual(['A'])
+    expect(geometry().stops.features.map((stop) => stop.properties.stopId)).toEqual(['p', 'unmapped'])
+  })
+
   it('shows stops immediately after choosing a line, opens departures inline and resets on line change', async () => {
     server()
     const request = vi.spyOn(api, 'stopTrips').mockResolvedValue({ service_date: '2026-11-14', day_type: 'saturday',
@@ -75,8 +89,8 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     fireEvent.change(select, { target: { value: 'B' } })
     expect(geometry().routes.features.map((route) => route.properties.lineId)).toEqual(['B'])
     const legend = screen.getByRole('list', { name: 'Legenda das linhas' })
-    expect(within(legend).getAllByRole('listitem')).toHaveLength(1)
-    expect((legend.querySelector('.line-color') as HTMLElement).style.backgroundColor).toBe('rgb(255, 0, 0)')
+    expect(within(legend).getAllByRole('listitem')).toHaveLength(2)
+    expect((legend.querySelector('[data-selected="true"] .line-color') as HTMLElement).style.backgroundColor).toBe('rgb(255, 0, 0)')
     fireEvent.change(select, { target: { value: '' } })
     expect(geometry().routes.features).toHaveLength(2)
     expect(mock.mock.calls).toHaveLength(calls)
@@ -129,4 +143,14 @@ describe('map network controls (FR-01.3, NET-022)', () => {
     await act(async () => fireEvent.click(within(region).getByRole('button', { name: 'Tentar novamente' })))
     expect(geometry().routes.features).toHaveLength(2)
   })
+})
+it('draws just the selected variant when one line serves different termini', async () => {
+  const branch = { ...details[0].variants[0], id: 'branch', shape: [[-8.4, 40], [-8.8, 42]] }
+  server(path => response(path.endsWith('/lines') ? lines : path.endsWith('/A')
+    ? { ...details[0], variants: [...details[0].variants, branch] } : details[1]))
+  mount()
+  fireEvent.change(await screen.findByLabelText('Linha no mapa'), { target: { value: 'A' } })
+  expect(geometry().bounds).toEqual([-8.5, 40, -8.4, 41])
+  fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'branch' } })
+  expect(geometry().bounds).toEqual([-8.8, 40, -8.4, 42])
 })

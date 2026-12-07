@@ -1,47 +1,97 @@
 import { destinationTime } from '../api/stopTimes'
-import { useCallback, useState, type SubmitEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SubmitEvent } from 'react'
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import type { LineSummary, StopSummary } from '../api/types'
 import NetworkSources from '../components/NetworkSources'
 import Failure from '../components/RequestFailure'
 import { directJourneys, findStop, matchingStops, sharedLines } from './directJourneys'
+import { gsap } from 'gsap'
 
 const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const localTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+const clockTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const calendarDate = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+function JourneyTime({ at, serviceDate }: { at: string; serviceDate: string }) {
+  const date = new Date(at)
+  const day = localDate.format(date)
+  return <time dateTime={at} aria-label={localTime.format(date)} title={localTime.format(date)}>
+    {clockTime.format(date)}
+    {day !== serviceDate && <small>{calendarDate.format(date)}</small>}
+  </time>
+}
 async function loadCatalog(signal: AbortSignal) {
   const [stops, lines] = await Promise.all([api.stops(signal), api.lines(signal)])
   return { stops, lines }
 }
 interface Query { origin: StopSummary; destination: StopSummary; date: string; lines: LineSummary[]; attempt: number }
 
+function JourneyHero({ children }: { children: ReactNode }) {
+  return <header className="atrium-hero">
+    <div className="atrium-heading content-page">
+      <div className="journey-intro">
+        <h1>Planear viagem</h1>
+        <p>Encontra viagens diretas nos horários do Metrobus.</p>
+      </div>
+      {children}
+    </div>
+  </header>
+}
+
 function Results({ query }: { query: Query }) {
+  const board = useRef<HTMLElement>(null)
   const load = useCallback(async (signal: AbortSignal) => Promise.all(query.lines.map(async (line) =>
     ({ line, answer: await api.lineTrips(line.id, query.date, signal) }))), [query])
   const { result, retry } = useRequest(load, 'Uma linha da pesquisa já não está disponível.')
-  return <section aria-label="Resultados da pesquisa" aria-busy={result.state === 'loading'}>
+  useEffect(() => {
+    board.current?.focus({ preventScroll: true })
+    board.current?.scrollIntoView?.({ block: 'start' })
+  }, [])
+  useEffect(() => {
+    if (result.state !== 'ready' || !board.current || !window.matchMedia) return
+    const firstResults = [...board.current.querySelectorAll('.journey-results > li')].slice(0, 3)
+    if (!firstResults.length) return
+    const motion = gsap.matchMedia()
+    motion.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.from(firstResults, { y: 10, duration: .38, stagger: .045, ease: 'expo.out' })
+    }, board.current)
+    return () => motion.revert()
+  }, [result.state])
+  return <section ref={board} tabIndex={-1} className="journey-board" aria-label="Resultados da pesquisa" aria-busy={result.state === 'loading'}>
     <h2>{query.origin.name} → {query.destination.name}</h2>
-    <p>Data de serviço: {query.date}. Horas em Europe/Lisbon; as datas das passagens podem ser do dia seguinte.</p>
+    <p>Data de serviço: {query.date}. Hora de Lisboa.</p>
     {result.state === 'loading' && <p role="status">A pesquisar viagens diretas…</p>}
     {result.state === 'error' && <Failure message={result.message} retry={retry} />}
     {result.state === 'ready' && (() => {
       const journeys = directJourneys(result.data, query.origin.id, query.destination.id)
+      const nextDeparture = query.date === localDate.format(new Date())
+        ? journeys.find(({ origin }) => Date.parse(origin.expected_at) >= Date.now()) : undefined
       const missing = result.data.filter(({ answer }) => answer.availability === 'no_timetable')
       return <>
         {missing.length > 0 && <p role="status">Sem horário aplicável à data para: {missing.map(({ line }) => line.code).join(', ')}.</p>}
         {journeys.length === 0 ? <p>{missing.length > 0
           ? 'Não foram encontradas viagens diretas nos horários disponíveis. Há linhas sem horário aplicável.'
           : 'Não há viagens diretas entre estas paragens na data selecionada.'}</p>
-          : <><p>{journeys.length} opções diretas, ordenadas pela saída. Inclui todas as viagens da data de serviço.</p>
+          : <><p>{journeys.length} {journeys.length === 1 ? 'viagem direta' : 'viagens diretas'}.</p>
             <ol className="journey-results" aria-label="Viagens diretas">{journeys.map(({ line, trip, origin, destination, durationSeconds }) =>
-              <li key={`${trip.dated_trip_id}-${origin.position}-${destination.position}`}>
+              <li key={`${trip.dated_trip_id}-${origin.position}-${destination.position}`} style={{ '--line-color': line.color } as CSSProperties}>
                 <h3><span className="line-color" style={{ backgroundColor: line.color }} aria-hidden="true" />{line.code} — {line.name}</h3>
+                {origin === nextDeparture?.origin && <strong className="next-departure">Próxima partida prevista</strong>}
                 <dl className="journey-times">
-                  <div><dt>Saída na origem</dt><dd><time dateTime={origin.expected_at}>{localTime.format(new Date(origin.expected_at))}</time></dd></div>
-                  <div><dt>{destination.arrival_at != null ? 'Chegada ao destino' : 'Hora prevista no destino'}</dt><dd><time dateTime={destinationTime(destination)}>{localTime.format(new Date(destinationTime(destination)))}</time></dd></div>
-                  <div><dt>Intervalo entre as horas previstas</dt><dd>{Math.floor(durationSeconds / 60)} min{durationSeconds % 60 ? ` ${durationSeconds % 60} s` : ''}</dd></div>
+                  <div><dt>Saída na origem</dt><dd><JourneyTime at={origin.expected_at} serviceDate={query.date} /></dd></div>
+                  <div><dt>{destination.arrival_at != null ? 'Chegada ao destino' : 'Hora prevista no destino'}</dt><dd><JourneyTime at={destinationTime(destination)} serviceDate={query.date} /></dd></div>
+                  <div className="journey-duration"><dt>Duração prevista</dt><dd>{Math.floor(durationSeconds / 60)} min{durationSeconds % 60 ? ` ${durationSeconds % 60} s` : ''}</dd></div>
                 </dl>
                 <p>{trip.timetable_kind === 'derived' ? 'Horário derivado para demonstração' : 'Horário oficial'}</p>
+                <details className="journey-route">
+                  <summary>Ver percurso</summary>
+                  <ol aria-label="Paragens da viagem">
+                    {trip.stop_times.filter((stop) => stop.position >= origin.position && stop.position <= destination.position)
+                      .sort((a, b) => a.position - b.position).map((stop) => <li key={stop.position}>{stop.name}</li>)}
+                  </ol>
+                  <a href={`/map?line=${encodeURIComponent(line.id)}`}>Abrir linha no mapa →</a>
+                </details>
               </li>)}</ol>
           </>}
       </>
@@ -72,31 +122,54 @@ function JourneySearch({ stops, lines }: { stops: StopSummary[]; lines: LineSumm
     setQuery((previous) => ({ origin, destination, date, lines: sharedLines(lines, origin, destination), attempt: (previous?.attempt ?? 0) + 1 }))
   }
   return <>
-    <form onSubmit={submit} className="journey-form">
-      <datalist id="journey-stops">{stops.map((stop) => <option key={stop.id} value={stop.name} />)}</datalist>
-      <label htmlFor="journey-origin">Paragem de origem</label>
-      <input id="journey-origin" list="journey-stops" required value={originText} onChange={(event) => { clear(); setOriginText(event.target.value) }} />
-      <label htmlFor="journey-destination">Paragem de destino</label>
-      <input id="journey-destination" list="journey-stops" required value={destinationText} onChange={(event) => { clear(); setDestinationText(event.target.value) }} />
-      <label htmlFor="journey-date">Data da viagem</label>
-      <input id="journey-date" type="date" required value={date} onChange={(event) => { clear(); setDate(event.target.value) }} />
-      <button type="submit">Pesquisar viagens diretas</button>
+    <JourneyHero><form onSubmit={submit} className="journey-form">
+      <datalist id="journey-stops">{stops.map((stop) => <option key={stop.id} value={stop.name} label={lines.filter((line) => stop.lines.includes(line.id)).map((line) => line.code).join(' · ')} />)}</datalist>
+      <div className="journey-stops">
+        <div className="journey-field">
+          <label htmlFor="journey-origin">Paragem de origem</label>
+          <input id="journey-origin" list="journey-stops" placeholder="Escolhe a partida" required value={originText} onChange={(event) => { clear(); setOriginText(event.target.value) }} />
+        </div>
+        <div className="journey-field">
+          <label htmlFor="journey-destination">Paragem de destino</label>
+          <input id="journey-destination" list="journey-stops" placeholder="Escolhe a chegada" required value={destinationText} onChange={(event) => { clear(); setDestinationText(event.target.value) }} />
+        </div>
+        <button type="button" className="swap-stops" aria-label="Trocar origem e destino" title="Trocar origem e destino" onClick={() => { clear(); setOriginText(destinationText); setDestinationText(originText) }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4" /></svg>
+        </button>
+      </div>
+      <div className="journey-field">
+        <label htmlFor="journey-date">Data da viagem</label>
+        <input id="journey-date" type="date" required value={date} onChange={(event) => { clear(); setDate(event.target.value) }} />
+      </div>
+      <button type="submit">Ver viagens <span aria-hidden="true">→</span></button>
       {error && <p role="alert" className="error">{error}</p>}
-    </form>
-    {query && <Results key={JSON.stringify([query.origin.id, query.destination.id, query.date, query.attempt])} query={query} />}
+    </form></JourneyHero>
+    {query && <div className="content-page journey-result-page">
+      <Results key={JSON.stringify([query.origin.id, query.destination.id, query.date, query.attempt])} query={query} />
+    </div>}
   </>
 }
 
 export default function JourneyPage() {
   const { result, retry } = useRequest(loadCatalog)
-  return <div className="network-page">
-    <h1>Pesquisar viagem</h1>
-    <p>Escolhe origem, destino e data para encontrar viagens diretas, sem transbordos.</p>
-    <p>Quando a chegada não está disponível, mostramos a hora prevista da paragem como referência para o destino.</p>
-    {result.state === 'loading' && <p role="status">A carregar paragens…</p>}
-    {result.state === 'error' && <Failure message={result.message} retry={retry} />}
-    {result.state === 'ready' && (result.data.stops.length === 0 ? <p>Não há paragens disponíveis.</p>
-      : <JourneySearch stops={result.data.stops} lines={result.data.lines} />)}
-    <NetworkSources />
+  const lines = result.state === 'ready' ? result.data.lines : []
+  return <div className="atrium">
+    {result.state === 'ready' && result.data.stops.length > 0
+      ? <JourneySearch stops={result.data.stops} lines={lines} />
+      : <JourneyHero>
+        {result.state === 'loading' && <p role="status">A carregar paragens…</p>}
+        {result.state === 'error' && <Failure message={result.message} retry={retry} />}
+        {result.state === 'ready' && <p>Não há paragens disponíveis.</p>}
+      </JourneyHero>}
+    <div className="content-page atrium-content">
+      {lines.length > 0 && <section className="station-directory">
+        <header><h2>Explorar a rede</h2><a href="/network">Paragens e horários →</a></header>
+        <div className="line-platforms">{lines.map(line => <a key={line.id} href={`/map?line=${encodeURIComponent(line.id)}`} style={{ "--line-color": line.color } as CSSProperties}>
+          <strong className="line-code">{line.code}</strong><span>{line.name}</span><span aria-hidden="true">↗</span>
+        </a>)}</div>
+      </section>}
+      <NetworkSources />
+      <p className="photo-credit">Fotografia do Metrobus na Lousã por <a href="https://commons.wikimedia.org/wiki/File:Metrocarro_Estacao_Lousa_2025.jpg">Petnog</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · enquadramento recortado</p>
+    </div>
   </div>
 }
