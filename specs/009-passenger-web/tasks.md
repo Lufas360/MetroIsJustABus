@@ -241,3 +241,10 @@ Evidence: [review](https://github.com/Lufas360/MetroIsJustABus/pull/116#pullrequ
   results and limitations.
 - [ ] T054 Verify the required CI checks on the published revision and record
   independent review and the affected-owner disposition under T049 (C1).
+
+## 009b — PR #118 purchase and wallet remediation
+
+- [x] T055 Port the scoped checkout and wallet changes to develop and inspect the resulting diff (FR-03, FR-42, FR-46).
+- [x] T056 Guard order submission when storage fails and verify recovery of an existing order after a lost response (NFR-03).
+- [ ] T057 Complete the integrated validation in [the PR #118 guide](quickstart-pr118.md) and record results (FR-03, FR-42, FR-46, NFR-03).
+- [ ] T058 Verify develop as PR base, mergeability, green CI and independent approval covering the final revision (PROC-01).

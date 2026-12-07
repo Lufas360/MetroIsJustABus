@@ -17,6 +17,7 @@ export default function AccountPage() {
           <dl><dt>Email</dt><dd>{state.user.email}</dd><dt>Tipo de conta</dt><dd>{roles[state.user.role]}</dd></dl>
         </div>
         <div className="auth-actions account-links">
+          {state.user.role === 'passenger' && <Link to="/tickets">Ver bilhetes</Link>}
           {state.user.role !== 'passenger' && <Link to="/admin">Abrir área de operação</Link>}
           <Link to="/journeys">Planear viagem</Link>
         </div>

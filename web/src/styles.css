@@ -489,3 +489,37 @@ summary { cursor: pointer; font-weight: 650; }
 @media (max-width: 33rem) and (max-height: 43rem) {
   .atrium-heading { gap: 1.5rem; }
 }
+
+/* Ticket checkout and wallet */
+.ticket-layout { display: grid; gap: 1.25rem; }
+.ticket-checkout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: center; min-width: 0; padding: clamp(.85rem, 2.5vw, 1.5rem); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ticket-checkout > :not(.fare-face, .ticket-payment) { grid-column: 1 / -1; margin: 0; justify-self: start; }
+.ticket-payment { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.ticket-payment > div { flex: 1 1 12rem; min-width: 0; }
+.ticket-payment select { margin-bottom: 0; }
+.fare-face {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: .6rem;
+  padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--tint);
+}
+.fare-face h2 { margin: 0; }
+.fare-face p { margin: .25rem 0 0; }
+.fare-validity { grid-column: 1 / -1; padding-top: .5rem; border-top: 1px dashed var(--control-border); }
+.fare-price { white-space: nowrap; font: 700 clamp(1.55rem, 3vw, 2.55rem)/1 var(--sign-font); font-variant-numeric: tabular-nums; }
+.ticket-checkout button:disabled { opacity: .65; cursor: wait; }
+.ticket-wallet h2 { margin-block-end: .55rem; }
+.wallet-list { list-style: none; margin: 0; padding: 0; border-block-start: 2px solid var(--ink); }
+.wallet-list li { padding: .55rem 0; overflow-wrap: anywhere; border-block-end: 1px solid var(--border); }
+.wallet-list small { display: block; color: var(--muted); font-size: .82rem; }
+.wallet-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-top: .65rem; }
+.wallet-pagination button:disabled { opacity: .55; cursor: default; }
+@media (min-width: 49rem) {
+  .wallet-list li { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1fr) minmax(0, 1.35fr); gap: .75rem; align-items: baseline; }
+}
+@media (max-width: 48rem) {
+  .ticket-checkout { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+  .ticket-payment > div { flex-basis: min(9rem, 100%); }
+}
+@media (min-width: 23rem) and (max-width: 48rem) {
+  .ticket-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .ticket-payment button { white-space: nowrap; padding-inline: .65rem; }
+}
