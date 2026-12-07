@@ -3,7 +3,14 @@ import MapPage from './pages/MapPage'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
+import ValidatorPage from './validator/ValidatorPage'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
+import AuditPage from './admin/audit/AuditPage'
+import { DisruptionsPage } from './admin/disruptions/DisruptionsPage'
+import { NetworkPage as AdminNetworkPage } from './admin/network/NetworkPage'
+import OccupancyPage from './admin/occupancy/OccupancyPage'
+import TicketsPage from './admin/tickets/TicketsPage'
+import ValidationsPage from './admin/validations/ValidationsPage'
 
 import AuthProvider from './auth/AuthProvider'
 import { useAuth } from './auth/context'
@@ -11,7 +18,14 @@ import LoginPage from './pages/LoginPage'
 import AccountPage from './pages/AccountPage'
 import RegisterPage from './pages/RegisterPage'
 
-const adminSections: AdminSection[] = []
+const adminSections: AdminSection[] = [
+  { path: 'disruptions', label: 'Perturbações', minimumRole: 'staff', Page: DisruptionsPage },
+  { path: 'network', label: 'Rede e horários', minimumRole: 'staff', Page: AdminNetworkPage },
+  { path: 'occupancy', label: 'Ocupação', minimumRole: 'staff', Page: OccupancyPage },
+  { path: 'tickets', label: 'Bilhetes e preços', minimumRole: 'staff', Page: TicketsPage },
+  { path: 'validations', label: 'Validações', minimumRole: 'staff', Page: ValidationsPage },
+  { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
+]
 
 export default function App() {
   return <AuthProvider><AppContent /></AuthProvider>
@@ -44,10 +58,7 @@ function AppContent() {
             path="/tickets"
             element={<Placeholder title="Bilhetes" requirements="FR-03, FR-18..23" />}
           />
-          <Route
-            path="/validator"
-            element={<Placeholder title="Validador" requirements="FR-24..28" />}
-          />
+          <Route path="/validator" element={<ValidatorPage />} />
           <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
           <Route path="/login" element={<LoginPage />} />

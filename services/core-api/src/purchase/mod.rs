@@ -267,7 +267,7 @@ impl TicketRow {
     }
 }
 
-fn ticket_kind(text: &str) -> TicketKind {
+pub(crate) fn ticket_kind(text: &str) -> TicketKind {
     match text {
         "pass_days" => TicketKind::PassDays,
         "pass_monthly" => TicketKind::PassMonthly,

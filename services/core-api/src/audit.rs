@@ -85,6 +85,8 @@ fn subject_kind(kind: SecurityEventKind) -> &'static str {
         SecurityEventKind::NetworkItemCreated
         | SecurityEventKind::NetworkItemEdited
         | SecurityEventKind::NetworkItemRetired => "network_item",
+        SecurityEventKind::TicketTypeCreated | SecurityEventKind::TicketTypeEdited => "ticket_type",
+        SecurityEventKind::TicketVoided => "ticket",
         SecurityEventKind::SignIn
         | SecurityEventKind::SignInFailed
         | SecurityEventKind::SignInThrottled
@@ -585,6 +587,9 @@ mod tests {
         assert_eq!(subject_kind(DeviceRegistered), "device");
         assert_eq!(subject_kind(DeviceDisabled), "device");
         assert_eq!(subject_kind(BusCapacityChanged), "device");
+        assert_eq!(subject_kind(TicketTypeCreated), "ticket_type");
+        assert_eq!(subject_kind(TicketTypeEdited), "ticket_type");
+        assert_eq!(subject_kind(TicketVoided), "ticket");
         assert_eq!(subject_kind(DeviceKeyIssued), "device_key");
         assert_eq!(subject_kind(DeviceKeyRevoked), "device_key");
         for kind in [

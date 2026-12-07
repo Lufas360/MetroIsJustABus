@@ -203,6 +203,9 @@ fn security_event_kinds_are_snake_case() {
             SecurityEventKind::BusCapacityChanged,
             "bus_capacity_changed",
         ),
+        (SecurityEventKind::TicketTypeCreated, "ticket_type_created"),
+        (SecurityEventKind::TicketTypeEdited, "ticket_type_edited"),
+        (SecurityEventKind::TicketVoided, "ticket_voided"),
     ];
     for (kind, name) in expected {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(name));

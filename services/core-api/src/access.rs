@@ -4,7 +4,7 @@
 //! a scaffolded route replaces its stub here and keeps (or tightens) the rule.
 
 use axum::{
-    Router,
+    Router, middleware,
     routing::{MethodRouter, delete, get, post, put},
 };
 use contracts::{
@@ -14,12 +14,12 @@ use contracts::{
 use futures::future::BoxFuture;
 use platform::{
     auth::{PrincipalResolver, Unavailable, authorize},
-    error, not_implemented,
+    error,
 };
 
 use crate::{
     AppState, accounts, audit, devices, disruptions, live, network, occupancy, passes, purchase,
-    validation,
+    ticket_admin, validation,
 };
 
 pub struct Entry {
@@ -27,6 +27,7 @@ pub struct Entry {
     pub path: &'static str,
     pub access: Access,
     pub route: fn() -> MethodRouter<AppState>,
+    no_store: bool,
 }
 
 const fn entry(
@@ -40,23 +41,15 @@ const fn entry(
         path,
         access,
         route,
+        no_store: false,
     }
 }
 
-/// `501` handler naming the requirement that will implement the route.
-macro_rules! todo_route {
-    (get, $requirement:literal) => {
-        || get(|| async { not_implemented($requirement) })
-    };
-    (post, $requirement:literal) => {
-        || post(|| async { not_implemented($requirement) })
-    };
-    (delete, $requirement:literal) => {
-        || delete(|| async { not_implemented($requirement) })
-    };
-    (put, $requirement:literal) => {
-        || put(|| async { not_implemented($requirement) })
-    };
+const fn staff_search(path: &'static str, route: fn() -> MethodRouter<AppState>) -> Entry {
+    Entry {
+        no_store: true,
+        ..entry("GET", path, STAFF, route)
+    }
 }
 
 const PASSENGER: Access = Access::Roles(&[Role::Passenger]);
@@ -97,6 +90,11 @@ pub static TABLE: &[Entry] = &[
     // Validators (FR-04, FR-24..28)
     entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)
+    staff_search("/api/v1/admin/trips", || get(network::staff_search::trips)),
+    staff_search("/api/v1/admin/timetables", || get(network::staff_search::timetables)),
+    staff_search("/api/v1/admin/variants", || get(network::staff_search::variants)),
+    staff_search("/api/v1/admin/stops", || get(network::staff_search::stops)),
+    staff_search("/api/v1/admin/lines", || get(network::staff_search::lines)),
     // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
     // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
     entry("POST", "/api/v1/admin/lines", STAFF, || post(network::handlers::staff::create::<LineValues>)),
@@ -126,7 +124,12 @@ pub static TABLE: &[Entry] = &[
     entry("PUT", "/api/v1/admin/disruptions/{id}", STAFF, || put(disruptions::handlers::edit)),
     entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
     entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
-    entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
+    // 010f (specs/010f-admin-tickets/contracts/http-api.md): the POST replaces its scaffold.
+    entry("GET", "/api/v1/admin/ticket-types", STAFF, || get(ticket_admin::list_types)),
+    entry("POST", "/api/v1/admin/ticket-types", STAFF, || post(ticket_admin::create_type)),
+    entry("PUT", "/api/v1/admin/ticket-types/{id}", STAFF, || put(ticket_admin::edit_type)),
+    entry("POST", "/api/v1/admin/tickets/search", STAFF, || post(ticket_admin::search)),
+    entry("POST", "/api/v1/admin/tickets/{id}/void", STAFF, || post(ticket_admin::void)),
     entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
     entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
     entry("GET", "/api/v1/admin/occupancy", STAFF, || get(occupancy::handlers::list_staff)),
@@ -158,6 +161,11 @@ pub fn router(state: AppState) -> Router {
     let mut router = Router::new();
     for entry in TABLE {
         let route = authorize((entry.route)(), state.auth.clone(), entry.access);
+        let route = if entry.no_store {
+            route.layer(middleware::map_response(network::staff_search::no_store))
+        } else {
+            route
+        };
         router = router.route(entry.path, route);
     }
     router
@@ -255,22 +263,27 @@ mod tests {
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),
         ("POST", "/api/v1/validations", "Dv(validator)"),
         // 005 network editing: new rows, pending Miguel's review; /admin/schedules removed.
+        ("GET", "/api/v1/admin/lines", "Op"),
         ("POST", "/api/v1/admin/lines", "Op"),
         ("GET", "/api/v1/admin/lines/{id}", "Op"),
         ("PUT", "/api/v1/admin/lines/{id}", "Op"),
         ("POST", "/api/v1/admin/lines/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/stops", "Op"),
         ("POST", "/api/v1/admin/stops", "Op"),
         ("GET", "/api/v1/admin/stops/{id}", "Op"),
         ("PUT", "/api/v1/admin/stops/{id}", "Op"),
         ("POST", "/api/v1/admin/stops/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/variants", "Op"),
         ("POST", "/api/v1/admin/variants", "Op"),
         ("GET", "/api/v1/admin/variants/{id}", "Op"),
         ("PUT", "/api/v1/admin/variants/{id}", "Op"),
         ("POST", "/api/v1/admin/variants/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/timetables", "Op"),
         ("POST", "/api/v1/admin/timetables", "Op"),
         ("GET", "/api/v1/admin/timetables/{id}", "Op"),
         ("PUT", "/api/v1/admin/timetables/{id}", "Op"),
         ("POST", "/api/v1/admin/timetables/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/trips", "Op"),
         ("POST", "/api/v1/admin/trips", "Op"),
         ("GET", "/api/v1/admin/trips/{id}", "Op"),
         ("PUT", "/api/v1/admin/trips/{id}", "Op"),
@@ -282,7 +295,11 @@ mod tests {
         ("PUT", "/api/v1/admin/disruptions/{id}", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/close", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
+        ("GET", "/api/v1/admin/ticket-types", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
+        ("PUT", "/api/v1/admin/ticket-types/{id}", "Op"),
+        ("POST", "/api/v1/admin/tickets/search", "Op"),
+        ("POST", "/api/v1/admin/tickets/{id}/void", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
         ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),

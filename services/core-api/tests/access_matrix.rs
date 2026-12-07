@@ -153,25 +153,6 @@ async fn every_route_answers_every_caller_exactly_as_the_matrix_says(pool: PgPoo
 }
 
 #[sqlx::test]
-async fn unimplemented_routes_answer_501_with_a_valid_identity(pool: PgPool) {
-    let api = Api::new(state(pool.clone()));
-    let fixture = fixture(&pool).await;
-    // Orders (006), the ticket QR and validation (007), the disruptions list (005), pass
-    // renewal (011) and the occupancy view (012) are implemented; ticket-type editing (FR-38)
-    // is still a scaffold.
-    let reply = api
-        .call(
-            "POST",
-            "/api/v1/admin/ticket-types",
-            &[("authorization", &fixture.operator)],
-            None,
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(reply.json["requirement"], "FR-38");
-}
-
-#[sqlx::test]
 async fn the_service_token_opens_only_service_routes(pool: PgPool) {
     let api = Api::new(state(pool.clone()));
     let fixture = fixture(&pool).await;

@@ -8,6 +8,9 @@ export interface Device {
   disabled: boolean
   keys: DeviceKey[]
   bus_id?: string
+  /** Buses only: the values in effect (012). */
+  capacity?: number
+  seated?: number
 }
 interface IssuedKey { key_id: string; key: string; key_hint: string }
 export interface IssuedDeviceKey extends IssuedKey { device: string }
@@ -24,6 +27,9 @@ export const issue = (request: AdminRequest, id: string, signal: AbortSignal) =>
   request<IssuedKey>(`${devicePath(id)}/keys`, { method: 'POST', body: {}, signal })
 export const revoke = (request: AdminRequest, key: string, signal: AbortSignal) =>
   request<void>(`/api/v1/admin/device-keys/${encodeURIComponent(key)}/revoke`, { method: 'POST', body: {}, signal })
+
+export const setCapacity = (request: AdminRequest, id: string, body: { capacity: number; seated: number }, signal: AbortSignal) =>
+  request<unknown>(`${devicePath(id)}/capacity`, { method: 'PUT', body, signal })
 
 export function localTime(value: string): string {
   return new Intl.DateTimeFormat('pt-PT', {

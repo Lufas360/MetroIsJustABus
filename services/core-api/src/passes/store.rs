@@ -218,7 +218,12 @@ pub async fn account_disabled(db: &PgPool, account_id: Uuid) -> Result<bool, sql
 /// grace end while retrying. Without it the job would only decide in memory, so a later decline
 /// would still announce a retry and `due` would list the idle pass on every tick. One guarded
 /// statement, safe under any race with the job.
-pub async fn disable_renewal(db: &PgPool, ticket_id: Uuid) -> Result<(), sqlx::Error> {
+///
+/// Staff voiding a ticket (010f) uses it too, inside the transaction that voids.
+pub async fn disable_renewal(
+    db: impl sqlx::PgExecutor<'_>,
+    ticket_id: Uuid,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE pass_renewals
          SET renewal_enabled = false, card_number = NULL, updated_at = now(),

@@ -685,7 +685,7 @@ fn with(mut value: Value, changes: Value) -> Value {
 async fn malformed_bodies_ids_and_moves_are_invalid_requests(pool: PgPool) {
     let staff = staff(&pool).await;
     let before = state_digest(&pool).await;
-    for id in ["", "has space", "ümlaut", "a/b", &"x".repeat(65)] {
+    for id in ["", ".", "..", "has space", "ümlaut", "a/b", &"x".repeat(65)] {
         let reply = staff
             .create(
                 "stops",
@@ -749,6 +749,13 @@ async fn malformed_bodies_ids_and_moves_are_invalid_requests(pool: PgPool) {
         .await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
     assert_eq!(state_digest(&pool).await, before);
+
+    let dotted = with(new_stop(), json!({ "id": "stop.1" }));
+    assert_eq!(
+        staff.create("stops", dotted).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(staff.read("stops", "stop.1").await.status, StatusCode::OK);
 }
 
 #[sqlx::test(migrator = "core_api::MIGRATOR")]
