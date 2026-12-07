@@ -36,7 +36,7 @@ async function selectStop() {
   fireEvent.click(await screen.findByRole('button', { name: 'S1 — Suburbano' }))
   const input = await screen.findByLabelText('Data de serviço')
   fireEvent.change(input, { target: { value: '2026-07-01' } })
-  fireEvent.change(screen.getByLabelText('Paragem'), { target: { value: stop.stop_id } })
+  fireEvent.click(screen.getByRole('button', { name: stop.name }))
 }
 async function passages() {
   const summary = await screen.findByText('Ver chegadas e detalhes das passagens')
@@ -60,7 +60,7 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(board.textContent).toContain('01/07/2026')
     expect(board.textContent).toContain('02/07/2026')
     expect(within(board).getByText('05')).toBeTruthy()
-    expect(within(board).getByText('25')).toBeTruthy()
+    expect(within(board).getByText('25:15')).toBeTruthy()
     expect(Array.from(board.querySelectorAll('time')).map((t) => t.dateTime)).toEqual([
       '2026-07-01T06:05:00Z', '2026-07-01T06:25:15Z', '2026-07-01T23:10:00Z',
     ])
@@ -68,14 +68,28 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect((await passages()).textContent).toContain('Saída:')
   })
 
-  it.each([null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
+  it.each([undefined, null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
     const data = trip('dwell', '2026-07-01T12:02:00Z')
-    Object.assign(data.stop_times[0], { arrival_at })
+    if (arrival_at !== undefined) {
+      Object.assign(data.stop_times[0], { arrival_at, arrival_local: arrival_at && '2026-07-01T13:00:00+01:00' })
+    }
     server(() => response(answer([data])))
     await selectStop()
     const list = await passages()
     expect(list.textContent).toContain(arrival_at ? '13:00:00' : 'não disponível')
     expect(list.textContent).toContain('Saída: 01/07/2026, 13:02:00')
+  })
+
+  it.each(['official', 'derived'])('shows API day type and %s timetable metadata', async (kind) => {
+    server(() => response({
+      ...answer([trip('metadata', '2026-07-01T12:02:00Z', kind)]),
+      day_type: 'saturday',
+      timetable: { kind, valid_from: '2026-01-01' },
+    }))
+    await selectStop()
+    expect(await screen.findByText(/Sábado/)).toBeTruthy()
+    const label = kind === 'official' ? 'Horário oficial' : 'Horário derivado para demonstração'
+    expect(screen.getByText(`${label} · Válido desde 2026-01-01`)).toBeTruthy()
   })
 
   it('encodes the stop, filters the current line/variant, labels derived trips and shows Lisbon next-day times', async () => {
@@ -119,7 +133,7 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     expect((await passages()).textContent).toContain('08:00:00')
     expect((screen.getByLabelText('Data de serviço') as HTMLInputElement).value).toBe('2026-07-01')
-    expect(screen.getByRole('heading', { name: 'S1 — Suburbano' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Estação → Estação' })).toBeTruthy()
   })
 
   it.each([200, 503])('ignores an obsolete date response (%s) even when transport ignores abort', async (status) => {
@@ -152,7 +166,8 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(screen.queryByText(/Não há viagens/)).toBeNull()
     expect(mock.mock.calls).toHaveLength(count)
     fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'back' } })
-    expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByRole('button', { name: stop.name }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Passagens previstas' })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })

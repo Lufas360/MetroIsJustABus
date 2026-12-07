@@ -17,10 +17,10 @@ const variant = (id: string, names: string[]) => ({ id, direction: 'outbound',
 })
 const detail = (index: number, variants = [variant('ida', ['Inicio', 'Fim'])]) => ({ ...lines[index], variants })
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
-function server(handle: (path: string) => Response | Promise<Response>) {
-  const mock = vi.fn((path: string) => {
+function server(handle: (path: string, signal: AbortSignal) => Response | Promise<Response>) {
+  const mock = vi.fn((path: string, init: RequestInit) => {
     if (path.endsWith('/sources')) return Promise.resolve(response({ snapshot_date: '2026-11-09', attributions: ['AGIT', 'OpenStreetMap'] }))
-    return Promise.resolve(handle(path))
+    return Promise.resolve(handle(path, init.signal as AbortSignal))
   })
   vi.stubGlobal('fetch', mock)
   return mock
@@ -44,19 +44,29 @@ describe('public network browsing (FR-01, FR-01.3)', () => {
     fireEvent.change(select, { target: { value: 'volta' } })
     expect(within(panel).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Fim', 'Inicio'])
     expect(await screen.findByText('AGIT')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: 'Fechar' }))
+    expect(screen.queryByRole('region', { name: 'Detalhe da linha' })).toBeNull()
+    expect(document.activeElement).toBe(button)
   })
 
   it.each(['success', 'failure'])('ignores obsolete A %s after B is selected', async (outcome) => {
     let finish!: (value: Response) => void
+    let obsoleteSignal: AbortSignal | undefined
     const pending = new Promise<Response>((resolve) => { finish = resolve })
-    server((path) => path.endsWith('/lines') ? response(lines) : path.endsWith('/A') ? pending : response(detail(1)))
+    server((path, signal) => {
+      if (path.endsWith('/lines')) return response(lines)
+      if (!path.endsWith('/A')) return response(detail(1))
+      obsoleteSignal = signal
+      return pending
+    })
     render(<NetworkPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'A — Linha A' }))
     expect(screen.getByText('A carregar paragens…')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'B — Linha B' }))
-    await screen.findByRole('heading', { name: 'B — Linha B' })
+    await screen.findByRole('heading', { name: 'Inicio → Fim' })
+    expect(obsoleteSignal?.aborted).toBe(true)
     await act(async () => finish(outcome === 'success' ? response(detail(0)) : response({}, 503)))
-    expect(screen.queryByRole('heading', { name: 'A — Linha A' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'B — Linha B' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -102,19 +112,15 @@ describe('public network browsing (FR-01, FR-01.3)', () => {
     expect(signals.every((signal) => signal.aborted)).toBe(true)
   })
 
-  it('retries attribution failures independently of line selection', async () => {
-    let failed = true
+  it('keeps line selection available when attribution loading fails', async () => {
     vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve(
-      path.endsWith('/sources') ? response({ attributions: ['AGIT'], snapshot_date: '2026-11-09' }, failed ? 503 : 200)
+      path.endsWith('/sources') ? response({}, 503)
         : response(path.endsWith('/lines') ? lines : detail(0)),
     )))
     render(<NetworkPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'A — Linha A' }))
     await screen.findByLabelText('Percurso e sentido')
-    await screen.findByRole('alert')
-    failed = false
-    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-    expect(await screen.findByText('AGIT')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByLabelText('Percurso e sentido')).toBeTruthy()
   })
 
@@ -124,7 +130,9 @@ describe('public network browsing (FR-01, FR-01.3)', () => {
       init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
     })))
     render(<NetworkPage />)
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(screen.getAllByRole('alert')[0].textContent).toContain('demorou demasiado')
     server(() => response(lines))
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Tentar novamente' })[0]) })

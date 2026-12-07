@@ -57,6 +57,10 @@ export default function MapPage() {
               <option value="">Todas as linhas</option>
               {result.data.map((line) => <option key={line.id} value={line.id}>{line.code} — {line.name}</option>)}
             </select>
+            <ul className="map-line-legend" role="list" aria-label="Legenda das linhas">{result.data.map((line) =>
+              <li key={line.id} aria-label={`${line.code} — ${line.name}`} title={line.name} data-selected={selectedId === line.id}>
+                <span className="line-color" style={{ backgroundColor: line.color }} aria-hidden="true" />{line.code}
+              </li>)}</ul>
             {result.data.filter((line) => !selectedId || selectedId === line.id).some((line) => line.variants.some((variant) => variant.shape.length < 2))
               && <p>Alguns percursos não têm traçado disponível; as suas paragens continuam visíveis.</p>}
             <div className="map-station-search">
@@ -69,8 +73,6 @@ export default function MapPage() {
                     <Link key={link.href} to={link.href}>Horários: {link.label}</Link>)}
                 </li>)}</ul></>}
             </div>
-            <ul aria-label="Legenda das linhas">{result.data.filter((line) => !selectedId || selectedId === line.id).map((line) =>
-              <li key={line.id}><span className="line-color" style={{ backgroundColor: line.color }} aria-hidden="true" />{line.code} — {line.name}</li>)}</ul>
             {!selectedId && !term && <details><summary>Paragens visíveis</summary>
               <ul>{network.stops.features.map((stop) => <li key={JSON.stringify([stop.properties.stopId, stop.geometry.coordinates])}>
                 {stop.properties.name} · {stop.properties.codes}
@@ -93,7 +95,7 @@ export default function MapPage() {
       <details className="vehicle-details"><summary>Autocarros em circulação</summary>
       <section aria-label="Autocarros">
         <h2>Autocarros</h2>
-
+        
         <p>Os autocarros amarelos têm posição recente; os cinzentos indicam a última posição conhecida.</p>
         {error && <p role="alert" className="error">Dados dos autocarros indisponíveis: {error}</p>}
         <ul>{vehicles.map((vehicle) => <li key={vehicle.vehicle_id}>

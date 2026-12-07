@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import type { Position } from 'geojson'
 import type { networkGeometry } from '../pages/networkGeometry'
+import { projectRouteBands, type sharedRouteBands } from '../pages/sharedRouteBands'
 import type { vehiclesToGeoJson } from '../pages/vehicles'
 import { streetTileUrl } from './streetTiles'
 
 type Props = {
   network: ReturnType<typeof networkGeometry>
+  bands: ReturnType<typeof sharedRouteBands>
   vehicles: ReturnType<typeof vehiclesToGeoJson>
   onStop?: (stop: { id: string; name: string }) => void
 }
@@ -36,7 +38,7 @@ function visibleTiles(centerX: number, centerY: number, scale: number) {
   return tiles
 }
 
-export default function NetworkDiagram({ network, vehicles, onStop }: Props) {
+export default function NetworkDiagram({ network, bands, vehicles, onStop }: Props) {
   const drawing = useMemo(() => {
     if (!network.bounds) return null
     const [west, south, east, north] = network.bounds
@@ -55,21 +57,19 @@ export default function NetworkDiagram({ network, vehicles, onStop }: Props) {
     return {
       project,
       tiles: visibleTiles(centerX, centerY, scale),
-      routes: network.routes.features.map(({ geometry, properties }) => ({
-        ...properties,
-        points: geometry.coordinates.map(point => project(point).join(',')).join(' '),
+      bands: projectRouteBands(bands, project, 3.2).map(({ color, points }, index) => ({
+        index, color, points: points.map(point => point.join(',')).join(' '),
       })),
     }
-  }, [network])
+  }, [network, bands])
 
   if (!drawing) return null
   return <svg className="network-diagram" viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Esquema da rede Metrobus">
     <g className="map-street-tiles" aria-hidden="true">
       {drawing.tiles.map(tile => <image key={tile.href} href={tile.href} x={tile.x} y={tile.y} width={tile.size} height={tile.size} />)}
     </g>
-    {drawing.routes.map(route =>
-      <polyline key={`${route.lineId}:${route.variantId}`} points={route.points} fill="none" stroke={route.color}
-        strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
+    {drawing.bands.map(band => <polyline key={band.index} points={band.points} fill="none" stroke={band.color}
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
     {network.stops.features.map(({ geometry, properties }) => {
       const [x, y] = drawing.project(geometry.coordinates)
       const label = `${properties.name} · ${properties.codes}`

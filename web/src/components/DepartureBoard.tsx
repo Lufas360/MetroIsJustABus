@@ -10,7 +10,7 @@ export default function DepartureBoard({ trips, stopId }: { trips: ScheduledTrip
     const key = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}`
     if (!rows.has(key)) rows.set(key, { date, hour: parts.hour, departures: [] })
     rows.get(key)!.departures.push({ id: `${trip.dated_trip_id}-${stop.position}`, at: stop.expected_at,
-      minute: parts.minute, full: `${date} ${parts.hour}:${parts.minute}:${parts.second}`, derived: trip.timetable_kind === 'derived' })
+      minute: parts.minute + (parts.second === '00' ? '' : `:${parts.second}`), full: `${date} ${parts.hour}:${parts.minute}:${parts.second}`, derived: trip.timetable_kind === 'derived' })
   }
   return <table className="departure-board" aria-label="Horário de saídas">
     <caption>Saídas previstas · Europe/Lisbon</caption>

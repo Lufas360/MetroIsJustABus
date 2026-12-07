@@ -113,15 +113,62 @@ describe('direct journey search UI (FR-01, NFR-11)', () => {
     if (availability === 'no_timetable') expect(screen.getByText(/Sem horário aplicável à data para/)).toBeTruthy()
   })
 
-  it('shows one failed line as an error rather than a complete empty/partial result and retries', async () => {
+  it('keeps valid trips and names the line without a timetable', async () => {
+    server((url) => {
+      const line = url.searchParams.get('line')!
+      return reply(line === 'B'
+        ? { ...answer(line), availability: 'no_timetable', timetable: null, trips: [] }
+        : answer(line))
+    })
+    await choose()
+    const list = await screen.findByRole('list', { name: 'Viagens diretas' })
+    expect(list.children).toHaveLength(1)
+    expect(within(list).getByRole('heading', { name: /Linha A/ })).toBeTruthy()
+    expect(screen.getByText('Sem horário aplicável à data para: B.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each(['null', 'omitted'])('uses provisional time for %s arrival keys on the wire', async (kind) => {
+    server((url) => {
+      const data = answer(url.searchParams.get('line')!)
+      if (kind === 'null') {
+        Object.assign(data.trips[0].stop_times[1], { arrival_at: null, arrival_local: null })
+      }
+      return reply(data)
+    })
+    await choose()
+    const list = await screen.findByRole('list', { name: 'Viagens diretas' })
+    expect(within(list).getAllByText('Hora prevista no destino')).toHaveLength(2)
+    expect(within(list).getAllByText('00:40')).toHaveLength(2)
+    expect(within(list).getAllByText('70 min')).toHaveLength(2)
+  })
+
+  it.each(['http', 'network'])('withholds partial results on %s failure and retries all candidates', async (failure) => {
     let failed = true
-    server((url) => failed && url.searchParams.get('line') === 'B' ? reply({}, 503) : reply(answer(url.searchParams.get('line')!)))
+    const mock = server(async (url) => {
+      const line = url.searchParams.get('line')!
+      if (failed && line === 'B') {
+        if (failure === 'network') throw new TypeError('Network unavailable')
+        return reply({}, 503)
+      }
+      return reply(answer(line))
+    })
+    const queries = () => mock.mock.calls
+      .filter(([path]) => path.startsWith('/api/v1/trips?'))
+      .map(([path]) => new URL(path, 'http://localhost').searchParams)
     await choose()
     await screen.findByRole('alert')
     expect(screen.queryByRole('list', { name: 'Viagens diretas' })).toBeNull()
+    expect(queries()).toHaveLength(2)
     failed = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
-    expect(await screen.findByRole('list', { name: 'Viagens diretas' })).toBeTruthy()
+    const list = await screen.findByRole('list', { name: 'Viagens diretas' })
+    expect(list.children).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Origem → Destino' })).toBeTruthy()
+    expect(queries().map((query) => [query.get('line'), query.get('date')])).toEqual([
+      ['A & 1', '2026-07-01'], ['B', '2026-07-01'],
+      ['A & 1', '2026-07-01'], ['B', '2026-07-01'],
+    ])
   })
 
   it.each([200, 503])('ignores obsolete success/error (%s) after inputs change and a new search completes', async (status) => {
@@ -140,13 +187,25 @@ describe('direct journey search UI (FR-01, NFR-11)', () => {
   })
 
   it('bounds stalled searches and permits retry', async () => {
-    const pending = (_url: URL, signal: AbortSignal) => new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))
-    server(pending)
+    let stalled: AbortSignal | undefined
+    server((url, signal) => {
+      const line = url.searchParams.get('line')!
+      if (line !== 'B') return reply(answer(line))
+      stalled = signal
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    })
     await choose()
     vi.useFakeTimers()
     // The timeout was registered before fake timers; remount the query under fake timers.
     fireEvent.click(screen.getByRole('button', { name: 'Ver viagens' }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(9999) })
+    expect(stalled?.aborted).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Viagens diretas' })).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(stalled?.aborted).toBe(true)
     expect(screen.getByRole('alert').textContent).toContain('demorou demasiado')
     server()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' })))

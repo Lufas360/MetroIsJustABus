@@ -21,7 +21,7 @@ function AppContent() {
     <div className="app">
       <a className="skip-link" href="#conteudo">Saltar para o conteúdo</a>
       <header className="topbar">
-        <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true"><i /><i /></span>MetroIsJustABus</Link>
+        <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true" />MetroIsJustABus</Link>
         <nav aria-label="Navegação principal">
           <Link to="/" aria-current={pathname === '/' || /^\/journeys\/?$/i.test(pathname) ? 'page' : undefined}>Início</Link>
           <NavLink to="/map">Mapa</NavLink>

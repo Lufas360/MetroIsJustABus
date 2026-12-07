@@ -68,10 +68,22 @@ summary { cursor: pointer; font-weight: 650; }
 .topbar nav { display: flex; flex-wrap: wrap; gap: .25rem; }
 .topbar a { color: inherit; text-decoration: none; }
 .topbar .brand { display: inline-flex; align-items: center; gap: .6rem; font: 700 1.65rem/1 var(--sign-font); white-space: nowrap; }
-.brand-mark { display: flex; align-items: center; justify-content: center; width: 2.15rem; aspect-ratio: 1; background: var(--signal); color: var(--ink); border-radius: .25rem; }
-.brand-mark i { width: .56rem; height: .56rem; border: 2px solid currentColor; border-radius: 50%; }
-.brand-mark i + i { margin-inline-start: .4rem; position: relative; }
-.brand-mark i + i::before { content: ""; position: absolute; top: 50%; right: 100%; width: .55rem; height: 2px; background: currentColor; transform: translateY(-50%); }
+.brand-mark { position: relative; flex: none; width: 2.15rem; aspect-ratio: 1; background: var(--signal); color: var(--ink); border-radius: .4rem; }
+.brand-mark::before {
+  content: "";
+  position: absolute;
+  inset: 24% 20%;
+  background: currentColor;
+  clip-path: polygon(0 100%, 0 0, 18% 0, 50% 46%, 82% 0, 100% 0, 100% 100%, 82% 100%, 82% 28%, 50% 74%, 18% 28%, 18% 100%);
+}
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 25.4% 76%, var(--signal) 1px, currentColor 1.4px 2.7px, transparent 3.1px),
+    radial-gradient(circle at 74.6% 76%, var(--signal) 1px, currentColor 1.4px 2.7px, transparent 3.1px);
+}
 .topbar nav a { display: flex; align-items: center; min-height: 2.75rem; padding: .4rem .75rem; border-radius: .25rem; font-size: .9rem; }
 .topbar nav a:hover { background: #284956; }
 .topbar nav a[aria-current="page"] {
@@ -138,7 +150,7 @@ summary { cursor: pointer; font-weight: 650; }
 .request-failure [role="alert"] { flex: 1 1 12rem; margin: 0; padding: 0; border: 0; background: transparent; }
 .request-failure button { flex: none; }
 
-.network-columns { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 2.3fr); gap: clamp(1rem, 3vw, 2.5rem); align-items: start; }
+.network-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
 .network-columns > * { min-width: 0; overflow-wrap: anywhere; }
 .line-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 .line-list button { width: 100%; text-align: left; }
@@ -151,9 +163,6 @@ summary { cursor: pointer; font-weight: 650; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.route-stops { padding-inline-start: 2rem; }
-.route-stops li { padding: .45rem 0 .45rem .25rem; border-bottom: 1px solid var(--border); }
-.route-stops li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .journey-form {
   display: grid;
@@ -187,7 +196,7 @@ summary { cursor: pointer; font-weight: 650; }
 .map-tools-link { display: none; }
 .map-main > .map { position: relative; display: grid; place-items: center; height: 100%; }
 .map-canvas, .network-diagram { position: absolute; inset: 0; width: 100%; height: 100%; }
-.map-street-tiles { filter: saturate(.75); }
+.map-street-tiles { filter: saturate(.5); }
 .map-attribution { position: absolute; right: .5rem; bottom: .4rem; z-index: 1; padding-inline: .35rem; background: #fff; font-size: .75rem; }
 .network-diagram circle[role="button"] { cursor: pointer; }
 .network-diagram circle[role="button"]:is(:hover, :focus-visible) { fill: var(--signal); }
@@ -195,8 +204,19 @@ summary { cursor: pointer; font-weight: 650; }
 .map-panel { min-height: 0; min-width: 0; overflow: auto; background: var(--surface); border-inline-start: 1px solid var(--border); overflow-wrap: anywhere; }
 .map-controls, .map-stop-browser, .map-panel .network-sources, .vehicle-details { padding: 1rem clamp(1rem, 3vw, 1.65rem); }
 .map-controls h1 { margin: .35rem 0 1.15rem; font-size: clamp(1.65rem, 3vw, 2.35rem); }
-.map-controls ul[aria-label="Legenda das linhas"] { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: .75rem 0; }
-.map-controls ul[aria-label="Legenda das linhas"] li { padding: .25rem .55rem; background: #eef5fb; border-radius: .5rem; font-size: .8125rem; }
+.map-line-legend { display: flex; gap: .35rem; list-style: none; padding: 0; margin: .75rem 0; overflow-x: auto; }
+.map-line-legend li { display: inline-flex; align-items: center; gap: .25rem; padding: .25rem .4rem; white-space: nowrap; border-radius: .3rem; font-size: .8125rem; font-weight: 650; }
+.map-line-legend li[data-selected="true"] { background: var(--accent-soft); }
+.map-line-legend .line-color { margin: 0; width: .68rem; height: .68rem; }
+.map-camera-controls { position: absolute; right: .75rem; bottom: 1.8rem; z-index: 1; display: grid; justify-items: end; gap: .55rem; }
+.map-camera-controls button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); font-size: 1.45rem; line-height: 1; }
+.map-camera-controls button:hover { background: var(--tint); }
+.map-camera-controls button:focus-visible { z-index: 1; outline-offset: -3px; }
+.map-camera-controls .map-recenter, .map-zoom-controls { border-radius: .5rem; box-shadow: 0 2px 8px #162b462b; }
+.map-camera-controls .map-recenter { display: flex; gap: .4rem; width: auto; padding-inline: .65rem; font-size: .85rem; font-weight: 650; }
+.map-recenter svg { width: 1.3rem; height: 1.3rem; }
+.map-zoom-controls { overflow: hidden; }
+.map-zoom-controls button + button { border-top: 1px solid var(--border); }
 .map-stop-hint { margin: 0 1rem 1rem; padding: .75rem; border-radius: .5rem; background: var(--accent-soft); color: var(--ink); }
 .map-stop-browser, .map-panel .network-sources, .vehicle-details { border-top: 1px solid var(--border); }
 .map-stop-list { padding-inline-start: 1.5rem; padding-inline-end: .35rem; max-height: 18rem; overflow: auto; }
@@ -205,8 +225,7 @@ summary { cursor: pointer; font-weight: 650; }
 .map-stop-times { border-top: 1px solid var(--border); }
 .vehicle-details h2 { margin-top: 1rem; }
 
-.network-sources { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--muted); overflow-wrap: anywhere; }
-.network-sources h2 { font-size: 1rem; color: var(--ink); }
+.network-sources { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: 1rem; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 .map-panel .network-sources { margin: 0; }
 .maplibregl-popup-content { max-height: 18rem; overflow-y: auto; }
 .maplibregl-popup-content li { margin: .5rem 0; }
@@ -228,6 +247,7 @@ summary { cursor: pointer; font-weight: 650; }
   .app:has(.map-page) { height: auto; }
   .map-page { height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); }
   .map-main > .map { height: clamp(16rem, 48dvh, 26rem); }
+  .map-camera-controls { bottom: 3.75rem; }
   .map-panel { overflow: visible; border-inline-start: 0; border-top: 1px solid var(--border); }
 }
 @media (max-width: 37rem) {
@@ -283,13 +303,13 @@ summary { cursor: pointer; font-weight: 650; }
 }
 .swap-stops svg { transform: rotate(90deg); }
 .journey-form input { background: var(--paper); }
-.journey-form > button[type="submit"], .room-action {
+.journey-form > button[type="submit"], .room-action, .account-actions button[type="submit"], .profile-wallet {
   background: var(--signal);
   border: 1px solid transparent;
   color: var(--ink);
   font-weight: 700;
 }
-.journey-form > button[type="submit"]:hover, .room-action:hover {
+.journey-form > button[type="submit"]:hover, .room-action:hover, .account-actions button[type="submit"]:hover, .profile-wallet:hover {
   background: var(--signal-hover);
 }
 .journey-form button span { margin-inline-start: .45rem; }
@@ -306,7 +326,7 @@ summary { cursor: pointer; font-weight: 650; }
 .journey-route { margin-top: 1rem; }
 .journey-route ol { list-style: none; padding-inline-start: .45rem; }
 .journey-route li { position: relative; padding: .3rem 0 .3rem 1.15rem; border-inline-start: .2rem solid var(--line-color); }
-.journey-route li::before, .route-stops li::before {
+.journey-route li::before {
   content: "";
   position: absolute;
   inset-inline-start: -.38rem;
@@ -339,20 +359,28 @@ summary { cursor: pointer; font-weight: 650; }
 }
 
 /* Timetables and map controls */
-.line-list { gap: 0; border-block-start: 1px solid var(--border); }
-.line-list button { display: flex; align-items: center; gap: .7rem; min-height: 3rem; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+.timetable-page .line-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .55rem; }
+.line-list button { display: flex; align-items: center; gap: .7rem; min-height: 3rem; height: 100%; background: var(--surface); }
 .line-list button:hover { background: var(--surface); }
 .line-list button[aria-pressed="true"], .line-list button[aria-pressed="true"]:hover { background: var(--tint); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
-.line-detail { padding: clamp(1rem, 3vw, 1.65rem); }
-.line-detail h2 { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.line-detail { padding: clamp(1rem, 3vw, 2rem); }
+.timetable-route-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.15rem; }
+.timetable-route-heading h2 { display: flex; align-items: baseline; gap: .6rem; margin: 0; }
+.timetable-route-heading h2::before { content: ""; flex: 0 0 1.15rem; height: .35rem; border-radius: 1rem; background: var(--line-color); transform: translateY(-.22em); }
+.timetable-route-heading p { margin: .4rem 0 0; color: var(--muted); }
+.timetable-close { flex: none; min-height: 2.65rem; }
 .schedule-prompt { border-style: dashed; background: transparent; }
 .schedule-prompt p { margin: 0; color: var(--muted); }
-.schedule-fields { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(9rem, 1fr); gap: 1rem; }
-.schedule-fields input[type="date"] { width: 100%; }
-.stop-index { margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
-.stop-index li button { text-align: start; border: 0; width: 100%; }
-.stop-index li button[aria-pressed="true"] { background: var(--tint); }
-.route-stops li { position: relative; border-inline-start: 2px solid var(--border); }
+.schedule-fields { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(9rem, 1fr); gap: .65rem 1rem; max-width: 37rem; margin-bottom: 1rem; }
+.schedule-fields select, .schedule-fields input[type="date"] { width: 100%; min-width: 0; }
+.timetable-stops { list-style: none; margin: 0; padding: 0; }
+.timetable-stops > li { position: relative; padding-inline-start: 1.6rem; }
+.timetable-stops > li:not(:last-child)::before { content: ""; position: absolute; left: .43rem; top: 1.35rem; bottom: -1.35rem; width: .22rem; background: var(--line-color); }
+.timetable-stop { position: relative; display: block; min-height: 2.7rem; text-align: start; padding: .45rem .6rem; border: 0; background: transparent; font-weight: 700; }
+.timetable-stop::before { content: ""; position: absolute; top: .9rem; left: -1.47rem; width: .8rem; height: .8rem; border: 2px solid var(--line-color); border-radius: 50%; background: var(--surface); }
+.timetable-stop:hover, .timetable-stop[aria-expanded="true"] { background: var(--tint); }
+.timetable-stop[aria-expanded="true"]::before { background: var(--line-color); box-shadow: inset 0 0 0 2px var(--surface); }
+.timetable-stop-schedule { max-width: 42rem; padding: .2rem .6rem .8rem; }
 .map-page { padding: .5rem; gap: .5rem; }
 .map-main, .map-panel { border: 1px solid var(--border); border-radius: var(--radius); }
 .map-main { overflow: hidden; }
@@ -361,7 +389,6 @@ summary { cursor: pointer; font-weight: 650; }
 .map-station-head .map-feed { margin-top: .35rem; font-size: .87rem; }
 .map-feed::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-inline-end: .45rem; border-radius: 50%; background: #987319; }
 .map-feed[data-mode="live"]::before { background: #15815a; }
-.map-controls ul[aria-label="Legenda das linhas"] li { border: 1px solid var(--border); border-radius: .25rem; background: var(--paper); }
 .map-station-search { margin-block: 1rem; }
 .map-station-search ul { padding: 0; list-style: none; max-height: 19rem; overflow: auto; }
 .map-station-search li { border-top: 1px solid var(--border); padding: .6rem 0; }
@@ -457,9 +484,9 @@ summary { cursor: pointer; font-weight: 650; }
   .journey-form button span { display: none; }
   .line-platforms a span:last-child { display: none; }
 }
+@media (min-width: 23rem) and (max-width: 48rem) {
+}
 @media (max-width: 33rem) and (max-height: 43rem) {
   .atrium-heading { gap: 1.5rem; }
 }
 
-
-.room-action { display: inline-flex; align-items: center; gap: .65rem; min-height: 2.75rem; padding: .55rem .85rem; border-radius: .3rem; text-decoration: none; }

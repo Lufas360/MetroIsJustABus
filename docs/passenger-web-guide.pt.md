@@ -6,6 +6,16 @@ remoto. O histórico real de tarefas e correções está em docs/evidence/ai-log
 
 ## O que consegues demonstrar
 
+No início, escolhe a paragem para consultar as três próximas partidas programadas.
+A escolha fica guardada neste navegador. Cada partida indica a linha e o destino
+e abre o horário completo na data de serviço correspondente. A consulta inclui
+viagens que passam depois da meia-noite e exclui as que terminam nessa paragem.
+O quadro usa os horários públicos da rede e identifica os horários de demonstração.
+
+A navegação de passageiros reúne Início, Mapa, Horários, Bilhetes e Conta.
+As contas de operador e administrador têm uma ligação à área de operação após a
+verificação da sessão. O validador mantém a entrada direta em `/validator`.
+
 No computador, o mapa fica à esquerda e a consulta no painel direito. Escolhes
 linha, percurso/sentido e paragem. O quadro de partidas mostra a hora na coluna
 da esquerda e os minutos à direita, como num horário afixado numa paragem.
@@ -139,76 +149,6 @@ Quando é preciso mudar essas áreas, pedimos aos responsáveis no GitHub.
 A tentativa anterior de alterar o backend foi retirada; a evidência histórica
 regista a correção, não uma implementação de backend aceite.
 
-Compras, QR e inbox são os próximos incrementos, depois dos
+Registo/login, compras, QR e inbox são os próximos incrementos, depois dos
 contratos necessários e das respetivas revisões. Os placeholders não são
 funcionalidades concluídas.
-
-## Início de sessão preparado localmente (2026-11-15)
-
-Este incremento acrescenta “Iniciar sessão” e “A minha conta”. O início de sessão
-usa duas operações que já existem no backend de 002:
-
-1. O formulário envia email e palavra-passe para POST /api/v1/auth/login.
-2. O backend devolve um token temporário. O frontend usa-o no cabeçalho
-   Authorization: Bearer para pedir GET /api/v1/auth/me.
-3. Só depois dessa confirmação mostramos o email e o tipo de conta devolvidos
-   pelo servidor. O frontend não verifica assinaturas nem inventa permissões.
-
-A palavra-passe é limpa do formulário após o envio e não fica guardada.
-O token e o prazo da sessão ficam em memória e, quando disponível, em
-sessionStorage, limitado à aba do browser, para permitir recarregar a página.
-Não usamos localStorage nem colocamos o token no endereço ou no conteúdo visível.
-Ao recarregar, voltamos a confirmar a conta no backend antes de a apresentar.
-
-Se o backend responder 401, limpamos a sessão. Uma falha de ligação ou um 503
-durante a confirmação permite repetir; não significa automaticamente que a
-palavra-passe está errada. Depois de demasiadas tentativas, respeitamos o tempo
-Retry-After indicado pelo servidor. A sessão também termina no prazo definido;
-como não há renovação no contrato atual, é preciso voltar a entrar.
-
-“Terminar sessão” limpa o estado deste browser. Não é uma operação de revogação
-do token no servidor nem uma saída de todas as abas ou dispositivos.
-O mapa e a consulta de horários continuam públicos.
-
-Para experimentar em localhost:8082/login, usa uma conta de desenvolvimento
-documentada no README. Foi verificado no Chrome com a conta de passageiro já
-existente: credenciais erradas, entrada correta, recarregamento, saída e ecrã móvel.
-O código novo está preparado na branch 009-passenger-web-auth; ainda não foi
-publicado e não implementa compras ou gestão administrativa.
-
-## Registo de passageiros preparado localmente (2026-11-15)
-
-### Navegação e apresentação
-
-O nome MetroIsJustABus abre o mapa. O ícone de pessoa no canto superior direito
-abre o início de sessão ou a conta. “Linhas e paragens” saiu do menu porque a
-consulta já existe no mapa; os atalhos antigos para horários continuam válidos.
-“Desenvolvimento” reúne temporariamente a lista técnica dos autocarros e as
-fontes dos dados. Os autocarros continuam desenhados no mapa, com os créditos
-do OpenStreetMap. A interface usa amarelo, preto e branco, mantendo as cores
-próprias das linhas para as distinguir.
-
-A fonte de dados aparece apenas em Desenvolvimento, incluindo quando se usa
-a pesquisa de viagens ou os atalhos antigos. No quadro de saídas, a coluna
-da direita mostra só os minutos: 08:15:30 aparece na linha 08 como 15.
-A hora exata continua disponível nos detalhes; os dados não são arredondados
-nem alterados para os cálculos.
-
-Em “Iniciar sessão”, escolhe “Criar conta”. O formulário pede email,
-palavra-passe e confirmação. A confirmação serve apenas para evitar enganos:
-enviamos ao POST /api/v1/auth/register apenas email e palavra-passe.
-O backend existente valida os dados e cria uma conta de passageiro.
-Não há escolha de permissões no formulário.
-
-Depois da criação, aparece o início de sessão com o email preenchido.
-A conta já existe, mas só entras depois de introduzires a palavra-passe.
-As palavras-passe são limpas após o envio e não ficam guardadas pelo programa.
-
-Mostramos mensagens para email repetido, palavra-passe fraca e excesso de
-tentativas. Se a ligação falhar, a conta pode já ter sido criada: sugerimos
-tentar iniciar sessão e não repetimos o pedido automaticamente.
-
-Foi verificado no Chrome com o backend local: criação de uma conta sintética,
-entrada, recarregamento, saída, email repetido, palavra-passe comum e disposição
-em ecrã de 390px. Os 117 testes do frontend passaram. O registo continua local,
-à espera de revisão e publicação juntamente com este incremento de autenticação.

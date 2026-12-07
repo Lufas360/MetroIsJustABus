@@ -22,19 +22,6 @@ NFR-02, NFR-03, NFR-10, NFR-11 and PROC-01. This is not complete 009a or a Dev t
 
 ## User story 1: browse the real network and stop schedules
 
-Local presentation update (2026-11-15, Andre): the primary menu omits the
-duplicate network page; existing /network schedule links remain supported.
-Vehicle diagnostics and network source metadata move from the map panel to
-/development, a temporary public development page using public endpoints only.
-Map vehicle markers and OpenStreetMap map attribution remain in place.
-Source metadata is shown only on Development, including when entering the
-journey search or legacy network page. The stop board displays minutes only;
-exact seconds remain in expandable details, accessible labels and time metadata.
-The header brand links to the map and an accessible person icon at the upper
-right links to login or the authenticated account. Passenger UI uses yellow,
-black and white; API line identifiers keep their own colors. This changes
-presentation for FR-01/FR-01.3/FR-01.5 and FR-42 without backend changes.
-
 As a passenger without an account, I can choose a line, route/direction, stop and
 service date and read its scheduled departures while keeping the map visible.
 
@@ -89,8 +76,10 @@ Acceptance criteria:
 5. Show all direct options for the service date, including next-day passages,
    with official/derived labels and Lisbon dates/times. No transfers, inferred
    live predictions or "next departure" filtering are implemented.
-6. A failed candidate-line query makes the search an error, not complete partial
-   results. Report missing timetables separately. Input changes cancel and clear
+6. Treat `no_timetable` as a successful domain response. If other candidate lines
+   return valid trips, show those trips and a separate notice naming the lines
+   with `no_timetable`. A candidate-line HTTP or network failure invalidates
+   the entire search and withholds all results. Input changes cancel and clear
    old results; stale responses cannot replace the current search.
 
 ## User story 3: display vehicle updates without blocking browsing

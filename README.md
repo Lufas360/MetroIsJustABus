@@ -72,6 +72,7 @@ what failed, why and how to fix it.
 
 Components that display network data must show the attributions from
 `GET /api/v1/network/sources` (OpenStreetMap and AGIT).
+Keep these credits inline in the footer. The passenger pages omit the data-source heading, snapshot date and dedicated source panel.
 
 Open <http://localhost:8082> to see the live map. `/healthz` is liveness and
 `/readyz` reports database/NATS reachability on every Rust service.
