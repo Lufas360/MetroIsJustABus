@@ -65,7 +65,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       const user = await authApi.me(saved.token, controller.signal)
       if (generation.current !== id) return
       if (saved.expiresAt <= Date.now()) { clear(true); return }
-      setState({ status: 'authenticated', user })
+      setState({ status: 'authenticated', user, token: saved.token })
     } catch (failure) {
       if (generation.current !== id) return
       if (failure instanceof AuthRequestError && failure.status === 401) clear(true)
@@ -107,7 +107,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       const saved = { token: answer.access_token, expiresAt }
       session.current = saved
       try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(saved)) } catch { /* Keep this session in memory. */ }
-      setState({ status: 'authenticated', user })
+      setState({ status: 'authenticated', user, token: saved.token })
       return true
     } catch (failure) {
       if (generation.current !== id) return false

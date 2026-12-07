@@ -322,3 +322,57 @@ and Axum backend. Target the existing PR #117 and preserve downstream #118.
   Record Built after the required merge and checks, and Dev after actual
   development verification. Record exact source/image revisions, commands,
   results and limitations in the AI evidence log.
+
+## 009b purchase and wallet remediation for PR #118
+
+**Scope.** FR-03, FR-42, FR-46 and NFR-03. Preserve the existing React
+frontend, the 002 authentication flow and the 006/006b producer APIs.
+This increment covers single-ride demonstration purchases and the
+authenticated passenger wallet. QR stays in its own increment.
+
+**Technical context.** The checkout stores the unresolved intent per
+passenger in session storage. It queries the order by its idempotency
+key, sends the original purchase when the query returns 404 and refreshes
+the wallet on issuance. Keep the 12-second purchase request timeout and
+4-second polling interval. The wallet paginates locally over the newest
+100 tickets returned by the existing API.
+
+### Phase 0 — Establish the baseline
+
+1. Recheck the live PR metadata, approvals, CI and remote refs before
+   integration. The analysis observed head `43b91cd`, the old 009a base
+   `a876a36`, merged develop `e45908c`, conflicts and successful CI
+   `47542320544` on the old head. Preserve the existing PR discussion.
+2. Use GitButler and an isolated checkout of current develop. Reconcile
+   the purchase and wallet changes from the scoped commit with the merged
+   auth, map, staff and validator code. Inspect the resulting diff against
+   develop. Record the original head and check the remote before publishing.
+   If a protected rewrite is needed, obtain authorization for #118.
+
+### Phase 1 — Correct and verify purchase recovery
+
+1. If saving the pending intent fails, display an accessible error and
+   withhold order requests. Keep purchase available for a later attempt.
+   Test the error, zero order requests and recovery when storage works.
+2. Preserve same-key retries after a missing order. Add the complementary
+   lost-response regression where the order exists. Assert the original
+   key, no second POST, eventual issuance, wallet refresh and one displayed
+   ticket. Cover the pending and paid states on the path to issuance.
+3. Execute the [PR #118 validation guide](quickstart-pr118.md) against the
+   integrated revision. Run the existing auth and access regressions.
+   Verify successful, declined and slow purchases against real core and
+   mock payment services. Record the checks in the evidence log.
+
+**Design references.** See [research](research-pr118.md),
+[consumer data model](data-model-pr118.md) and
+[contract mapping](contracts/pr118-purchase-wallet.md).
+
+**Constitution and merge gate.** Principles I and III are satisfied by
+retaining deployment boundaries and consuming the existing contracts.
+Principles II, IV and V require linked acceptance evidence, recovery tests
+and independent human review on the integrated revision. Change the
+existing PR target to develop during authorized publication, verify the
+final diff and mergeability, and require green CI and an independent
+approval covering that revision. Earlier approvals and CI are historical
+evidence. Record the wallet limit in the acceptance evidence. The merge
+of this PR alone does not complete the entire 009b milestone.
