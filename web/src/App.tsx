@@ -3,6 +3,7 @@ import MapPage from './pages/MapPage'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
+import ValidatorPage from './validator/ValidatorPage'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
 import AuditPage from './admin/audit/AuditPage'
 import { DisruptionsPage } from './admin/disruptions/DisruptionsPage'
@@ -51,10 +52,7 @@ function AppContent() {
             path="/tickets"
             element={<Placeholder title="Bilhetes" requirements="FR-03, FR-18..23" />}
           />
-          <Route
-            path="/validator"
-            element={<Placeholder title="Validador" requirements="FR-24..28" />}
-          />
+          <Route path="/validator" element={<ValidatorPage />} />
           <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
           <Route path="/login" element={<LoginPage />} />

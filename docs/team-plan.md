@@ -67,7 +67,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **006 ticket-purchase** [Miguel] | Start after: 002 Built, 006b Plan; Built requires 006b Built
   - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **007 qr-validation** [Miguel API, Luís UI] | Start after: 002 Built, 006 Built (API); API Plan for the validator UI
-  - [x] Spec  - [x] Plan  - [x] API Built  - [ ] Validator UI Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] API Built  - [x] Validator UI Built  - [ ] Dev
 - **011 passes-renewal** [Miguel] | Start after: 006 Built, 008 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **013 audit-and-history** [Miguel] | Start after: 002 Built
