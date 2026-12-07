@@ -164,3 +164,25 @@ main {
   .map-main > .map { height: 35vh; min-height: 15rem; }
   .map-panel { max-height: none; overflow-y: visible; }
 }
+
+/* Passenger sign-in, registration and account */
+.auth-page { max-width: 30rem; padding: 1.5rem; margin: 2rem auto; background: white; border: 1px solid #d4d4d4; border-radius: .6rem; }
+.auth-page h1 { margin-top: 0; }
+.auth-page form { display: grid; gap: .6rem; }
+.auth-page input, .auth-page button { font: inherit; padding: .75rem; border: 1px solid #666666; border-radius: .35rem; }
+.auth-page input { min-width: 0; width: 100%; }
+.auth-page button { cursor: pointer; background: #141414; color: white; }
+.auth-page button:disabled { cursor: wait; opacity: .65; }
+.auth-page :focus-visible { outline: 3px solid #8a6900; outline-offset: 3px; }
+.auth-page dd { margin: .4rem 0 1rem; overflow-wrap: anywhere; }
+.auth-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+.auth-sign-out { margin-top: 1rem; }
+.account-link { display: inline-flex; justify-content: center; align-items: center; width: 44px; height: 44px; border: 1px solid #141414; border-radius: 50%; margin-left: auto; flex-shrink: 0; }
+.account-link.active { background: #ffd600; color: #141414; }
+.auth-page button, .network-page button { background: #ffd600; color: #141414; font-weight: 650; border-color: #141414; }
+.account-identity { display: flex; align-items: flex-start; gap: .85rem; }
+.account-identity dl { min-width: 0; margin: 0; }
+.account-initial { display: grid; flex: none; place-items: center; width: 3rem; aspect-ratio: 1; background: #ffd600; color: #141414; border-radius: .35rem; font-size: 1.4rem; font-weight: 750; }
+.account-links a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
+.auth-password-field { display: grid; gap: .4rem; }
+.auth-password-field button { justify-self: start; min-height: 2.75rem; background: white; }

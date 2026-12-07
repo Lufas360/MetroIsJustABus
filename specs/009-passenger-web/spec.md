@@ -122,3 +122,15 @@ Backend services, imports/data, migrations, shared contracts, other owners' spec
 and deployment are outside Andre's implementation scope. #64 and #65/#66 remain
 owner dependencies. No performance, GitHub Actions, Dev or production claim is
 made from local tests or configuration.
+
+## 009b authentication increment
+
+Passengers can register, sign in, restore their session after reloading the same
+tab, open the account page and sign out. The backend verifies identity and
+role before the frontend displays account details. Anonymous browsing remains
+available. Account access and role behavior trace to FR-42 and FR-43. The
+10-second request deadline, cancellation, duplicate prevention, rate limiting,
+and explicit recovery from an uncertain result trace to NFR-02 and NFR-03.
+See [authentication.md](authentication.md) for acceptance behavior, 002 contract
+links via the plan, and tasks A001�A008. Purchase, wallet and QR have separate
+acceptance criteria.

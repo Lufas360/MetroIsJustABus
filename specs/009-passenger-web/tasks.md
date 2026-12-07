@@ -75,3 +75,19 @@ Publication validation:395 Rust tests and workspace build passed on updated main
 Python76 produced71 passes,1 failure3 errors in the Windows/Bash deployment
 harness, and1 skipped opt-in persistence case. All12 service tests passed.
 These limitations are disclosed in the draft; no teammate-owned fix is attempted.
+
+## 009b authentication
+
+The authoritative A001�A008 checklist and validation history are in
+[authentication.md](authentication.md#local-progress). A001 links the 002
+producer contract and access tests to the consumer. A002�A005 and A007�A008
+cover FR-42, FR-43, NFR-02 and NFR-03. A006 gates independent review under
+PROC-01. Use the #116 checks in [quickstart.md](quickstart.md) for the integrated
+revision. Preserve the existing review gates for the public browsing slice.
+
+### PR #116 remediation status
+
+- [x] I1 Prepare the auth-only change on develop with the existing admin routes preserved.
+- [x] C1 Link the 009b acceptance criteria and A001-A008 to requirements and the 002 contract.
+- [x] G1 Run branch-local web checks and isolated browser/nginx validation.
+- [ ] G1 Confirm the published revision, required CI and independent A006 review before acceptance.

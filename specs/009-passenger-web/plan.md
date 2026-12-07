@@ -80,3 +80,61 @@ Record actual checks/failures in docs/evidence/ai-log.csv. Keep the implementati
 on a dependent branch above #63 and publish as a draft through GitButler; preserve
 unrelated local agent settings. Known local migration-history issues belong to the
 backend owners (#64), not to this frontend PR.
+
+## 009b authentication remediation for PR #116
+
+**Scope.** Resolve I1, C1 and G1 from the review of `e3fa1a8`. The branch under
+remediation is `009-passenger-web-auth-develop`, targeting `develop`. Keep the
+existing React/Vite/TypeScript frontend, nginx proxy, and backend-owned identity.
+Purchase, wallet and QR remain in their own increments.
+
+### Phase 0 — Establish the branch and contract baseline
+
+- Record current remote heads, PR bases, reviewer requests and CI status for
+  #116, #117 and #118. Read the actual #116 three-dot diff against its current
+  base. At the analysed revision the diff included nine 012 occupancy documents
+  and public browsing changes alongside authentication.
+- Use GitButler to check for updates, inspect diffs and work in the linked
+  worktree for #116. Leave unrelated worktree changes in place.
+- Use the existing [002 HTTP contract](../002-auth-roles-devices/contracts/http-api.md),
+  [identity contract](../002-auth-roles-devices/contracts/identity-contract.md),
+  [access matrix](../002-auth-roles-devices/contracts/access-matrix.md) and
+  [data model](../002-auth-roles-devices/data-model.md). Scope the frontend
+  acceptance to register, login, /me verification and local session handling.
+  The existing 009b authentication notes at the analysed PR revision define
+  A001–A008 and browser behavior. This repair introduces no new DTO or entity.
+
+### Phase 1 — Repair scope and traceability
+
+1. **I1 — Resolve the integration with develop.** Reconcile #116 against the
+   current develop using GitButler. Preserve develop's changes and the existing
+   authentication behavior, including the account routes, provider, API client,
+   accessibility, protection against duplicate submissions, and tests. Inspect
+   shared shell and styles hunk by hunk. The final three-dot diff should contain
+   authentication, the shared UI it needs, and relevant documentation/evidence.
+   Occupancy artifacts and 009a-specific changes belong to their existing
+   branches. Verify the 009a content remains on #117 and the #118 wallet work
+   remains intact. Prefer updating #116 with its history preserved. If the
+   existing branch cannot safely carry the clean patch without rewriting remote
+   history, document the reason and obtain authorization before a replacement
+   or rewrite. Do not silently retarget dependent PRs.
+2. **C1 — Link the existing artifacts.** Add a 009b authentication subsection to
+   the specification and link the existing A001–A008 from the central task list.
+   Link FR-42, FR-43, NFR-02, NFR-03 and PROC-01 to the applicable criteria and
+   checks. Preserve A006 as the independent review gate. Reuse 002 contract and
+   producer test references, and identify the frontend consumer tests and actual
+   evidence at the tested SHA. Preserve the historical task results and the
+   separate T049/T050 gates for 009a.
+3. **G1 — Validate the integrated revision and return it for review.** Follow the
+   authentication section of [quickstart.md](quickstart.md). Record the diff,
+   exact revision, commands and results in the AI evidence log and update the
+   PR description. After publication verify the PR head, conflict status and
+   GitHub CI, and ensure the independent review request for Simão covers the
+   new revision. Record A006 complete only after actual independent review
+   and the required checks pass. Integration proceeds #116, #117, then #118.
+   Complete 009b Built requires its separate purchase and QR work as well.
+
+**Constitution check.** The proposed repair preserves independent deployment and
+the existing versioned contract. Producer and consumer evidence, network
+recovery and independent review remain acceptance gates. A conflict-free diff
+or prior test run does not satisfy these gates for the integrated revision.
