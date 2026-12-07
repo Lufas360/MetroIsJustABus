@@ -90,7 +90,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
   - [ ] Spec  - [ ] Plan
   - [ ] Network + disruptions pages Built (005)
   - [ ] Tickets + devices pages Built (006, 002)
-  - [ ] Fleet map + occupancy dashboard Built (004, 012)
+  - [x] Fleet map + occupancy dashboard Built (004, 012)
   - [ ] Audit page Built (013)
   - [ ] Dev
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AdminApiError, type AdminRequest } from '../api'
 import * as api from './api'
+import CapacityForm from './CapacityForm'
 import type { Device, IssuedDeviceKey } from './api'
 
 // FR-40: one-time key issuance, revocation and disabling use the core device contract.
@@ -149,6 +150,8 @@ export default function DevicesPage({ request, issued, setIssued }: {
             }}>Desativar dispositivo</button>
           </div>}
         </div>
+        {device.capacity !== undefined && <CapacityForm key={`${device.capacity}:${device.seated}`} device={device} disabled={mutationDisabled}
+          onSave={(capacity, seated) => void run(signal => api.setCapacity(request, device.id, { capacity, seated }, signal))} />}
         <ul>{device.keys.map(key => <li key={key.key_id}>
           <span><code>{key.key_hint}</code> · emitida em {api.localTime(key.created_at)} · {key.revoked_at ? `revogada em ${api.localTime(key.revoked_at)}` : device.disabled ? 'sem acesso: dispositivo desativado' : 'ativa'}</span>
           {!device.disabled && !key.revoked_at && <button disabled={mutationDisabled} onClick={() => {

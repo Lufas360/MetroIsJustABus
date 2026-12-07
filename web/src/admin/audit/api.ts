@@ -5,7 +5,7 @@ export const eventKinds = [
   'account_created', 'account_disabled', 'staff_password_set', 'device_registered',
   'device_disabled', 'device_key_issued', 'device_key_revoked', 'disruption_created',
   'disruption_edited', 'disruption_closed', 'disruption_dismissed', 'network_item_created',
-  'network_item_edited', 'network_item_retired',
+  'network_item_edited', 'network_item_retired', 'bus_capacity_changed',
 ] as const
 
 export interface AuditFilters {

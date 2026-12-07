@@ -20,6 +20,7 @@ const eventLabels: Record<typeof eventKinds[number], string> = {
   network_item_created: 'Elemento da rede criado',
   network_item_edited: 'Elemento da rede editado',
   network_item_retired: 'Elemento da rede retirado',
+  bus_capacity_changed: 'Lotação de autocarro alterada',
 }
 
 export function eventLabel(kind: string) {
