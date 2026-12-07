@@ -1,17 +1,28 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import MapPage from './pages/MapPage'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import Placeholder from './pages/Placeholder'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
 
+import AuthProvider from './auth/AuthProvider'
+import { useAuth } from './auth/context'
+import LoginPage from './pages/LoginPage'
+import AccountPage from './pages/AccountPage'
+import RegisterPage from './pages/RegisterPage'
+
 const adminSections: AdminSection[] = []
 
 export default function App() {
+  return <AuthProvider><AppContent /></AuthProvider>
+}
+
+function AppContent() {
+  const { state } = useAuth()
   return (
     <div className="app">
       <header className="topbar">
-        <strong>MetroIsJustABus</strong>
+        <Link className="brand" to="/">MetroIsJustABus</Link>
         <nav>
           <NavLink to="/" end>Mapa</NavLink>
           <NavLink to="/network">Linhas e paragens</NavLink>
@@ -20,6 +31,9 @@ export default function App() {
           <NavLink to="/validator">Validador</NavLink>
           <NavLink to="/admin">Admin</NavLink>
         </nav>
+        <NavLink className="account-link" to={state.status === 'authenticated' ? '/account' : '/login'} aria-label={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'} title={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'}>
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>
+        </NavLink>
       </header>
       <main>
         <Routes>
@@ -36,6 +50,9 @@ export default function App() {
           />
           <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/account" element={<AccountPage />} />
         </Routes>
       </main>
     </div>

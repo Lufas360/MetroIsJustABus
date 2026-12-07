@@ -90,3 +90,15 @@ export interface VehicleSnapshot {
   trip_known?: boolean
   delay_seconds?: number | null
 }
+
+export interface AccountProfile {
+  id: string
+  email: string
+  role: 'passenger' | 'operator' | 'admin'
+}
+
+export interface LoginAnswer {
+  access_token: string
+  token_type: 'Bearer'
+  expires_in: number
+}
