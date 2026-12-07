@@ -89,7 +89,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **010 admin-console** [Luís] | Start after: 002 Built, 001 Plan; each area needs its API Plan
   - [ ] Spec  - [ ] Plan
   - [ ] Network + disruptions pages Built (005)
-  - [ ] Tickets + devices pages Built (006, 002)
+  - [x] Tickets + devices pages Built (006, 002)
   - [x] Fleet map + occupancy dashboard Built (004, 012)
   - [ ] Audit page Built (013)
   - [ ] Dev

@@ -9,6 +9,7 @@ import AuditPage from './admin/audit/AuditPage'
 import { DisruptionsPage } from './admin/disruptions/DisruptionsPage'
 import { NetworkPage as AdminNetworkPage } from './admin/network/NetworkPage'
 import OccupancyPage from './admin/occupancy/OccupancyPage'
+import TicketsPage from './admin/tickets/TicketsPage'
 import ValidationsPage from './admin/validations/ValidationsPage'
 
 import AuthProvider from './auth/AuthProvider'
@@ -21,6 +22,7 @@ const adminSections: AdminSection[] = [
   { path: 'disruptions', label: 'Perturbações', minimumRole: 'staff', Page: DisruptionsPage },
   { path: 'network', label: 'Rede e horários', minimumRole: 'staff', Page: AdminNetworkPage },
   { path: 'occupancy', label: 'Ocupação', minimumRole: 'staff', Page: OccupancyPage },
+  { path: 'tickets', label: 'Bilhetes e preços', minimumRole: 'staff', Page: TicketsPage },
   { path: 'validations', label: 'Validações', minimumRole: 'staff', Page: ValidationsPage },
   { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
 ]
