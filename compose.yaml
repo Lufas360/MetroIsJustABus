@@ -104,8 +104,9 @@ services:
     image: metro-telemetry-gateway:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: telemetry-gateway } }
     environment:
-      <<: *rust-env
-      DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
+      <<: [*rust-env, *auth-session-secret]
+      CORE_API_URL: http://core-api:8080
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN:-dev-only-service-token}
     depends_on: [nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-8083}:8080"
@@ -115,7 +116,10 @@ services:
     image: metro-bus-simulator:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: bus-simulator } }
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *auth-session-secret]
+      DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/simulator
+      CORE_API_URL: http://core-api:8080
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN:-dev-only-service-token}
       GATEWAY_URL: http://telemetry-gateway:8080
       DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
     depends_on: [telemetry-gateway]

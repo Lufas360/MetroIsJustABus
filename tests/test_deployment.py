@@ -18,9 +18,14 @@ class DeploymentTest(unittest.TestCase):
         self.tools.mkdir()
         self.old_sha = "a" * 40
         self.new_sha = "b" * 40
+        (self.bundle / "source-sha").write_text(self.new_sha + "\n")
+        (self.bundle / "scripts").mkdir()
+        (self.bundle / "scripts/smoke.py").write_text("# smoke fixture\n")
         (self.state / "current-sha").write_text(self.old_sha + "\n")
         (self.state / f"compose-{self.old_sha}.yaml").write_text("services: {}\n")
         (self.bundle / "compose.yaml").write_text("services: {}\n")
+        (self.bundle / "deploy/postgres").mkdir(parents=True)
+        (self.bundle / "deploy/postgres/provision.sql").write_text("-- test provision\n")
         data = b"tested image archive placeholder"
         (self.bundle / "images.tar").write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
@@ -34,7 +39,7 @@ class DeploymentTest(unittest.TestCase):
         )
         docker.chmod(0o755)
         python = self.tools / "python3"
-        python.write_text('#!/usr/bin/env bash\nexit "${FAIL_SMOKE:-0}"\n')
+        python.write_text('#!/usr/bin/env bash\nprintf "smoke %s\\n" "$*" >> "$MOCK_LOG"\nif [[ "${FAIL_SMOKE:-0}" == 1 && "$*" != *"$OLD_SHA"* ]]; then exit 1; fi\n')
         python.chmod(0o755)
 
     def deploy(self, **overrides):
@@ -47,6 +52,7 @@ class DeploymentTest(unittest.TestCase):
             "MOCK_LOG": str(self.log),
             "FAIL_SHA": "",
             "FAIL_SMOKE": "0",
+            "OLD_SHA": self.old_sha,
             **overrides,
         }
         return subprocess.run(
@@ -77,3 +83,38 @@ class DeploymentTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.log.exists())
         self.assertEqual((self.state / "current-sha").read_text().strip(), self.old_sha)
+
+    def test_release_retains_relative_bind_mounts_and_supports_local_project(self):
+        result = self.deploy(DEPLOY_PROJECT_NAME="metro-local-check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        release = self.state / "releases" / self.new_sha
+        self.assertEqual((release / "deploy/postgres/provision.sql").read_text(), "-- test provision\n")
+        self.assertIn(str(release / "compose.yaml"), self.log.read_text())
+
+    def test_invalid_project_name_is_rejected_before_loading_images(self):
+        result = self.deploy(DEPLOY_PROJECT_NAME="../../wrong")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_first_failed_deployment_does_not_create_success_marker(self):
+        (self.state / "current-sha").unlink()
+        result = self.deploy(FAIL_SHA=self.new_sha)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.state / "current-sha").exists())
+        self.assertIn("down", self.log.read_text())
+
+    def test_bundle_source_mismatch_is_rejected_before_loading_images(self):
+        (self.bundle / "source-sha").write_text(self.old_sha + "\n")
+        result = self.deploy()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_rollback_uses_the_previous_releases_smoke_script(self):
+        old = self.state / "releases" / self.old_sha
+        (old / "scripts").mkdir(parents=True)
+        (old / "compose.yaml").write_text("services: {}\n")
+        (old / "scripts/smoke.py").write_text("# previous checks\n")
+        result = self.deploy(FAIL_SMOKE="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(old / "scripts/smoke.py"), self.log.read_text())
+        self.assertIn(f"Rolled back to {self.old_sha}", result.stderr)

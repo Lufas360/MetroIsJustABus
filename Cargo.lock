@@ -242,12 +242,17 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "chrono-tz",
  "contracts",
  "platform",
  "reqwest",
  "serde",
+ "serde_json",
+ "sqlx",
  "tokio",
+ "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -2763,7 +2768,9 @@ dependencies = [
  "platform",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

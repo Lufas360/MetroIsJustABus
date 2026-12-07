@@ -24,7 +24,7 @@ Shared Rust code: `crates/platform` (server, health, DB/NATS helpers) and
 
 ## Start locally
 
-Install Rust via [rustup](https://rustup.rs/), Node.js 22+, and Docker with Compose v2.
+Install Rust via [rustup](https://rustup.rs/), Node.js 22.22.2+ (or 24.15+/26+), and Docker with Compose v2.
 The Rust toolchain is pinned in `rust-toolchain.toml`; commit `Cargo.lock` and
 `web/package-lock.json` changes.
 
@@ -41,6 +41,8 @@ python3 -m unittest discover -s tests -v
 
 # Whole system
 cp .env.example .env   # change ports here if 5432 etc. are taken
+docker compose up -d --wait postgres
+bash scripts/provision-databases.sh  # safe on existing pgdata; never resets data
 docker compose up --build -d --wait
 python3 scripts/smoke.py
 ```
@@ -173,6 +175,20 @@ it runs and starts it again. Exit codes as for `live_e2e.py`. Do not demonstrate
 stack without 003's #55: a simulator that restarts its sequence reuses count identities, which
 are then taken as duplicates.
 
+## Simulator
+
+The simulator reads current and previous Lisbon service dates from the network API,
+uses the active official/derived timetable and follows real directed shapes. It is
+idle outside service hours; it never falls back to a placeholder route. Its own
+`simulator` PostgreSQL database retains sequences, assigned trip snapshots, pending
+operational messages and idempotent controls across restarts. Stop and door-count
+fixtures are deterministic demo data; they do not depend on ticket validation.
+
+Fleet inspection and fault controls require `X-Service-Token` using the shared
+`AUTH_SERVICE_TOKEN`. `POST /api/v1/vehicles/{id}/faults` also requires a UUID
+`Idempotency-Key`; supported kinds are delay, breakdown, offline (duration 1..3600
+seconds), duplicate and reset. Never expose the simulator port publicly. Consult
+`specs/003-telemetry-ingest/contracts/http-api.md` for retries and control semantics.
 ## Development credentials
 
 `docker compose up` starts `core-api` with `SEED_DEV_IDENTITIES=true`, which creates these
@@ -272,6 +288,14 @@ identities from `SEED_DEV_IDENTITIES` are fixtures and are not.
 | `AUDIT_FINGERPRINT_SECRET` | committed development default | HMAC key of the attempted-email fingerprint; at least 32 bytes, and the default is refused when `APP_ENV=production` |
 
 ## CI and delivery
+
+The telemetry gateway verifies bus keys through `CORE_API_URL` using
+`AUTH_SERVICE_TOKEN` and the shared 002 auth layer. Gateway `DEVICE_KEYS` no longer
+grants access; that setting belongs to simulator credentials. A revoked or disabled
+key is refused on the next reachable verification. Only a previously verified key
+may be used for up to 120 seconds during a core outage. Run
+`python3 scripts/telemetry_auth_e2e.py` against the seeded Compose stack to check
+gateway roles, vehicle identity, retries, key rotation, revocation and device disable.
 
 `.github/workflows/ci.yml` adapts the Actions/Docker structure from the neighboring
 `lufas360.github.io` project into actual checks:
