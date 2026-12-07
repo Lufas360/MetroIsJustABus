@@ -257,6 +257,10 @@ pub enum SecurityEventKind {
     /// An administrator changed a bus's passenger capacity (feature 012, OCC-014). Subject kind
     /// `device`; `before` and `after` are `{"capacity", "seated"}`.
     BusCapacityChanged,
+    /// Staff changes to ticket types and prices, and voided tickets (feature 010, FR-38).
+    TicketTypeCreated,
+    TicketTypeEdited,
+    TicketVoided,
 }
 
 /// The editable values of a disruption, the `before` and `after` of its audit entries (005 R8).
@@ -624,6 +628,43 @@ impl SecurityEvent {
             .about(device_id);
         event.before = Some(values(before));
         event.after = Some(values(after));
+        event
+    }
+
+    /// `after` is the new type's values (010f). The subject is the ticket type id.
+    pub fn ticket_type_created(
+        actor: Uuid,
+        role: Role,
+        ticket_type: &crate::api::StaffTicketType,
+    ) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketTypeCreated)
+            .by_account(actor, role)
+            .about(&ticket_type.id);
+        event.after = Some(ticket_type.audit_values());
+        event
+    }
+
+    pub fn ticket_type_edited(
+        actor: Uuid,
+        role: Role,
+        before: &crate::api::StaffTicketType,
+        after: &crate::api::StaffTicketType,
+    ) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketTypeEdited)
+            .by_account(actor, role)
+            .about(&after.id);
+        event.before = Some(before.audit_values());
+        event.after = Some(after.audit_values());
+        event
+    }
+
+    /// Nothing about the passenger: the subject is the ticket id.
+    pub fn ticket_voided(actor: Uuid, role: Role, ticket_id: Uuid) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketVoided)
+            .by_account(actor, role)
+            .about(ticket_id);
+        event.before = Some(serde_json::json!({ "voided": false }));
+        event.after = Some(serde_json::json!({ "voided": true }));
         event
     }
 

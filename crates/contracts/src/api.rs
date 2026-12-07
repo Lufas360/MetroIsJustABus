@@ -858,3 +858,85 @@ pub struct TicketTypeResponse {
     #[serde(default)]
     pub kind: TicketKind,
 }
+
+/// A ticket type as staff see it, active or not (FR-38,
+/// `specs/010f-admin-tickets/contracts/http-api.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffTicketType {
+    pub id: String,
+    pub name: String,
+    pub price_cents: i32,
+    pub currency: String,
+    pub kind: TicketKind,
+    /// Days of a `pass_days` type; `None` for every other kind.
+    pub period_days: Option<i32>,
+    /// Only active types are on sale.
+    pub active: bool,
+}
+
+impl StaffTicketType {
+    /// The fixed shape of `before` and `after` in an audit entry.
+    pub(crate) fn audit_values(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name,
+            "price_cents": self.price_cents,
+            "kind": self.kind,
+            "period_days": self.period_days,
+            "active": self.active,
+        })
+    }
+}
+
+/// `POST /api/v1/admin/ticket-types`. The currency is always EUR (D-17).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateTicketType {
+    pub id: String,
+    pub name: String,
+    pub price_cents: i32,
+    pub kind: TicketKind,
+    #[serde(default)]
+    pub period_days: Option<i32>,
+}
+
+/// `PUT /api/v1/admin/ticket-types/{id}`. What a type is (kind, days) never changes, because
+/// tickets already sold were issued under it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditTicketType {
+    pub name: String,
+    pub price_cents: i32,
+    pub active: bool,
+}
+
+/// `POST /api/v1/admin/tickets/search`: exactly one field. A body, not a query string, so that
+/// a passenger's email never reaches an access log or the browser history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketSearch {
+    #[serde(default)]
+    pub ticket_id: Option<Uuid>,
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+/// A ticket as staff see it. No email, card or QR token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffTicket {
+    pub ticket_id: Uuid,
+    pub order_id: Uuid,
+    pub account_id: Uuid,
+    pub ticket_type_id: String,
+    pub issued_at: DateTime<Utc>,
+    /// End of a pass; `None` for a single ride.
+    pub valid_until: Option<DateTime<Utc>>,
+    pub first_validated_at: Option<DateTime<Utc>>,
+    pub voided_at: Option<DateTime<Utc>>,
+    /// True while a monthly pass will be charged again.
+    pub renewing: bool,
+}
+
+/// Newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaffTicketList {
+    pub items: Vec<StaffTicket>,
+    /// The account has older tickets than the ones listed.
+    pub more: bool,
+}

@@ -378,7 +378,7 @@ async fn the_table_refuses_oversized_values_and_inconsistent_rows(pool: PgPool) 
         insert_raw(
             &pool,
             "actor_id, subject_kind, subject_id",
-            "'00000000-0000-0000-0000-0000000000a1', 'ticket', 'x'"
+            "'00000000-0000-0000-0000-0000000000a1', 'poster', 'x'"
         )
         .await
         .is_err(),

@@ -48,7 +48,11 @@ PROTECTED_ROUTES = (
     ("PUT", "/api/v1/admin/disruptions/x"),
     ("POST", "/api/v1/admin/disruptions/x/close"),
     ("POST", "/api/v1/admin/disruptions/x/dismiss"),
+    ("GET", "/api/v1/admin/ticket-types"),
     ("POST", "/api/v1/admin/ticket-types"),
+    ("PUT", "/api/v1/admin/ticket-types/x"),
+    ("POST", "/api/v1/admin/tickets/search"),
+    ("POST", "/api/v1/admin/tickets/x/void"),
     ("GET", "/api/v1/admin/validations"),
     ("GET", "/api/v1/admin/occupancy"),
     # 012 (OCC-019): every occupancy staff route, the capacity routes and the report.

@@ -14,12 +14,12 @@ use contracts::{
 use futures::future::BoxFuture;
 use platform::{
     auth::{PrincipalResolver, Unavailable, authorize},
-    error, not_implemented,
+    error,
 };
 
 use crate::{
     AppState, accounts, audit, devices, disruptions, live, network, occupancy, passes, purchase,
-    validation,
+    ticket_admin, validation,
 };
 
 pub struct Entry {
@@ -50,22 +50,6 @@ const fn staff_search(path: &'static str, route: fn() -> MethodRouter<AppState>)
         no_store: true,
         ..entry("GET", path, STAFF, route)
     }
-}
-
-/// `501` handler naming the requirement that will implement the route.
-macro_rules! todo_route {
-    (get, $requirement:literal) => {
-        || get(|| async { not_implemented($requirement) })
-    };
-    (post, $requirement:literal) => {
-        || post(|| async { not_implemented($requirement) })
-    };
-    (delete, $requirement:literal) => {
-        || delete(|| async { not_implemented($requirement) })
-    };
-    (put, $requirement:literal) => {
-        || put(|| async { not_implemented($requirement) })
-    };
 }
 
 const PASSENGER: Access = Access::Roles(&[Role::Passenger]);
@@ -140,7 +124,12 @@ pub static TABLE: &[Entry] = &[
     entry("PUT", "/api/v1/admin/disruptions/{id}", STAFF, || put(disruptions::handlers::edit)),
     entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
     entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
-    entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
+    // 010f (specs/010f-admin-tickets/contracts/http-api.md): the POST replaces its scaffold.
+    entry("GET", "/api/v1/admin/ticket-types", STAFF, || get(ticket_admin::list_types)),
+    entry("POST", "/api/v1/admin/ticket-types", STAFF, || post(ticket_admin::create_type)),
+    entry("PUT", "/api/v1/admin/ticket-types/{id}", STAFF, || put(ticket_admin::edit_type)),
+    entry("POST", "/api/v1/admin/tickets/search", STAFF, || post(ticket_admin::search)),
+    entry("POST", "/api/v1/admin/tickets/{id}/void", STAFF, || post(ticket_admin::void)),
     entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
     entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
     entry("GET", "/api/v1/admin/occupancy", STAFF, || get(occupancy::handlers::list_staff)),
@@ -306,7 +295,11 @@ mod tests {
         ("PUT", "/api/v1/admin/disruptions/{id}", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/close", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
+        ("GET", "/api/v1/admin/ticket-types", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
+        ("PUT", "/api/v1/admin/ticket-types/{id}", "Op"),
+        ("POST", "/api/v1/admin/tickets/search", "Op"),
+        ("POST", "/api/v1/admin/tickets/{id}/void", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
         ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),

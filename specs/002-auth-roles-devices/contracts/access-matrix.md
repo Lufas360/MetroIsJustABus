@@ -45,7 +45,7 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET /api/v1/admin/trips` | Op | 010c staff search (FR-36, FR-43) |
 | `POST /api/v1/admin/lines` | Op | 001 / 010, implemented by 005 (FR-36, NED-001) |
 | `GET`, `POST /api/v1/admin/disruptions` | Op | 005 (FR-37) |
-| `POST /api/v1/admin/ticket-types` | Op | 006 / 010 (FR-38) |
+| `POST /api/v1/admin/ticket-types` | Op | 006 / 010, implemented by 010f (FR-38) |
 | `GET /api/v1/admin/validations` | Op | 007 (FR-39) |
 | `GET /api/v1/admin/validations/stats` | Op | 007 (FR-39); added by 007, needs the matrix owners' review |
 | `GET /api/v1/admin/occupancy` | Op | 012 (FR-29 exact view) |
@@ -94,6 +94,18 @@ timetable routes below replace it (005 research R13).
 | `GET /api/v1/admin/trips/{id}` | Op (proposed) | 005 (FR-36) |
 | `PUT /api/v1/admin/trips/{id}` | Op (proposed) | 005 (FR-36, FR-44, NED-005) |
 | `POST /api/v1/admin/trips/{id}/retire` | Op (proposed) | 005 (FR-36, NED-002, NED-004) |
+
+## core-api, new routes of 010f
+
+Proposed in `specs/010f-admin-tickets/contracts/http-api.md`, with the access the scaffold
+`POST /api/v1/admin/ticket-types` already had. Approved by the one approving review of its PR (H4).
+
+| Route | Access | Feature |
+| --- | --- | --- |
+| `GET /api/v1/admin/ticket-types` | Op (proposed) | 010f (FR-38) |
+| `PUT /api/v1/admin/ticket-types/{id}` | Op (proposed) | 010f (FR-38) |
+| `POST /api/v1/admin/tickets/search` | Op (proposed) | 010f (FR-38) |
+| `POST /api/v1/admin/tickets/{id}/void` | Op (proposed) | 010f (FR-38) |
 
 ## core-api, new routes of 012
 

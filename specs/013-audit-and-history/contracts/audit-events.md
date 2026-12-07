@@ -53,6 +53,9 @@ Each constructor is named for its kind and fixes `before`, `after` and which of 
 | `network_item_edited` | absent | same summary | 005 |
 | `network_item_retired` | absent | same summary | 005 |
 | `bus_capacity_changed` | `{"capacity": <int>, "seated": <int>}` in effect before | same shape, the new values | 012 (OCC-014); subject kind `device`, the bus. Only when a value changed; a refused request writes nothing |
+| `ticket_type_created` | absent | `{"name", "price_cents", "kind", "period_days", "active"}` | 010f (FR-38); subject kind `ticket_type`. The name is at most 100 characters |
+| `ticket_type_edited` | same shape, the values replaced | same shape, the new values | 010f; only when a value changed |
+| `ticket_voided` | `{"voided": false}` | `{"voided": true}` | 010f; subject kind `ticket`. Only the first time; nothing about the passenger |
 
 ## Rules every producer and the sink follow
 
