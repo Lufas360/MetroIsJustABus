@@ -160,7 +160,8 @@ describe('create intent', () => {
     expect(writes[1]?.body).toBe(writes[0]?.body)
     expect(writes[0]?.headers?.['Idempotency-Key']).toMatch(/^[a-f0-9-]{36}$/)
     expect(writes[1]?.headers).toEqual(writes[0]?.headers)
-    expect(await detail().findByText(formInput.description)).toBeTruthy()
+    const loadedDetail = await screen.findByRole('region', { name: 'Disruption detail' })
+    expect(await within(loadedDetail).findByText(formInput.description)).toBeTruthy()
   })
 
   it('requires explicit list reconciliation for a key conflict and retains the draft', async () => {

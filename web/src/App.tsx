@@ -1,8 +1,13 @@
-import { Link, NavLink, Route, Routes } from 'react-router-dom'
-import MapPage from './pages/MapPage'
+import { lazy, Suspense } from 'react'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
+import AccountPage from './pages/AccountPage'
 import Placeholder from './pages/Placeholder'
+import AuthProvider from './auth/AuthProvider'
+import LoginPage from './pages/LoginPage'
+import RegisterPage from './pages/RegisterPage'
+import DevelopmentPage from './pages/DevelopmentPage'
 import ValidatorPage from './validator/ValidatorPage'
 import AdminPage, { type AdminSection } from './admin/AdminPage'
 import AuditPage from './admin/audit/AuditPage'
@@ -11,12 +16,6 @@ import { NetworkPage as AdminNetworkPage } from './admin/network/NetworkPage'
 import OccupancyPage from './admin/occupancy/OccupancyPage'
 import TicketsPage from './admin/tickets/TicketsPage'
 import ValidationsPage from './admin/validations/ValidationsPage'
-
-import AuthProvider from './auth/AuthProvider'
-import { useAuth } from './auth/context'
-import LoginPage from './pages/LoginPage'
-import AccountPage from './pages/AccountPage'
-import RegisterPage from './pages/RegisterPage'
 
 const adminSections: AdminSection[] = [
   { path: 'disruptions', label: 'Perturbações', minimumRole: 'staff', Page: DisruptionsPage },
@@ -27,43 +26,46 @@ const adminSections: AdminSection[] = [
   { path: 'audit', label: 'Registo de auditoria', minimumRole: 'admin', Page: AuditPage },
 ]
 
+const MapPage = lazy(() => import('./pages/MapPage'))
+
 export default function App() {
   return <AuthProvider><AppContent /></AuthProvider>
 }
 
 function AppContent() {
-  const { state } = useAuth()
+  const { pathname } = useLocation()
   return (
     <div className="app">
+      <a className="skip-link" href="#conteudo">Saltar para o conteúdo</a>
       <header className="topbar">
-        <Link className="brand" to="/">MetroIsJustABus</Link>
-        <nav>
-          <NavLink to="/" end>Mapa</NavLink>
-          <NavLink to="/network">Linhas e paragens</NavLink>
-          <NavLink to="/journeys">Pesquisar viagem</NavLink>
+        <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true" />MetroIsJustABus</Link>
+        <nav aria-label="Navegação principal">
+          <Link to="/" aria-current={pathname === '/' || /^\/journeys\/?$/i.test(pathname) ? 'page' : undefined}>Início</Link>
+          <NavLink to="/map">Mapa</NavLink>
+          <NavLink to="/network">Horários</NavLink>
           <NavLink to="/tickets">Bilhetes</NavLink>
+          <NavLink to="/account">Conta</NavLink>
           <NavLink to="/validator">Validador</NavLink>
           <NavLink to="/admin">Admin</NavLink>
         </nav>
-        <NavLink className="account-link" to={state.status === 'authenticated' ? '/account' : '/login'} aria-label={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'} title={state.status === 'authenticated' ? 'A minha conta' : 'Iniciar sess\u00e3o'}>
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>
-        </NavLink>
       </header>
-      <main>
+      <main id="conteudo" tabIndex={-1}>
         <Routes>
-          <Route path="/" element={<MapPage />} />
+          <Route path="/" element={<JourneyPage />} />
+          <Route path="/map" element={<Suspense fallback={<p className="content-page" role="status">A carregar o mapa…</p>}><MapPage /></Suspense>} />
+          <Route path="/account" element={<AccountPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/development" element={<DevelopmentPage />} />
           <Route path="/network" element={<NetworkPage />} />
           <Route path="/journeys" element={<JourneyPage />} />
           <Route
             path="/tickets"
-            element={<Placeholder title="Bilhetes" requirements="FR-03, FR-18..23" />}
+            element={<Placeholder surface="ticket" title="Bilhetes" />}
           />
           <Route path="/validator" element={<ValidatorPage />} />
           <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/account" element={<AccountPage />} />
         </Routes>
       </main>
     </div>

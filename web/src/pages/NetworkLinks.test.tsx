@@ -37,7 +37,7 @@ describe('map-to-schedule navigation (FR-01, FR-01.3)', () => {
     render(<MemoryRouter initialEntries={[href]}><NetworkPage /></MemoryRouter>)
     await screen.findByText('Não há viagens neste percurso e paragem para a data selecionada.')
     expect((screen.getByLabelText('Percurso e sentido') as HTMLSelectElement).value).toBe('out+1')
-    expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('start&1')
+    expect(screen.getByRole('button', { name: 'Início' }).getAttribute('aria-expanded')).toBe('true')
     const tripCall = mock.mock.calls.find(([path]) => path.startsWith('/api/v1/trips?'))![0]
     expect(new URL(tripCall, 'http://localhost').searchParams.get('stop')).toBe('start&1')
     expect(screen.getByRole('button', { name: 'A — Linha A' }).getAttribute('aria-pressed')).toBe('true')
@@ -51,7 +51,7 @@ describe('map-to-schedule navigation (FR-01, FR-01.3)', () => {
     expect(alert.textContent).toContain(field === 'variant' ? 'percurso indicado' : 'paragem indicada')
     expect(mock.mock.calls.some(([path]) => path.startsWith('/api/v1/trips?'))).toBe(false)
     if (field === 'variant') fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'out+1' } })
-    fireEvent.change(screen.getByLabelText('Paragem'), { target: { value: 'start&1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Início' }))
     expect(await screen.findByText('Não há viagens neste percurso e paragem para a data selecionada.')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -61,9 +61,9 @@ describe('map-to-schedule navigation (FR-01, FR-01.3)', () => {
     render(<MemoryRouter initialEntries={[scheduleHref({ ...initial, lineId: 'missing' })]}><NetworkPage /></MemoryRouter>)
     expect((await screen.findByRole('alert')).textContent).toContain('linha selecionada não foi encontrada')
     fireEvent.click(await screen.findByRole('button', { name: 'A — Linha A' }))
-    await screen.findByLabelText('Paragem')
+    const stop = await screen.findByRole('button', { name: 'Início' })
     expect(screen.queryByRole('alert')).toBeNull()
-    expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('')
+    expect(stop.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('restores the selection when navigating between schedule URLs and back', async () => {
@@ -76,9 +76,9 @@ describe('map-to-schedule navigation (FR-01, FR-01.3)', () => {
     render(<MemoryRouter initialEntries={[scheduleHref(initial)]}><Navigation /></MemoryRouter>)
     await screen.findByText('Não há viagens neste percurso e paragem para a data selecionada.')
     fireEvent.click(screen.getByRole('button', { name: 'Outra ligação' }))
-    await waitFor(() => expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('end'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fim' }).getAttribute('aria-expanded')).toBe('true'))
     fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
-    await waitFor(() => expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('start&1'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Início' }).getAttribute('aria-expanded')).toBe('true'))
   })
 
   it('offers only the line/variant choices that serve the exact directional stop location', () => {

@@ -6,6 +6,16 @@ remoto. O histórico real de tarefas e correções está em docs/evidence/ai-log
 
 ## O que consegues demonstrar
 
+No início, escolhe a paragem para consultar as três próximas partidas programadas.
+A escolha fica guardada neste navegador. Cada partida indica a linha e o destino
+e abre o horário completo na data de serviço correspondente. A consulta inclui
+viagens que passam depois da meia-noite e exclui as que terminam nessa paragem.
+O quadro usa os horários públicos da rede e identifica os horários de demonstração.
+
+A navegação de passageiros reúne Início, Mapa, Horários, Bilhetes e Conta.
+As contas de operador e administrador têm uma ligação à área de operação após a
+verificação da sessão. O validador mantém a entrada direta em `/validator`.
+
 No computador, o mapa fica à esquerda e a consulta no painel direito. Escolhes
 linha, percurso/sentido e paragem. O quadro de partidas mostra a hora na coluna
 da esquerda e os minutos à direita, como num horário afixado numa paragem.
