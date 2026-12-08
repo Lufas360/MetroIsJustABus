@@ -22,7 +22,8 @@ function feedback(error: unknown) {
 export default function RegisterPage() {
   const { state, error: sessionError, retry, logout, clearError } = useAuth()
   const navigate = useNavigate()
-  const returnTo = useLocation().state?.returnTo === '/tickets' ? '/tickets' : '/account'
+  const destination = useLocation().state?.returnTo
+  const returnTo = destination === '/tickets' || destination === '/notifications' ? destination : '/account'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')

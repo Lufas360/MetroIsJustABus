@@ -122,5 +122,6 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       if (generation.current === id) { submitting.current = false; setBusy(false) }
     }
   }, [begin, clear])
-  return <AuthContext.Provider value={{ state, busy, error, blockedUntil, login, logout: () => clear(), retry: () => { void restore() }, clearError: () => setError(null) }}>{children}</AuthContext.Provider>
+  const logout = useCallback(() => clear(), [clear])
+  return <AuthContext.Provider value={{ state, busy, error, blockedUntil, login, logout, retry: () => { void restore() }, clearError: () => setError(null) }}>{children}</AuthContext.Provider>
 }

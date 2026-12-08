@@ -7,7 +7,8 @@ export default function LoginPage() {
   const { state, busy, error, blockedUntil, login, retry, logout } = useAuth()
   const location = useLocation()
   const registered = location.state as { registered?: boolean; email?: unknown; returnTo?: unknown } | null
-  const returnTo = registered?.returnTo === '/tickets' ? '/tickets' : '/account'
+  const destination = registered?.returnTo
+  const returnTo = destination === '/tickets' || destination === '/notifications' ? destination : '/account'
   const [email, setEmail] = useState(() => typeof registered?.email === 'string' ? registered.email : '')
   const [notice, setNotice] = useState(registered?.registered === true)
   const [password, setPassword] = useState('')
