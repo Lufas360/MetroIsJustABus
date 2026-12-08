@@ -1,4 +1,4 @@
-﻿# Feature Specification — Passenger Notification Inbox (009c)
+# Feature Specification — Passenger Notification Inbox (009c)
 
 **Feature Branch**: `009c-inbox-integration`
 
@@ -18,7 +18,7 @@ selecting one of each kind, reloading the page and cancelling them.
 
 1. With an available target selected, subscribing adds it to the saved list.
 2. Repeating the same subscription leaves one entry. Cancelling removes it
-   after confirmation, and it stays removed on reload.
+   after the server confirms the cancellation, and it stays removed on reload.
 3. Changing the trip date or line resets the pending trip selection.
 
 ### User Story 2 - Receive and read notifications (P2)
@@ -31,7 +31,10 @@ disruption that matches it.
    persists after reload.
 2. After an interrupted connection, reconnecting fills the gap without
    duplicates. During a failure the passenger can retry.
-3. An anonymous, staff or expired session sees no passenger data. Switching
+3. A disruption targeting a specific dated trip instance reaches the
+   passenger subscribed to that instance. A subscription to the same planned
+   trip on another date receives no notification for it.
+4. An anonymous, staff or expired session sees no passenger data. Switching
    accounts never displays the previous account's items or subscriptions.
 
 ### Edge Cases
@@ -62,6 +65,9 @@ disruption that matches it.
   types. Repeating the same target leaves exactly one entry.
 - **SC-002**: In a healthy demo, a committed matching notification appears in
   the open inbox within 10 seconds, and marking it read survives reload.
+  For an alert targeting a dated trip, verify delivery to the matching
+  instance and zero delivery to a subscription for the same planned trip
+  on a different date.
 - **SC-003**: After a controlled connection interruption, all three messages
   sent during the gap are visible once each after recovery.
 - **SC-004**: Across anonymous, staff, expired and switched sessions, zero

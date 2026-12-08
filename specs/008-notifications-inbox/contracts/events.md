@@ -50,6 +50,7 @@ Relevant fields:
 | Field | Optional | Meaning |
 | --- | --- | --- |
 | `starts_at` | Yes | UTC start of the disruption period after this change; 005 always sends it. |
+| `dated_trip_id` | Yes | 009c additive v1 proposal. Exact 001 service instance when supplied by 005. |
 | `ends_at` | Yes | UTC end of the disruption period after this change; 005 omits it while there is no end and sets it on a closed event. |
 
 005 adds both fields in the producer contract in PR #90. Omitted fields deserialize as absent
@@ -70,6 +71,9 @@ in `crates/contracts`.
   published events and does not infer events from unreported delay-only changes.
 - 005's contract in PR #90 defines automatic `trip` scopes as planned-trip ids. Those ids follow
   the 001 identifier contract; 008 compares them exactly and performs no parsing or normalization.
+- Under the 009c proposal, a present `dated_trip_id` contributes one additional exact `trip`
+  target to the same deduplicated union. A payload that omits it matches only its original
+  scopes. A planned trip ID alone does not match subscriptions to dated instances.
 - Automatic and operator-originated disruption events are treated alike for each eligible
   status, as required by FR-34.
 

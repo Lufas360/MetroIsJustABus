@@ -3,12 +3,15 @@ import { useRequest } from '../api/useRequest'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/context'
-import { inboxFetch, InboxUnauthorized, persistInbox, readInboxStream, recoverInbox, type InboxBatch, type Notice, type Subscription, type TargetKind } from '../api/inbox'
+import { discardForeignInbox, inboxCacheKey, inboxFetch, InboxInvalidCursor, InboxUnauthorized, persistInbox, readInboxStream, recoverInbox, type InboxBatch, type Notice, type Subscription, type TargetKind } from '../api/inbox'
 
 const serviceDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const dates = new Intl.DateTimeFormat('pt-PT', {
   timeZone: 'Europe/Lisbon', dateStyle: 'medium', timeStyle: 'short',
 })
+const RECOVERY_INTERVAL = 30000
+const REQUEST_TIMEOUT = 10000
+const RECONNECT_DELAY = 5000
 const kinds = { line: 'Linha', stop: 'Paragem', trip: 'Viagem' } as const
 
 export default function InboxPage() {
@@ -17,7 +20,7 @@ export default function InboxPage() {
   return <section className="content-page">
     <header className="page-intro"><h1>Notificações</h1></header>
     {state.status === 'authenticated' && state.user.role === 'passenger'
-      ? <PassengerInbox key={state.user.id} token={state.token} owner={state.user.id} expire={logout} />
+      ? <PassengerInbox key={state.user.id + ':' + state.token} token={state.token} owner={state.user.id} expire={logout} />
       : <p>A caixa de notificações é para passageiros. <Link to="/login" state={{ returnTo: '/notifications' }}>Iniciar sessão</Link></p>}
   </section>
 }
@@ -56,71 +59,142 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [expired, setExpired] = useState(false)
   const lifetime = useRef<AbortController | null>(null)
 
+  const endSession = useCallback(() => {
+    const controller = lifetime.current
+    if (!controller || controller.signal.aborted) return
+    controller.abort()
+    cache.current = { owner, cursor: null, items: [] }
+    try { sessionStorage.removeItem(inboxCacheKey) } catch { /* Storage can be unavailable. */ }
+    setExpired(true)
+    expire()
+  }, [expire, owner])
+
   useEffect(() => {
+    discardForeignInbox(owner)
     const controller = new AbortController()
     lifetime.current = controller
     const { signal } = controller
     let running = false
     let requested = false
+    let fallback = false
     let reconnect: ReturnType<typeof setTimeout>
+    let poll: ReturnType<typeof setInterval>
+    let readiness: ReturnType<typeof setTimeout>
 
-    function failed(reason: unknown) {
-      if (signal.aborted) return
-      if (reason instanceof InboxUnauthorized) expire()
-      else setError('Não foi possível atualizar as notificações.')
+    function merge(incoming: Notice[], cursor = cache.current.cursor) {
+      const unique = new Map(cache.current.items.map(item => [item.id, item]))
+      for (const item of incoming) {
+        const previous = unique.get(item.id)
+        unique.set(item.id, { ...item, read_at: item.read_at ?? previous?.read_at ?? null })
+      }
+      cache.current = { owner, cursor, items: [...unique.values()] }
+      persistInbox(cache.current)
+      setItems(cache.current.items)
     }
 
-    async function catchUp() {
-      requested = true
-      if (running || signal.aborted) return
+    async function readPage() {
+      const query = cache.current.cursor ? '?' + new URLSearchParams({ since: cache.current.cursor }) : ''
+      const request = new AbortController()
+      const timer = setTimeout(() => request.abort(), REQUEST_TIMEOUT)
+      try {
+        const response = await inboxFetch('notifications' + query, token, AbortSignal.any([signal, request.signal]))
+        const page = await response.json() as InboxBatch
+        request.signal.throwIfAborted()
+        return page
+      } finally { clearTimeout(timer) }
+    }
+
+    async function catchUp(queue = true) {
+      if (signal.aborted) return
+      if (running) { requested ||= queue; return }
       running = true
       try {
-        while (requested && !signal.aborted) {
+        do {
           requested = false
-          for (;;) {
-            const { cursor, owner } = cache.current
-            const query: string = cursor ? '?' + new URLSearchParams({ since: cursor }) : ''
-            const response = await inboxFetch('notifications' + query, token, AbortSignal.any([signal, AbortSignal.timeout(10000)]))
-            const page = await response.json() as InboxBatch
-            if (signal.aborted || page.items.length === 0) break
-            if (!page.next_since || page.next_since === cursor) throw new Error('Invalid inbox cursor')
-            const unique = new Map(cache.current.items.map(item => [item.id, item]))
-            for (const item of page.items) {
-              const existing = unique.get(item.id)
-              unique.set(item.id, { ...item, read_at: item.read_at ?? existing?.read_at ?? null })
+          try {
+            let reset = false
+            while (!signal.aborted) {
+              let page: InboxBatch
+              try { page = await readPage() }
+              catch (reason) {
+                if (!(reason instanceof InboxInvalidCursor) || reset || !cache.current.cursor || signal.aborted) throw reason
+                reset = true
+                merge([], null)
+                continue
+              }
+              if (signal.aborted || page.items.length === 0) break
+              if (!page.next_since || page.next_since === cache.current.cursor) throw new Error('Invalid inbox cursor')
+              merge(page.items, page.next_since)
             }
-            cache.current = { owner, cursor: page.next_since, items: [...unique.values()] }
-            persistInbox(cache.current)
-            setItems(cache.current.items)
+            if (!signal.aborted) { setLoading(false); setError('') }
+          } catch (reason) {
+            if (signal.aborted) return
+            if (reason instanceof InboxUnauthorized) endSession()
+            else setError('Não foi possível atualizar as notificações.')
           }
-        }
-        if (!signal.aborted) setLoading(false)
-      } catch (reason) { failed(reason) }
-      finally { running = false }
+        } while (requested && !signal.aborted)
+      } finally { running = false }
+    }
+
+    function startFallback() {
+      if (fallback || signal.aborted) return
+      fallback = true
+      requested = false
+      clearInterval(poll)
+      void catchUp(false)
+      poll = setInterval(() => { void catchUp(false) }, RECOVERY_INTERVAL)
     }
 
     async function connect() {
-      try { await readInboxStream(token, signal, () => { void catchUp() }) }
-      catch (reason) {
-        if (reason instanceof InboxUnauthorized) { failed(reason); return }
-      }
+      const stream = new AbortController()
+      const streamSignal = AbortSignal.any([signal, stream.signal])
+      let ready = false
+      readiness = setTimeout(() => { startFallback(); stream.abort() }, RECOVERY_INTERVAL)
+      try {
+        await readInboxStream(token, streamSignal, event => {
+          if (streamSignal.aborted) return
+          if (event.kind === 'ready') {
+            if (ready) return
+            ready = true
+            clearTimeout(readiness)
+            fallback = false
+            clearInterval(poll)
+            poll = setInterval(() => { void catchUp() }, RECOVERY_INTERVAL)
+          } else {
+            if (!ready) return
+            merge([event.notice])
+          }
+          void catchUp()
+        })
+      } catch (reason) {
+        if (reason instanceof InboxUnauthorized && !streamSignal.aborted) endSession()
+      } finally { clearTimeout(readiness) }
       if (!signal.aborted) {
-        void catchUp()
-        reconnect = setTimeout(connect, 5000)
+        startFallback()
+        reconnect = setTimeout(connect, RECONNECT_DELAY)
       }
     }
 
-    void inboxFetch('subscriptions', token, AbortSignal.any([signal, AbortSignal.timeout(10000)]))
+    function clearTimers() {
+      clearInterval(poll)
+      clearTimeout(reconnect)
+      clearTimeout(readiness)
+    }
+    signal.addEventListener('abort', clearTimers, { once: true })
+    void inboxFetch('subscriptions', token, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]))
       .then(response => response.json() as Promise<Subscription[]>)
       .then(result => { if (!signal.aborted) setSubscriptions(result) })
-      .catch(failed)
-    const recovery = setInterval(catchUp, 30000)
-    void catchUp()
+      .catch(reason => {
+        if (signal.aborted) return
+        if (reason instanceof InboxUnauthorized) endSession()
+        else setActionError('Não foi possível carregar as subscrições. Tenta novamente.')
+      })
     void connect()
-    return () => { controller.abort(); clearInterval(recovery); clearTimeout(reconnect) }
-  }, [token, expire, attempt])
+    return () => controller.abort()
+  }, [token, owner, endSession, attempt])
 
   async function mutate(action: (signal: AbortSignal) => Promise<void>) {
     if (busy || !lifetime.current) return
@@ -130,7 +204,7 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
     try { await action(AbortSignal.any([signal, AbortSignal.timeout(10000)])) }
     catch (reason) {
       if (!signal.aborted) {
-        if (reason instanceof InboxUnauthorized) expire()
+        if (reason instanceof InboxUnauthorized) endSession()
         else setActionError('Não foi possível guardar a alteração. Tenta novamente.')
       }
     } finally { if (!signal.aborted) setBusy(false) }
@@ -151,6 +225,8 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
       setTarget('')
     })
   }
+
+  if (expired) return null
 
   return <>
     {error && <p role="alert">{error} <button type="button" disabled={busy} onClick={() => {

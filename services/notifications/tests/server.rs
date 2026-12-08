@@ -84,6 +84,7 @@ fn disruption_event(
 ) -> Value {
     let event = DisruptionChanged {
         disruption_id: Uuid::new_v4(),
+        dated_trip_id: None,
         scopes,
         kind: DisruptionKind::Delay,
         status,
@@ -711,4 +712,65 @@ async fn database_failures_are_returned_and_never_quarantined(pool: PgPool) {
         .unwrap();
     assert_eq!(anomaly_count, 0);
     assert_eq!(processed_count, 0);
+}
+
+#[sqlx::test(migrator = "notifications::MIGRATOR")]
+async fn disruption_matches_only_the_exact_dated_trip_and_retains_legacy_matching(pool: PgPool) {
+    let state = ready_state(pool.clone());
+    let planned = "S1-out.wd.1";
+    let dated = "S1-out.wd.1@2026-11-16";
+    let other_date = "S1-out.wd.1@2026-11-17";
+    let matching = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let legacy = Uuid::new_v4();
+
+    for (account, target) in [(matching, dated), (other, other_date), (legacy, planned)] {
+        let auth = bearer(account, Role::Passenger);
+        let (status, _) = call(
+            &state,
+            Method::POST,
+            "/api/v1/subscriptions",
+            Some(&auth),
+            Some(json!({ "target_kind": "trip", "target_id": target })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    // Test a legacy planned-only event first, then the additive v1 event twice.
+    for dated_trip_id in [None, Some(dated)] {
+        let event_id = Uuid::new_v4();
+        let mut envelope = disruption_event(
+            event_id,
+            DisruptionStatus::Active,
+            vec![DisruptionScope::Trip(planned.into())],
+        );
+        if let Some(id) = dated_trip_id {
+            envelope["data"]["dated_trip_id"] = json!(id);
+        }
+        let payload = serde_json::to_vec(&envelope).unwrap();
+        for _ in 0..2 {
+            notifications::events::process_event(&state, &payload)
+                .await
+                .unwrap();
+        }
+        for (account, expected) in [
+            (matching, i64::from(dated_trip_id.is_some())),
+            (other, 0),
+            (legacy, 1),
+        ] {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM notifications WHERE account_id = $1 AND event_id = $2",
+            )
+            .bind(account)
+            .bind(event_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                count, expected,
+                "account {account}, dated trip {dated_trip_id:?}"
+            );
+        }
+    }
 }

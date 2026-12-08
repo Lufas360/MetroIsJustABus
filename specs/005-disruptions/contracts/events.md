@@ -11,6 +11,7 @@ notifications (008). Requirements: DIS-015 to DIS-018, FR-34. Type
 {
   "disruption_id": "uuid",
   "scopes": [{ "kind": "trip", "id": "U1-portagem-hospital.wd.123" }],
+  "dated_trip_id": "U1-portagem-hospital.wd.123@2026-12-01",
   "kind": "delay",
   "status": "active",
   "source": "telemetry",
@@ -27,6 +28,15 @@ for breaking changes). 005 always sends `starts_at`; `ends_at` is omitted while 
 end. For an automatic disruption, `starts_at` is when it opened or was last reopened (a reopen
 clears `ends_at`) and `ends_at` is set on the closed event. Rust code building the struct with a
 literal adds `starts_at: None, ends_at: None` (research R7).
+
+**009c additive v1 proposal, pending owner review.** `dated_trip_id`
+is optional and omitted when the producer lacks an exact service instance.
+Automatic disruptions use the stored 001 dated trip identifier while their
+scopes still include its planned trip. This applies throughout the disruption
+lifecycle and to staff edits that retain that scope. A staff edit removing
+the corresponding scope omits the dated identity. A planned-only operator
+disruption also omits it. The corresponding `trip` scope keeps its planned ID.
+Older consumers can ignore the added field and older producers may omit it.
 
 ## When an event is published
 
