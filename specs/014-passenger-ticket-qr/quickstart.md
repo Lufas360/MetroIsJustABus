@@ -1,4 +1,4 @@
-﻿# Validation Quickstart
+# Validation Quickstart
 
 ## Setup and checks
 
@@ -12,7 +12,7 @@ seeded validator and bus in a disposable environment.
 
 ```text
 npm ci --prefix web
-npm --prefix web test -- src/pages/TicketPage.test.tsx src/pages/AccountPage.test.tsx
+npm --prefix web test -- src/api/ticketQr.test.ts src/pages/TicketQrView.test.tsx src/pages/TicketPage.test.tsx src/pages/AccountPage.test.tsx
 npm --prefix web run lint
 npm --prefix web run typecheck
 npm --prefix web test
@@ -52,4 +52,3 @@ Record actual results, revisions and environmental limits in
 [the evidence log](../../docs/evidence/ai-log.csv). Fixture tests and physical
 camera acceptance provide separate evidence. Independent review is required
 before marking the milestone Built.
-

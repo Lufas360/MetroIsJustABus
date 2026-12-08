@@ -1,8 +1,10 @@
-﻿# Feature Specification — Passenger Ticket QR (009b)
+# Feature Specification — Passenger Ticket QR (009b)
 
-**Feature Branch**: Pending branch assignment
-**Created**: 2026-12-07  
-**Status**: Draft  
+**Feature Branch**: `009b-qr-integration`
+**Created**: 2026-12-07
+
+**Status**: Draft
+
 **Input**: “fazer o resto da 009b”
 
 This increment lets a passenger present a purchased single-ride ticket at boarding.
@@ -123,4 +125,3 @@ Project references: [009 passenger web](../009-passenger-web/spec.md),
 [requirements](../../docs/requirements.md),
 [authentication PR](https://github.com/Lufas360/MetroIsJustABus/pull/116),
 [purchase and wallet PR](https://github.com/Lufas360/MetroIsJustABus/pull/118).
-

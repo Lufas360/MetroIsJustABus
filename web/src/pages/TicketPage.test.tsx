@@ -12,12 +12,13 @@ it('pages through the wallet while the purchase control stays available', async 
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.endsWith('/ticket-types')) return Response.json([{ id: 'single-ride', currency: 'EUR', price_cents: 150 }])
     return Response.json(Array.from({ length: 4 }, (_, index) => ({
-      ticket_id: 'ticket-' + index, issued_at: '2026-12-01T10:00:00Z', ticket_type_id: 'single-ride',
+      ticket_id: 'ticket-' + index, issued_at: '2026-12-01T10:00:00Z', ticket_type_id: index === 2 ? 'pass-3-day' : 'single-ride',
     })))
   }))
   render(<TicketPage token="session" owner="passenger" />)
   await screen.findByText('Ref. ticket-0')
   expect(screen.queryByText('Ref. ticket-3')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Mostrar código QR do bilhete ticket-2' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Seguinte' }))
   expect(screen.getByText('Ref. ticket-3')).toBeTruthy()
   expect(screen.queryByText('Ref. ticket-0')).toBeNull()

@@ -1,7 +1,9 @@
-﻿# Implementation Plan — Passenger Ticket QR (009b)
+# Implementation Plan — Passenger Ticket QR (009b)
 
-**Branch**: `014-passenger-ticket-qr` (Spec Kit identifier, checkout not confirmed. Project milestone remains 009b.)  
-**Date**: 2026-12-07  
+**Branch**: `009b-qr-integration` (project milestone 009b)
+
+**Date**: 2026-12-07
+
 **Input**: [Feature specification](spec.md)
 
 ## Summary
@@ -59,4 +61,3 @@ and validator changes in their 007 scope.
    isolation, stale responses, retry and purchase regression.
 4. Execute the quickstart with real demo services. Record source and image
    revisions, test outcomes and independent review before marking 009b Built.
-

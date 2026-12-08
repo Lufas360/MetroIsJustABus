@@ -69,7 +69,7 @@ export default function TicketPage({ token, owner, onExpired }: { token: string;
   const visibleTickets = tickets.slice(page * ticketsPerPage, (page + 1) * ticketsPerPage)
 
   const selectedTicket = selection?.session === token
-    ? visibleTickets.find(ticket => ticket.ticket_id === selection.id)
+    ? visibleTickets.find(ticket => ticket.ticket_id === selection.id && ticket.ticket_type_id === 'single-ride')
     : undefined
 
   useEffect(() => {
@@ -147,8 +147,8 @@ export default function TicketPage({ token, owner, onExpired }: { token: string;
       {wallet.result.state === 'ready' && (tickets.length ? <><ul className="wallet-list">{visibleTickets.map(ticket =>
         <li key={ticket.ticket_id}><strong>{ticket.ticket_type_id === 'single-ride' ? 'Viagem simples' : ticket.ticket_type_id}</strong>
           <div>Emitido em {date.format(new Date(ticket.issued_at))}</div><small>Ref. {ticket.ticket_id}</small>
-          <div><button type="button" aria-label={'Mostrar código QR do bilhete ' + ticket.ticket_id}
-            onClick={() => setSelection({ id: ticket.ticket_id, session: token })}>Mostrar código QR</button></div></li>)}</ul>
+          {ticket.ticket_type_id === 'single-ride' && <div><button type="button" aria-label={'Mostrar código QR do bilhete ' + ticket.ticket_id}
+            onClick={() => setSelection({ id: ticket.ticket_id, session: token })}>Mostrar código QR</button></div>}</li>)}</ul>
         {selectedTicket && <TicketQrView key={selectedTicket.ticket_id} ticketId={selectedTicket.ticket_id}
           session={token} label={date.format(new Date(selectedTicket.issued_at)) + ' · Ref. ' + selectedTicket.ticket_id}
           onClose={() => setSelection(null)} onExpired={onExpired} />}

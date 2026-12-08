@@ -1,4 +1,4 @@
-﻿---
+---
 description: "Implementation tasks for passenger ticket QR (009b)"
 ---
 
@@ -37,7 +37,7 @@ a validator-readable code and acceptance of the fresh ticket on its first scan.
 ### Implementation
 
 - [X] T006 [US1] Implement the bounded, abortable 007 read and response validation in `web/src/api/ticketQr.ts` per `specs/014-passenger-ticket-qr/contracts/ticket-qr.md`. Apply [Wallet ticket.Ticket ID](data-model.md) and [Presentation.transient QR representation](data-model.md).
-- [X] T007 [US1] Add the keyboard- and touch-operable wallet action in `web/src/pages/TicketPage.tsx` and the selected ticket view in `web/src/pages/TicketQrView.tsx`. Show the ticket identity and locally encoded QR. Immediately clear superseded results and ignore late completions. Apply [Wallet ticket.Ticket ID](data-model.md), [Wallet ticket.fare type](data-model.md), [Wallet ticket.issuance time](data-model.md), [Presentation.Session and ticket selection](data-model.md), [Presentation.request lifecycle](data-model.md) and [Presentation.transient QR representation](data-model.md).
+- [X] T007 [US1] Add the keyboard- and touch-operable wallet action for single rides in `web/src/pages/TicketPage.tsx` and the selected ticket view in `web/src/pages/TicketQrView.tsx`. Show the ticket identity and locally encoded QR. Immediately clear superseded results and ignore late completions. Apply [Wallet ticket.Ticket ID](data-model.md), [Wallet ticket.fare type](data-model.md), [Wallet ticket.issuance time](data-model.md), [Presentation.Session and ticket selection](data-model.md), [Presentation.request lifecycle](data-model.md) and [Presentation.transient QR representation](data-model.md).
 - [ ] T008 [US1] Run the US1 test cases in `web/src/api/ticketQr.test.ts` and `web/src/pages/TicketPage.test.tsx`, then demonstrate one new purchase and accepted physical scan using `specs/014-passenger-ticket-qr/quickstart.md`. Apply [Validation outcome.Ticket association](data-model.md) and [Validation outcome.accepted or rejected result from 007](data-model.md) to the observed acceptance evidence.
 
 ## Phase 4: User Story 2 — Recover when a ticket cannot be presented (P2)
@@ -62,7 +62,7 @@ or private details are shown.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T014 Run the web, Rust format/Clippy/build/unit/doc, process integration and relevant container checks in `README.md` and `specs/014-passenger-ticket-qr/quickstart.md`. Record failures, corrections and blocked checks in `docs/evidence/ai-log.csv`.
+- [X] T014 Run the web, Rust format/Clippy/build/unit/doc, process integration and relevant container checks in `README.md` and `specs/014-passenger-ticket-qr/quickstart.md`. Record failures, corrections and blocked checks in `docs/evidence/ai-log.csv`.
 - [ ] T015 Run full SC-001 through SC-005 acceptance using `specs/014-passenger-ticket-qr/quickstart.md`. Record source and image revisions, real camera scans, timers, account isolation, recovery, same-bus duplicate and race results in `docs/evidence/ai-log.csv`.
 - [ ] T016 Obtain independent review on the integrated revision and record the outcome in `docs/evidence/ai-log.csv`. Update 009b Built in `docs/team-plan.md` only after successful acceptance and review.
 
@@ -71,7 +71,8 @@ or private details are shown.
 Implementation worktree: `009b-qr-integration`, based on develop at
 `f12356125308f271c7d9c057e3a87522376cc06c`. See the implementation evidence
 in `docs/evidence/ai-log.csv`. Automated browser QR decoding and API
-validation ran successfully. T008 and T015 still require a physical
+validation ran successfully, including one acceptance through the 007 video
+decoder with a synthetic camera stream. T008 and T015 still require a physical
 phone-to-camera scan. T016 requires independent review.
 
 ## Dependencies & Execution Order
@@ -94,5 +95,3 @@ tested with a pre-issued ticket without repeating US1's purchase demo.
 Deliver US1 first and demonstrate a purchased ticket scanning on 007. Add US2
 to complete session isolation and failure recovery. Complete cross-cutting
 checks and independent review before closing 009b.
-
-
