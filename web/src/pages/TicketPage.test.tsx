@@ -139,3 +139,39 @@ it('recovers a recorded order after reload without another purchase request', as
   expect(lookups).toBe(3)
   expect(sessionStorage.getItem('metro.purchase.passenger')).toBeNull()
 })
+
+it('opens an owned wallet ticket and clears the code when the session changes', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/qr')) {
+      return Response.json({ ticket_id: 'ticket-1', token: 'opaque.1', issued_at: '2026-12-01T10:00:00Z' })
+    }
+    if (url.endsWith('/ticket-types')) return Response.json([])
+    return Response.json([{ ticket_id: 'ticket-1', issued_at: '2026-12-01T10:00:00Z', ticket_type_id: 'single-ride' }])
+  }))
+  const { rerender } = render(<TicketPage token="session" owner="passenger" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Mostrar código QR do bilhete ticket-1' }))
+  expect(await screen.findByRole('img', { name: 'QR do bilhete' })).toBeTruthy()
+  rerender(<TicketPage token="new-session" owner="passenger" />)
+  expect(screen.queryByRole('img', { name: 'QR do bilhete' })).toBeNull()
+})
+
+it('returns to login and removes private wallet details when QR access expires', async () => {
+  sessionStorage.setItem('metro.passenger.session.v1', JSON.stringify({
+    token: 'session', expiresAt: Date.now() + 60000,
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'owner', email: 'owner@example.test', role: 'passenger' })
+    if (url.endsWith('/ticket-types')) return Response.json([])
+    if (url.endsWith('/qr')) return new Response(null, { status: 401 })
+    return Response.json([{ ticket_id: 'ticket-1', issued_at: '2026-12-01T10:00:00Z', ticket_type_id: 'single-ride' }])
+  }))
+  render(<MemoryRouter initialEntries={['/tickets']}><AuthProvider><Routes>
+    <Route path="/tickets" element={<PassengerTickets />} />
+    <Route path="/login" element={<LoginPage />} />
+  </Routes></AuthProvider></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Mostrar código QR do bilhete ticket-1' }))
+  await screen.findByRole('heading', { name: 'Aceder aos bilhetes' })
+  expect(screen.queryByText('Ref. ticket-1')).toBeNull()
+  expect(screen.queryByRole('img', { name: 'QR do bilhete' })).toBeNull()
+  expect(sessionStorage.getItem('metro.passenger.session.v1')).toBeNull()
+})

@@ -3,6 +3,7 @@ import { useAuth } from '../auth/context'
 import { useCallback, useEffect, useState } from 'react'
 import { useRequest } from '../api/useRequest'
 import RequestFailure from '../components/RequestFailure'
+import TicketQrView from './TicketQrView'
 
 const methods = {
   approve: { name: 'Aprovação imediata', card: '4242424242424242' },
@@ -27,7 +28,7 @@ const date = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', dateS
 const ticketsPerPage = 3
 
 export function PassengerTickets() {
-  const { state } = useAuth()
+  const { state, logout } = useAuth()
   if (state.status === 'restoring') return <p className="content-page" role="status">A confirmar a sessão…</p>
   if (state.status !== 'authenticated') return <Navigate to="/login" state={{ returnTo: '/tickets' }} replace />
   if (state.user.role !== 'passenger') return <section className="content-page">
@@ -35,10 +36,10 @@ export function PassengerTickets() {
     <p>A carteira está disponível para contas de passageiro.</p>
     <Link to="/account">Voltar à conta</Link>
   </section>
-  return <TicketPage key={state.user.id} owner={state.user.id} token={state.token} />
+  return <TicketPage key={state.user.id} owner={state.user.id} token={state.token} onExpired={logout} />
 }
 
-export default function TicketPage({ token, owner }: { token: string; owner: string }) {
+export default function TicketPage({ token, owner, onExpired }: { token: string; owner: string; onExpired?: () => void }) {
   const key = 'metro.purchase.' + owner
   const [intent, setIntent] = useState(() => restore(key))
   const [method, setMethod] = useState<Method>('approve')
@@ -46,6 +47,7 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
   const [storageError, setStorageError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [walletPage, setWalletPage] = useState(0)
+  const [selection, setSelection] = useState<{ id: string; session: string } | null>(null)
   const loadFares = useCallback(async (signal: AbortSignal): Promise<Fare[]> => {
     const response = await fetch('/api/v1/ticket-types', { signal })
     if (!response.ok) throw new Error()
@@ -65,6 +67,10 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
   const pageCount = Math.ceil(tickets.length / ticketsPerPage)
   const page = Math.min(walletPage, Math.max(0, pageCount - 1))
   const visibleTickets = tickets.slice(page * ticketsPerPage, (page + 1) * ticketsPerPage)
+
+  const selectedTicket = selection?.session === token
+    ? visibleTickets.find(ticket => ticket.ticket_id === selection.id)
+    : undefined
 
   useEffect(() => {
     if (!intent) return
@@ -140,11 +146,16 @@ export default function TicketPage({ token, owner }: { token: string; owner: str
       {wallet.result.state === 'error' && <RequestFailure message={wallet.result.message} retry={wallet.retry} />}
       {wallet.result.state === 'ready' && (tickets.length ? <><ul className="wallet-list">{visibleTickets.map(ticket =>
         <li key={ticket.ticket_id}><strong>{ticket.ticket_type_id === 'single-ride' ? 'Viagem simples' : ticket.ticket_type_id}</strong>
-          <div>Emitido em {date.format(new Date(ticket.issued_at))}</div><small>Ref. {ticket.ticket_id}</small></li>)}</ul>
+          <div>Emitido em {date.format(new Date(ticket.issued_at))}</div><small>Ref. {ticket.ticket_id}</small>
+          <div><button type="button" aria-label={'Mostrar código QR do bilhete ' + ticket.ticket_id}
+            onClick={() => setSelection({ id: ticket.ticket_id, session: token })}>Mostrar código QR</button></div></li>)}</ul>
+        {selectedTicket && <TicketQrView key={selectedTicket.ticket_id} ticketId={selectedTicket.ticket_id}
+          session={token} label={date.format(new Date(selectedTicket.issued_at)) + ' · Ref. ' + selectedTicket.ticket_id}
+          onClose={() => setSelection(null)} onExpired={onExpired} />}
         {pageCount > 1 && <div className="wallet-pagination" role="group" aria-label="Páginas dos bilhetes">
-          <button type="button" disabled={page === 0} onClick={() => setWalletPage(page - 1)}>Anterior</button>
+          <button type="button" disabled={page === 0} onClick={() => { setSelection(null); setWalletPage(page - 1) }}>Anterior</button>
           <span role="status">{page + 1} de {pageCount}</span>
-          <button type="button" disabled={page + 1 === pageCount} onClick={() => setWalletPage(page + 1)}>Seguinte</button>
+          <button type="button" disabled={page + 1 === pageCount} onClick={() => { setSelection(null); setWalletPage(page + 1) }}>Seguinte</button>
         </div>}</> : <p>Ainda não tens bilhetes.</p>)}
     </section></div></section>
 }

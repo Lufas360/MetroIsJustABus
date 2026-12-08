@@ -523,3 +523,6 @@ summary { cursor: pointer; font-weight: 650; }
   .ticket-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .ticket-payment button { white-space: nowrap; padding-inline: .65rem; }
 }
+
+.ticket-qr-view { margin-block: 1rem; overflow-wrap: anywhere; }
+.ticket-qr-view svg { display: block; max-width: 100%; height: auto; margin-block: .75rem; }
