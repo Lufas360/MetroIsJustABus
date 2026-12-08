@@ -22,8 +22,10 @@ services:
 
   bus-simulator:
     # Stands in for real buses, which keep one address whatever version is live.
+    # The colors are on other networks, so both addresses go through the edge.
     environment:
       GATEWAY_URL: http://edge:8083
+      CORE_API_URL: http://edge:8080
 
 volumes:
   # Keep the volumes created before blue-green (Compose project `metro-development`).
