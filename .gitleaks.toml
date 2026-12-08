@@ -54,3 +54,14 @@ paths = [
 regexes = [
   '''^validation_e2e\.py$''',
 ]
+
+[[allowlists]]
+description = "Task description phrase matched by generic-api-key in 015 failure and load tests"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^specs/015-failure-and-load-tests/tasks\.md$''',
+]
+regexes = [
+  '''^pass/fail/unverified$''',
+]
