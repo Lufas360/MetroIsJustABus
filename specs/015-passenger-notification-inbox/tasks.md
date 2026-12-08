@@ -50,7 +50,7 @@ session and verify the old inbox disappears.
 
 ## Phase 5 — Cross-Cutting Acceptance
 
-- [ ] T014 On the final revision run the web checks, Rust formatting, Clippy, unit and doc tests, process integration tests and relevant Compose checks from `README.md` and `specs/015-passenger-notification-inbox/quickstart.md`. Stop only notifications in the disposable stack, verify core continuity, restore notifications and check recovery. Record exit status, revision and any blocked checks in `docs/evidence/ai-log.csv`.
+- [X] T014 On the final revision run the web checks, Rust formatting, Clippy, unit and doc tests, process integration tests and relevant Compose checks from `README.md` and `specs/015-passenger-notification-inbox/quickstart.md`. Stop only notifications in the disposable stack, verify core continuity, restore notifications and check recovery. Record exit status, revision and any blocked checks in `docs/evidence/ai-log.csv`.
 - [ ] T015 Verify SC-001 through SC-004 and the constitution checks against the final PR SHA. Record the independent reviewer disposition and evidence in `docs/evidence/ai-log.csv`. Update 009c Built in `docs/team-plan.md` only after all acceptance and review gates pass.
 
 ## Dependencies & Execution Order
