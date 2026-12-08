@@ -63,7 +63,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 
 #### Tickets and payments
 - **006b payment-mock** [Ivo] | Start after: none
-  - [ ] Spec  - [ ] Plan (U4)  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan (U4)  - [x] Built  - [ ] Dev
 - **006 ticket-purchase** [Miguel] | Start after: 002 Built, 006b Plan; Built requires 006b Built
   - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **007 qr-validation** [Miguel API, Luís UI] | Start after: 002 Built, 006 Built (API); API Plan for the validator UI
@@ -75,7 +75,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 
 #### Notifications
 - **008 notifications-inbox** [Ivo] | Start after: U3 (event contracts); FR-34 disruption matching needs 005 Plan
-  - [ ] Spec  - [ ] Plan  - [ ] Built (MVP)  - [ ] Renewal events wired (after 011 Built)  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built (MVP)  - [x] Renewal events wired (after 011 Built)  - [ ] Dev
   - Spec must enforce the 002 access matrix (FR-43): subscription and inbox routes are `Pa` (a passenger reaches only their own), verified by session signature with `platform::auth` and `AUTH_SESSION_SECRET`; health routes stay public.
 
 #### Web
