@@ -74,7 +74,7 @@ and reload.
 
 ## Phase 8 - Remediation Acceptance
 
-- [ ] T021 Run the review remediation checks in `specs/015-passenger-notification-inbox/quickstart.md` on the candidate SHA. Run lint, typecheck, the full web suite, build and the required checks from `README.md`. Repeat C1, U1 and U2 on disposable Compose and check subscription retry isolation, outage recovery and previously verified dated delivery. Record the SHA, outcomes and any blocked checks in `docs/evidence/ai-log.csv` before T015.
+- [X] T021 Run the review remediation checks in `specs/015-passenger-notification-inbox/quickstart.md` on the candidate SHA. Run lint, typecheck, the full web suite, build and the required checks from `README.md`. Repeat C1, U1 and U2 on disposable Compose and check subscription retry isolation, outage recovery and previously verified dated delivery. Record the SHA, outcomes and any blocked checks in `docs/evidence/ai-log.csv` before T015.
 
 ## Dependencies & Execution Order
 
