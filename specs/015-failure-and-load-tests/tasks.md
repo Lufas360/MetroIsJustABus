@@ -17,7 +17,7 @@ stories in `spec.md`.
 **Purpose**: Define shared result-reporting behavior test-first without adding
 dependencies.
 
-- [ ] T001 Add failing unit tests for required report fields, secret redaction, pass/fail/unverified precedence, and exit codes in `tests/test_015_harness.py`, following `specs/015-failure-and-load-tests/contracts/run-report.md`
+- [ ] T001 Add failing unit tests for required report fields, secret redaction, pass/fail/unverified precedence, and exit codes in `tests/test_015_harness.py`, following `specs/015-failure-and-load-tests/contracts/run-report.md` # gitleaks:allow
 
 ---
 
