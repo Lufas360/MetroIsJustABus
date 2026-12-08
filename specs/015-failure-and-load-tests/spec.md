@@ -39,6 +39,18 @@ service-level checks.
   process recovery but not UI behavior. Source: feature owner clarification in this
   session; owner: requesting feature owner; affected requirements: NFR-13, FT-002,
   FT-003.
+- Q: How should workers pace the mixed workload? A: Use 100 closed-loop workers,
+  one request in flight per worker, no artificial think-time, and deterministically
+  assign requests in a 50/25/25 read/validation/purchase cycle. Source: feature
+  owner clarification in this session; owner: requesting feature owner; affected
+  requirements: NFR-12, FT-004.
+- Q: How should validation workers obtain valid tickets, and what durable event
+  effect should restart checks compare? A: Give each worker   a synthetic account
+  and issued 3-day pass, reuse that ticket for validation requests, and correlate
+  a synthetic disruption through the core outbox to the notifications processed
+  marker and inbox; replay the same event identity to verify one durable effect.
+  Source: feature owner clarification in this session; owner: requesting feature
+  owner; affected requirements: NFR-03, NFR-09, NFR-12, NFR-13, FT-003, FT-004.
 
 ## Relevant Requirements
 
@@ -113,9 +125,10 @@ measured rather than inferred from a smoke test.
 **Why this priority**: NFR-12 defines measurable limits at a required concurrency
 and bus-report rate.
 
-**Independent Test**: Run the agreed passenger workload with 100 concurrent
-passengers issuing operations in a 50% read, 25% validation, and 25% purchase mix,
-alongside 35 buses reporting every 5 seconds; report request latency percentiles,
+**Independent Test**: Run the agreed passenger workload with 100 closed-loop
+workers, one request in flight per worker, and no artificial think-time. Assign
+operations deterministically in a 50% read, 25% validation, and 25% purchase
+cycle, alongside 35 buses reporting every 5 seconds; report request latency percentiles,
 operation errors, and observed position age.
 
 **Acceptance Scenarios**:
@@ -155,10 +168,16 @@ operation errors, and observed position age.
   Passenger-web process recovery is in scope; UI behavior is not.
 - **FT-003**: The test suite MUST compare expected and observed durable event
   effects across interruption and recovery, and detect missing or duplicate
-  effects (NFR-03, NFR-09, NFR-13).
+  effects (NFR-03, NFR-09, NFR-13). Use a synthetic disruption event correlated
+  from the core outbox through the notifications processed marker and inbox.
+  Replaying the same event identity MUST leave exactly one processed marker and
+  at most one notification for the subscribed synthetic passenger.
 - **FT-004**: The load scenario MUST generate 100 concurrent passenger activities,
   with operation requests split 50% reads, 25% validations, and 25% purchases, and
-  35 buses reporting every 5 seconds (NFR-12).
+  35 buses reporting every 5 seconds (NFR-12). Use 100 closed-loop workers, one
+  in-flight request per worker, no artificial think-time, and deterministic
+  assignment in the specified request mix. Each validation worker reuses its own
+  issued synthetic 3-day pass, so repeated requests remain valid journeys.
 - **FT-005**: The load results MUST separately report validation, read, and
   purchase latency percentiles against their NFR-12 limits, plus the observed
   maximum bus-position age. The measured period MUST follow a 1-minute warm-up and

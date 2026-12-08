@@ -52,14 +52,29 @@
 ### Use the agreed workload profile without an external load platform
 
 - **Decision**: Drive 100 synthetic passenger workers and 35 test buses directly
-  against the existing API contracts. Use 50% read, 25% validation, and 25%
-  purchase requests; keep 35 valid positions flowing every five seconds.
+  against the existing API contracts. Use 100 closed-loop workers, one in-flight
+  request each, no artificial think-time, and deterministic 50% read, 25%
+  validation, and 25% purchase assignment. Each passenger gets a synthetic account
+  and 3-day pass; validation workers reuse their own pass. Keep 35 valid positions
+  flowing every five seconds.
 - **Rationale**: This directly exercises the required service paths and makes the
   workload reproducible with the existing Compose system. Provision synthetic
   passenger and device credentials only in the isolated test project.
 - **Alternatives considered**: Measure only one endpoint at a time or use the
   three development buses. The former does not represent the selected mixed
   profile; the latter does not meet the 35-bus requirement.
+
+### Compare durable event effects through notifications
+
+- **Decision**: Create a synthetic line-scoped disruption and correlate its
+  envelope from the core outbox through the notifications `processed_events`
+  marker and the subscribed passenger's persisted inbox row. Replay the same
+  envelope using a distinct NATS message identity and assert that the consumer
+  still records one processed marker and at most one inbox effect.
+- **Rationale**: This exercises producer persistence, broker redelivery, consumer
+  idempotency, and the durable passenger-visible effect using existing contracts.
+- **Alternatives considered**: Count only core outbox rows or infer delivery from
+  logs/readiness. Those do not prove the consumer effect or duplicate handling.
 
 ### Report pass, fail, and unverified distinctly
 
