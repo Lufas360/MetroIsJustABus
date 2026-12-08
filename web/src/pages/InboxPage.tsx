@@ -1,11 +1,11 @@
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
-import { lisbonServiceDate } from '../lisbonTime'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { inboxFetch, InboxUnauthorized, persistInbox, readInboxStream, recoverInbox, type InboxBatch, type Notice, type Subscription, type TargetKind } from '../api/inbox'
 
+const serviceDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const dates = new Intl.DateTimeFormat('pt-PT', {
   timeZone: 'Europe/Lisbon', dateStyle: 'medium', timeStyle: 'short',
 })
@@ -30,18 +30,26 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
   const [kind, setKind] = useState<TargetKind>('line')
   const [target, setTarget] = useState('')
   const [line, setLine] = useState('')
-  const [date, setDate] = useState(lisbonServiceDate)
+  const [date, setDate] = useState(() => serviceDate.format(new Date()))
+  const catalogKey = JSON.stringify([kind, line, date])
   const loadTargets = useCallback(async (signal: AbortSignal) => {
-    if (kind === 'line') return (await api.lines(signal)).map(item => ({ id: item.id, name: item.name }))
-    if (kind === 'stop') return (await api.stops(signal)).map(item => ({ id: item.id, name: item.name }))
-    if (!line || !date) return []
-    return (await api.lineTrips(line, date, signal)).trips.map(trip => ({
-      id: trip.dated_trip_id,
-      name: trip.stop_times.map(stop => stop.name).filter((_, index, stops) => index === 0 || index === stops.length - 1).join(' ? ')
-        + (trip.stop_times[0] ? ' ? ' + dates.format(new Date(trip.stop_times[0].expected_at)) : ''),
-    }))
-  }, [kind, line, date])
+    const entries = await listTargets(signal)
+    return { key: catalogKey, entries }
+
+    async function listTargets(signal: AbortSignal) {
+      if (kind === 'line') return (await api.lines(signal)).map(item => ({ id: item.id, name: item.name }))
+      if (kind === 'stop') return (await api.stops(signal)).map(item => ({ id: item.id, name: item.name }))
+      if (!line || !date) return []
+      return (await api.lineTrips(line, date, signal)).trips.map(trip => ({
+        id: trip.dated_trip_id,
+        name: trip.stop_times.map(stop => stop.name).filter((_, index, stops) => index === 0 || index === stops.length - 1).join(' → ')
+          + (trip.stop_times[0] ? ' · ' + dates.format(new Date(trip.stop_times[0].expected_at)) : ''),
+      }))
+    }
+  }, [catalogKey, kind, line, date])
   const targets = useRequest(loadTargets)
+  const currentTargets = targets.result.state === 'ready' && targets.result.data.key === catalogKey
+    ? targets.result.data.entries : []
   const lines = useRequest(api.lines)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -109,6 +117,7 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
       .then(result => { if (!signal.aborted) setSubscriptions(result) })
       .catch(failed)
     const recovery = setInterval(catchUp, 30000)
+    void catchUp()
     void connect()
     return () => { controller.abort(); clearInterval(recovery); clearTimeout(reconnect) }
   }, [token, expire, attempt])
@@ -130,7 +139,7 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
   function subscribe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const id = target.trim()
-    if (!id) return
+    if (!currentTargets.some(entry => entry.id === id)) return
     void mutate(async signal => {
       const response = await inboxFetch('subscriptions', token, signal, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -179,14 +188,14 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
             <option value="">Escolhe uma linha</option>
             {lines.result.state === 'ready' && lines.result.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-          <label htmlFor="subscription-date">Data de servi?o</label>
+          <label htmlFor="subscription-date">Data de serviço</label>
           <input id="subscription-date" type="date" value={date} onChange={event => { setDate(event.target.value); setTarget('') }} />
         </>}
         {targets.result.state === 'error' && <p role="alert">{targets.result.message} <button type="button" onClick={targets.retry}>Tentar novamente</button></p>}
         <label htmlFor="subscription-target">{kinds[kind]}</label>
         <select id="subscription-target" required value={target} onChange={event => setTarget(event.target.value)}>
-          <option value="">Escolhe uma op??o</option>
-          {targets.result.state === 'ready' && targets.result.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <option value="">Escolhe uma opção</option>
+          {currentTargets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <button type="submit" disabled={busy || !target.trim()}>Subscrever</button>
       </form>
