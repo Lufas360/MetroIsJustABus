@@ -60,3 +60,19 @@ independent review. Reference the previous evidence for `03ce78c` when useful.
 - Pause only the notifications component in the disposable stack. Verify
   core browsing remains available. Restore notifications and verify the inbox
   resumes without duplicate or missing persisted rows.
+
+## Review remediation checks
+
+- **C1:** Hold the initial subscription GET. Verify loading is shown and an
+  attempted submit sends no POST. Release the GET, subscribe and confirm one
+  visible entry. Repeat with an account switch before the delayed GET returns.
+- **U1:** Return a transient failure on mark-read. Verify the item stays unread.
+  Retry successfully and confirm that replay and reload preserve the read state.
+- **U2:** Fail subscription listing while the inbox loads successfully. Verify
+  the list error has its own retry. Return an empty successful list and check the
+  empty message. Use Atualizar subscrições on a confirmed list. Verify refresh and cancellation cannot overlap, a failed refresh retains the confirmed list,
+  and that retry leaves the inbox checkpoint and stream intact.
+
+Run the focused page and protocol suites, then lint, typecheck, the full web
+suite and build. Repeat the affected scenarios in disposable Compose and record
+the tested SHA and outcomes in the evidence log.

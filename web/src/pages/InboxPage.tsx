@@ -29,7 +29,12 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
   const [initialCache] = useState(() => recoverInbox(owner))
   const cache = useRef(initialCache)
   const [items, setItems] = useState(initialCache.items)
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [subscriptions, setSubscriptions] = useState<Subscription[] | null>(null)
+  const [listState, setListState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [subscriptionBusy, setSubscriptionBusy] = useState(false)
+  const [subscriptionError, setSubscriptionError] = useState('')
+  const subscriptionSession = useRef<AbortController | null>(null)
+  const subscriptionRequest = useRef<AbortSignal | null>(null)
   const [kind, setKind] = useState<TargetKind>('line')
   const [target, setTarget] = useState('')
   const [line, setLine] = useState('')
@@ -66,6 +71,7 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
     const controller = lifetime.current
     if (!controller || controller.signal.aborted) return
     controller.abort()
+    subscriptionSession.current?.abort()
     cache.current = { owner, cursor: null, items: [] }
     try { sessionStorage.removeItem(inboxCacheKey) } catch { /* Storage can be unavailable. */ }
     setExpired(true)
@@ -184,17 +190,57 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
       clearTimeout(readiness)
     }
     signal.addEventListener('abort', clearTimers, { once: true })
-    void inboxFetch('subscriptions', token, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]))
-      .then(response => response.json() as Promise<Subscription[]>)
-      .then(result => { if (!signal.aborted) setSubscriptions(result) })
-      .catch(reason => {
-        if (signal.aborted) return
-        if (reason instanceof InboxUnauthorized) endSession()
-        else setActionError('Não foi possível carregar as subscrições. Tenta novamente.')
-      })
     void connect()
     return () => controller.abort()
   }, [token, owner, endSession, attempt])
+
+  const runSubscriptionRequest = useCallback(async (
+    action: (signal: AbortSignal) => Promise<void>, onError: () => void,
+  ) => {
+    const session = subscriptionSession.current?.signal
+    if (!session || session.aborted || subscriptionRequest.current) return
+    const signal = AbortSignal.any([session, AbortSignal.timeout(REQUEST_TIMEOUT)])
+    subscriptionRequest.current = signal
+    try { await action(signal) }
+    catch (reason) {
+      if (session.aborted) return
+      if (reason instanceof InboxUnauthorized) endSession()
+      else onError()
+    } finally {
+      if (subscriptionRequest.current === signal) subscriptionRequest.current = null
+    }
+  }, [endSession])
+
+  const loadSubscriptions = useCallback(() => runSubscriptionRequest(async signal => {
+    setListState('loading')
+    const response = await inboxFetch('subscriptions', token, signal)
+    const result = await response.json() as Subscription[]
+    signal.throwIfAborted()
+    setSubscriptions(result)
+    setListState('ready')
+  }, () => setListState('failed')), [runSubscriptionRequest, token])
+
+  useEffect(() => {
+    const session = new AbortController()
+    subscriptionSession.current = session
+    void loadSubscriptions()
+    return () => {
+      session.abort()
+      subscriptionRequest.current = null
+    }
+  }, [loadSubscriptions])
+
+  const subscriptionDisabled = subscriptions === null || listState === 'loading' || subscriptionBusy
+
+  function mutateSubscription(action: (signal: AbortSignal) => Promise<void>) {
+    if (subscriptionDisabled) return
+    void runSubscriptionRequest(async signal => {
+      setSubscriptionBusy(true)
+      setSubscriptionError('')
+      try { await action(signal) }
+      finally { setSubscriptionBusy(false) }
+    }, () => setSubscriptionError('Não foi possível guardar a alteração. Tenta novamente.'))
+  }
 
   async function mutate(action: (signal: AbortSignal) => Promise<void>) {
     if (busy || !lifetime.current) return
@@ -214,14 +260,14 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
     event.preventDefault()
     const id = target.trim()
     if (!currentTargets.some(entry => entry.id === id)) return
-    void mutate(async signal => {
+    mutateSubscription(async signal => {
       const response = await inboxFetch('subscriptions', token, signal, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_kind: kind, target_id: id }),
       })
       const subscription = await response.json() as Subscription
-      if (signal.aborted) return
-      setSubscriptions(previous => [...previous.filter(item => item.id !== subscription.id), subscription])
+      signal.throwIfAborted()
+      setSubscriptions(previous => [...(previous ?? []).filter(item => item.id !== subscription.id), subscription])
       setTarget('')
     })
   }
@@ -273,14 +319,22 @@ function PassengerInbox({ token, owner, expire }: { token: string; owner: string
           <option value="">Escolhe uma opção</option>
           {currentTargets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-        <button type="submit" disabled={busy || !target.trim()}>Subscrever</button>
+        <button type="submit" disabled={subscriptionDisabled || !target.trim()}>Subscrever</button>
       </form>
-      {subscriptions.length === 0 && <p>Ainda não tens subscrições.</p>}
-      <ul>{subscriptions.map(item => <li key={item.id}>{kinds[item.target_kind]} {item.target_id}{' '}
-        <button type="button" disabled={busy} aria-label={'Cancelar subscrição de ' + kinds[item.target_kind] + ' ' + item.target_id}
-          onClick={() => void mutate(async signal => {
+      {listState === 'loading' && <p role="status">A carregar subscrições…</p>}
+      {listState === 'failed' && <p role="alert">Não foi possível carregar as subscrições.{' '}
+        <button type="button" disabled={subscriptionBusy} onClick={() => void loadSubscriptions()}>Voltar a carregar subscrições</button>
+      </p>}
+      {listState === 'ready' && <button type="button" disabled={subscriptionBusy}
+        onClick={() => void loadSubscriptions()}>Atualizar subscrições</button>}
+      {subscriptionError && <p role="alert">{subscriptionError}</p>}
+      {listState === 'ready' && subscriptions?.length === 0 && <p>Ainda não tens subscrições.</p>}
+      <ul>{subscriptions?.map(item => <li key={item.id}>{kinds[item.target_kind]} {item.target_id}{' '}
+        <button type="button" disabled={subscriptionDisabled} aria-label={'Cancelar subscrição de ' + kinds[item.target_kind] + ' ' + item.target_id}
+          onClick={() => mutateSubscription(async signal => {
             await inboxFetch('subscriptions/' + encodeURIComponent(item.id), token, signal, { method: 'DELETE' })
-            if (!signal.aborted) setSubscriptions(previous => previous.filter(current => current.id !== item.id))
+            signal.throwIfAborted()
+            setSubscriptions(previous => previous?.filter(current => current.id !== item.id) ?? null)
           })}>Cancelar</button>
       </li>)}</ul>
     </section>

@@ -10,7 +10,7 @@ description: "Remaining implementation and acceptance tasks for 009c"
 
 **Baseline** `009c-inbox-integration` at `03ce78c`. The branch already
 contains the inbox, subscriptions and initial acceptance evidence.
-These tasks cover the work that remains. Paths are repository-relative.
+The review branch is `009c-passenger-notification-inbox` (PR #150). The original phases retain their recorded results. Follow-up work from the review analysis is in Phases 6 to 8. Paths are repository-relative.
 [P] identifies tasks that can proceed alongside another path.
 
 ## Phase 1 — Setup
@@ -29,7 +29,7 @@ and verify the entry is gone. Pending or failed server cancellation keeps the en
 previous target cannot be submitted.
 
 - [X] T003 [P] [US1] Add targeted cases in `web/src/pages/InboxPage.test.tsx` for repeated create returning one entry, a delayed stale catalog response, and selection reset on changes of trip date or line. Hold the cancellation response pending, then verify the entry is removed only after server success and stays removed after reload. A failed cancellation keeps the entry and offers recovery without a confirmation dialog.
-- [ ] T004 [P] [US1] Ask the 005 and 008 owners to review the additive dated-instance identity and planned-only policy. Obtain confirmation from at least one owner. Record the owners, decision and date in `specs/015-passenger-notification-inbox/contracts/inbox.md`. Record the proposed versioned mapping in `specs/005-disruptions/contracts/events.md` and `specs/008-notifications-inbox/contracts/events.md`, preserving planned identities. Complete when the mapping and at least one owner confirmation are documented.
+- [X] T004 [P] [US1] Obtain confirmation of the additive dated-instance identity and planned-only policy from at least one of the 005 and 008 owners. Both owners were asked on PR #150. Record the owners, decision and date in `specs/015-passenger-notification-inbox/contracts/inbox.md`. Record the proposed versioned mapping in `specs/005-disruptions/contracts/events.md` and `specs/008-notifications-inbox/contracts/events.md`, preserving planned identities. Complete when the mapping and at least one owner confirmation are documented.
 - [X] T005 [US1] Verify or fix subscription reconciliation and catalog invalidation in `web/src/pages/InboxPage.tsx` against T003. Apply `Subscription.id`, `Subscription.target_kind`, `Subscription.target_id`, `Catalog selection.kind`, `Catalog selection.line`, `Catalog selection.date` and `Catalog selection.target` in [data-model.md](data-model.md). Run the page suite and verify all T003 cases pass.
 - [X] T006 [US1] Run US1 in `specs/015-passenger-notification-inbox/quickstart.md` with a synthetic passenger. Verify all three target kinds, duplicate submission, catalog reset, and removal only after server success followed by reload. Record pass or failure per case in `docs/evidence/ai-log.csv`.
 
@@ -51,19 +51,46 @@ session and verify the old inbox disappears.
 ## Phase 5 — Cross-Cutting Acceptance
 
 - [X] T014 On the final revision run the web checks, Rust formatting, Clippy, unit and doc tests, process integration tests and relevant Compose checks from `README.md` and `specs/015-passenger-notification-inbox/quickstart.md`. Stop only notifications in the disposable stack, verify core continuity, restore notifications and check recovery. Record exit status, revision and any blocked checks in `docs/evidence/ai-log.csv`.
-- [ ] T015 Verify SC-001 through SC-004 and the constitution checks against the final PR SHA. Record the independent reviewer disposition and evidence in `docs/evidence/ai-log.csv`. Update 009c Built in `docs/team-plan.md` only after all acceptance and review gates pass.
+- [ ] T015 After T004 and T021, verify SC-001 through SC-004 and the constitution checks against the final PR SHA. Record the independent reviewer disposition and evidence in `docs/evidence/ai-log.csv`. Update 009c Built in `docs/team-plan.md` only after all acceptance and review gates pass.
+
+## Phase 6 - US1 Review Remediation (P1)
+
+**Independent test** Hold the subscription list response and attempt to
+subscribe. Release the response and confirm a single saved entry. Fail listing
+while the inbox loads, then retry and confirm the empty state only on success.
+
+- [X] T016 [US1] Add C1 regressions in `web/src/pages/InboxPage.test.tsx` with a deferred initial subscription GET. Verify submit sends zero POSTs until listing succeeds, a confirmed create stays visible exactly once, and a late list response after switching accounts is ignored. Run the tests on the baseline and record observed failures in `docs/evidence/ai-log.csv`.
+- [X] T017 [US1] Add U2 regressions in `web/src/pages/InboxPage.test.tsx` for loading, GET failure, dedicated retry, and confirmed empty. Trigger refresh with Atualizar subscrições after a successful GET. Verify refresh and DELETE cannot overlap, failed refresh keeps the confirmed list and list retry preserves the open inbox stream and checkpoint. Run the tests on the baseline and record observed failures in `docs/evidence/ai-log.csv`.
+- [X] T018 [US1] In `web/src/pages/InboxPage.tsx`, give listing its own session-scoped loading, confirmed and failed state and retry. Serialize listing and subscription writes with synchronous guards on both actions. Suppress stale responses after navigation or a session change. Apply `Subscription.id`, `Subscription.target_kind`, `Subscription.target_id`, and the Subscription list state from [data-model.md](data-model.md). Verify T016 and T017 plus the existing duplicate-create and confirmed-delete cases.
+
+## Phase 7 - US2 Review Remediation (P2)
+
+**Independent test** Fail the first mark-read request and verify the confirmed
+unread state stays visible. Retry and confirm the read state survives replay
+and reload.
+
+- [X] T019 [US2] In `web/src/pages/InboxPage.test.tsx`, fail the first mark-read POST, assert feedback and the retained unread control, then retry successfully. Assert the server timestamp survives replay and reload, and that subscription-list loading or failure leaves mark-read available. Record actual baseline results in `docs/evidence/ai-log.csv`.
+- [X] T020 [US2] In `web/src/pages/InboxPage.tsx`, verify the mark-read path against T019 and fix any observed deviation. Apply `Notification.id`, `Notification.read_at` and `Recovery checkpoint.items` from [data-model.md](data-model.md). Keep mark-read independent of subscription-list state and preserve the existing 401 session-expiry behavior. Run the focused inbox page and protocol suites.
+
+## Phase 8 - Remediation Acceptance
+
+- [ ] T021 Run the review remediation checks in `specs/015-passenger-notification-inbox/quickstart.md` on the candidate SHA. Run lint, typecheck, the full web suite, build and the required checks from `README.md`. Repeat C1, U1 and U2 on disposable Compose and check subscription retry isolation, outage recovery and previously verified dated delivery. Record the SHA, outcomes and any blocked checks in `docs/evidence/ai-log.csv` before T015.
 
 ## Dependencies & Execution Order
 
 - T001 precedes the remaining work. T002 precedes branch implementation.
 - US1 is T003 → T005 → T006. The subscription and consumer recovery tracks can proceed while T004 is pending.
 - US2 recovery is T007 and T008 → T009 → T010. T003 and T008 edit the same page test file, so finish T003 before starting T008.
-- Dated producer work follows the T004 proposal and T011 acceptance design. The requester authorized implementation before owner confirmation on 2026-12-08. T004 confirmation remains a final acceptance gate. T013 recovery can start after T010 and dated acceptance follows T012. T014 follows T006 and T013, and T015 follows T014.
+- Dated producer work follows the T004 proposal and T011 acceptance design. The requester authorized implementation before owner confirmation on 2026-12-08. T004 confirmation remains a final acceptance gate. T013 recovery can start after T010 and dated acceptance follows T012. T014 follows T006 and T013. T015 follows T014, T021 and T004.
+
+- Follow-up order is T016 then T017 then T018 for US1, followed by T019 then T020 for US2. Both tracks touch the same page and test file. T021 follows both tracks. T004 runs independently of the remediation.
 
 ## Parallel Examples
 
 - US1 can prepare the page tests (T003) while the producer owners decide the dated mapping (T004).
 - US2 can prepare the stream protocol tests (T007) while the page tests (T008) are added in a separate file after T003. The dated event path can advance alongside consumer recovery after the T004 proposal is documented.
+
+- The 005 and 008 contract review (T004) can proceed while US1 and US2 remediation runs locally. The two new page test tasks and the mark-read task share a file and run sequentially.
 
 ## Implementation Strategy
 
@@ -71,3 +98,7 @@ Start with the subscriber flow and independently verify saved subscriptions.
 Continue the inbox recovery and session handling while the dated contract is
 being agreed. Complete real dated-trip delivery and the end-to-end gates before
 closing the full 009c increment.
+
+For the follow-up MVP, complete US1 remediation first. Verify delayed listing,
+mutation sequencing and retry independently before extending coverage to
+mark-read. Run Phase 8 on the final candidate before independent review.

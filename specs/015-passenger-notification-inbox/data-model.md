@@ -11,3 +11,12 @@ A connection moves from connecting to ready, recovering or unavailable. A live
 frame can update visible items, while HTTP recovery alone advances the
 checkpoint. A session transition aborts work and removes the private view.
 A failed subscription or read mutation retains the last confirmed state.
+
+### Subscription list state
+
+Each passenger session has a subscription list state and an optional last
+confirmed list. The request moves from loading to ready or failed. Only a
+confirmed empty result shows the empty state. A refresh or failed retry
+retains a previously confirmed list. A session transition discards both
+state and data. A list request and a subscription mutation never run
+concurrently in the same session.

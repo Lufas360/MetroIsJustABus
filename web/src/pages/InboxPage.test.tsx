@@ -373,3 +373,151 @@ it('skips a fallback tick while the previous pass is still paging', async () => 
   expect(read).toHaveBeenCalledTimes(5)
   expect(screen.getAllByText(notification.title)).toHaveLength(1)
 })
+
+it('blocks direct submission until the first subscription list succeeds', async () => {
+  const sub = { id: 'existing', target_kind: 'line', target_id: 'U1' }
+  let finishList!: (response: Response) => void
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/lines')) return Response.json([{ id: 'U1', name: 'U1' }])
+    if (init?.method === 'POST') return Response.json(sub)
+    if (url.endsWith('/subscriptions')) return new Promise<Response>(resolve => { finishList = resolve })
+    return Response.json([])
+  })
+  vi.stubGlobal('fetch', fetcher)
+  mountInbox()
+  await screen.findByRole('option', { name: 'U1' })
+  fireEvent.change(screen.getByLabelText('Linha'), { target: { value: 'U1' } })
+  const form = screen.getByRole('button', { name: 'Subscrever' }).closest('form')!
+  fireEvent.submit(form)
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
+  await act(async () => finishList(Response.json([])))
+  fireEvent.submit(form)
+  expect(await screen.findAllByRole('button', { name: /Cancelar.*U1/ })).toHaveLength(1)
+})
+
+it('preserves the confirmed subscription list on refresh failure and retries independently', async () => {
+  const sub = { id: 'existing', target_kind: 'line', target_id: 'U1' }
+  const list = vi.fn()
+    .mockResolvedValueOnce(Response.json([sub]))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json([]))
+  const stream = vi.fn(() => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode(': ready\n\n')) },
+  }), { headers: { 'Content-Type': 'text/event-stream' } }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/stream')) return stream()
+    if (url.endsWith('/subscriptions')) return list()
+    if (url.endsWith('/notifications')) return Response.json({ items: [notification], next_since: 'one' })
+    if (url.endsWith('since=one')) return Response.json({ items: [], next_since: null })
+    return Response.json([])
+  }))
+  mountInbox()
+  await screen.findByText(notification.title)
+  await screen.findByRole('button', { name: /Cancelar.*U1/ })
+  const checkpoint = sessionStorage.getItem('metro.passenger.inbox.v1')
+  fireEvent.click(screen.getByRole('button', { name: /Atualizar subscri/ }))
+  const retry = await screen.findByRole('button', { name: /Voltar a carregar subscri/ })
+  expect(screen.getByRole('button', { name: /Cancelar.*U1/ })).toBeTruthy()
+  fireEvent.click(retry)
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Cancelar.*U1/ })).toBeNull())
+  expect(screen.getByText('Ainda não tens subscrições.')).toBeTruthy()
+  expect(stream).toHaveBeenCalledOnce()
+  expect(sessionStorage.getItem('metro.passenger.inbox.v1')).toBe(checkpoint)
+})
+
+it('blocks deletion during refresh and blocks refresh while deletion is pending', async () => {
+  const sub = { id: 'existing', target_kind: 'line', target_id: 'U1' }
+  let finishRefresh!: (response: Response) => void
+  let finishDelete!: (response: Response) => void
+  const list = vi.fn().mockResolvedValueOnce(Response.json([sub]))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finishRefresh = resolve }))
+  const remove = vi.fn(() => new Promise<Response>(resolve => { finishDelete = resolve }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') return remove()
+    if (url.endsWith('/subscriptions')) return list()
+    return Response.json([])
+  }))
+  mountInbox()
+  const cancel = await screen.findByRole('button', { name: /Cancelar.*U1/ })
+  const refresh = screen.getByRole('button', { name: /Atualizar subscri/ })
+  fireEvent.click(refresh)
+  fireEvent.click(cancel)
+  expect(remove).not.toHaveBeenCalled()
+  await act(async () => finishRefresh(Response.json([sub])))
+  fireEvent.click(cancel)
+  const blockedRefresh = screen.getByRole<HTMLButtonElement>('button', { name: /Atualizar subscri/ })
+  expect(blockedRefresh.disabled).toBe(true)
+  fireEvent.click(blockedRefresh)
+  expect(list).toHaveBeenCalledTimes(2)
+  await act(async () => finishDelete(new Response(null, { status: 204 })))
+  expect(screen.queryByRole('button', { name: /Cancelar.*U1/ })).toBeNull()
+})
+
+it('ignores a delayed subscription response from another session', async () => {
+  let finishOld!: (response: Response) => void
+  const oldList = vi.fn(() => new Promise<Response>(resolve => { finishOld = resolve }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/subscriptions') && new Headers(init?.headers).get('Authorization') === 'Bearer fixture') return oldList()
+    return Response.json([])
+  }))
+  const page = mountInbox()
+  await waitFor(() => expect(oldList).toHaveBeenCalledOnce())
+  const other: AuthContextValue = {
+    ...passenger,
+    state: { status: 'authenticated', token: 'other', user: { id: 'other', role: 'passenger', email: 'other@example.test' } },
+  }
+  page.rerender(<MemoryRouter><AuthContext.Provider value={other}><InboxPage /></AuthContext.Provider></MemoryRouter>)
+  await act(async () => finishOld(Response.json([{ id: 'old', target_kind: 'line', target_id: 'U1' }])))
+  expect(screen.queryByRole('button', { name: /Cancelar.*U1/ })).toBeNull()
+})
+
+it('keeps an unread notice on failure and preserves the confirmed retry across replay and reload', async () => {
+  const readAt = '2026-12-08T10:01:00Z'
+  const markRead = vi.fn().mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ ...notification, read_at: readAt }))
+  let emit!: (frame: string) => void
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/stream')) return new Response(new ReadableStream({
+      start(controller) {
+        emit = frame => controller.enqueue(new TextEncoder().encode(frame))
+        emit(': ready\n\n')
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } })
+    if (url.endsWith('/subscriptions')) return new Response(null, { status: 503 })
+    if (init?.method === 'POST' && url.endsWith('/read')) return markRead()
+    if (url.endsWith('/notifications')) return Response.json({ items: [notification], next_since: 'one' })
+    if (url.endsWith('since=one')) return Response.json({ items: [], next_since: null })
+    return Response.json([])
+  }))
+  const page = mountInbox()
+  const name = { name: 'Marcar como lida' }
+  fireEvent.click(await screen.findByRole('button', name))
+  await screen.findByText(/guardar a altera/)
+  expect(screen.getByRole('button', name)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', name))
+  await waitFor(() => expect(screen.queryByRole('button', name)).toBeNull())
+  await act(async () => emit('event: notification\ndata: ' + JSON.stringify(notification) + '\n\n'))
+  expect(screen.queryByRole('button', name)).toBeNull()
+  expect(sessionStorage.getItem('metro.passenger.inbox.v1')).toContain(readAt)
+  page.unmount()
+  mountInbox()
+  expect(await screen.findByText(notification.title)).toBeTruthy()
+  expect(screen.queryByRole('button', name)).toBeNull()
+}, 5000)
+
+it('shows subscription loading and failure until a successful empty retry', async () => {
+  let finishList!: (response: Response) => void
+  const listing = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { finishList = resolve }))
+    .mockResolvedValueOnce(Response.json([]))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/subscriptions')) return listing()
+    return Response.json([])
+  }))
+  mountInbox()
+  expect(screen.getByText(/A carregar subscri/)).toBeTruthy()
+  expect(screen.queryByText(/Ainda não tens subscri/)).toBeNull()
+  await act(async () => finishList(new Response(null, { status: 503 })))
+  expect(screen.queryByText(/Ainda não tens subscri/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Voltar a carregar subscri/ }))
+  expect(await screen.findByText(/Ainda não tens subscri/)).toBeTruthy()
+})

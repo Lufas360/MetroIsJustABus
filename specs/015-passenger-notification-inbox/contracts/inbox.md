@@ -27,8 +27,7 @@ HTTP 401 and the stream's `auth_expired` end the session. HTTP
 responses, including 403, 404, 422 and 503, surface as failures without replacing
 confirmed data. The committed baseline eagerly read HTTP and used live frames
 only as wake-ups. T007 to T010 verify the ready-first, live-merge replacement.
-The 30-second readiness deadline is a local policy. Dated routing remains
-unresolved pending T004.
+The 30-second readiness deadline is a local policy. See the dated-trip decision below for the T004 disposition.
 
 ### Recovery without a ready stream
 
@@ -65,7 +64,17 @@ readiness guarantee. The 10-second request timeout and 5-second stream
 reconnect reuse the current 009c client values. The healthy delivery target
 in SC-002 is separate from failure recovery.
 
-## Proposed cross-service change for dated trips
+## Consumer remediation (C1, U1, U2)
+
+- Serialize subscription listing with subscription mutations within each
+  passenger session. After a successful list, Atualizar subscrições starts a refresh. On failure, Voltar a carregar subscrições retries only listing.
+- Expose loading, confirmed empty and failure as distinct outcomes. Preserve
+  the last confirmed list through refresh or refresh failure. Drop pending
+  results on session change.
+- If mark-read fails, keep the previously confirmed read state and allow
+  retry on the same notification. Consume the server timestamp after success.
+
+## Cross-service change for dated trips
 
 Version 1 adds an optional `dated_trip_id` to `DisruptionChanged`. The 005
 producer emits its stored 001 instance ID when the matching planned trip is
@@ -74,7 +83,8 @@ target alongside existing exact scope matches and deduplicates recipients.
 Planned-only events keep their existing matching. They do not fan out to
 subscriptions for dated instances.
 
-On 2026-12-08, the requester authorized implementing this proposal before
-owner review. T004 remains open until at least one of Simão (005) or Ivo
-(008) confirms the mapping and planned-only policy in the draft PR. Record
-the reviewer and date when that confirmation arrives.
+The requester authorized implementation before owner review. On 2026-12-08,
+Ivo (`ivo-a2033`, owner of 008) accepted T004 in his
+[PR #150 review](https://github.com/Lufas360/MetroIsJustABus/pull/150).
+His decision was based on reviewing his side of the change and the reported
+validation. He did not report a local run.

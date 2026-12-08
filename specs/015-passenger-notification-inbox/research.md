@@ -61,7 +61,7 @@ Sources: [008 contract](../008-notifications-inbox/contracts/http-api.md),
 
 ## Dated trip routing
 
-**Decision proposed for review.** Preserve date-specific subscriptions as
+**Decision accepted for T004.** Preserve date-specific subscriptions as
 specified by 009c. Agree an additive, optional dated trip scope identity
 across 005 and 008 before implementing or accepting trip delivery. Retain the
 existing planned trip scope and its legacy matching. Publish a dated identity
@@ -78,8 +78,33 @@ would change what passengers subscribe to. Making the producer replace its
 existing trip identity would break consumers that expect planned IDs.
 The requester authorized implementation before review on 2026-12-08. The
 proposed policy keeps planned-only matching and does not infer a date. At least
-one of the 005 and 008 owners must confirm the proposal in the draft PR before
-T004 closes.
+one owner was required. Ivo (008) confirmed T004 on 2026-12-08 in PR #150.
 
 Sources: [005 event contract](../005-disruptions/contracts/events.md) and
 [008 event contract](../008-notifications-inbox/contracts/events.md).
+
+## Subscription sequencing and repair (C1, U2)
+
+**Decision.** Serialize subscription list requests with subscription mutations
+for each session. Keep listing and its retry independent of inbox replay.
+
+**Rationale.** A delayed GET can return a snapshot taken before a successful
+POST or DELETE. An operation guard and disabled controls make that ordering
+unreachable, while cancellation and a session guard prevent stale responses
+after a switch. A confirmed list remains useful during a failed refresh.
+
+**Alternatives considered.** Merging a late GET with the current array can
+resurrect a cancelled entry. Tracking per-entry mutation versions would add
+state for an ordering that can be prevented at the request boundary.
+
+## Confirmed read state (U1)
+
+**Decision.** Retain server-confirmed read state on failure and retry the same
+item using the existing mark-read operation.
+
+**Rationale.** The server owns the read timestamp and the operation is
+idempotent. Explicitly exercising an unsuccessful request and a successful
+retry verifies the interaction with replay.
+
+**Alternatives considered.** Optimistic read updates require rollback and may
+race with replay.

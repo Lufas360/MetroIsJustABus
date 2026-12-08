@@ -1,6 +1,6 @@
 # Implementation Plan — Passenger Notification Inbox (009c)
 
-**Branch** `009c-inbox-integration` | **Date** 2026-12-08 | [Specification](spec.md)
+**Review branch** `009c-passenger-notification-inbox` (PR #150) | **Date** 2026-12-08 | [Specification](spec.md)
 
 ## Summary
 
@@ -28,8 +28,8 @@ revision before claiming acceptance.
 | --- | --- | --- |
 | I. Independent deployment | Use the existing service and proxy boundary. | Keep notification failure local to the inbox. |
 | II. Traceability | FR-32, FR-33, FR-42, FR-43, FR-46 and NFR-03 apply. | Verify each specification criterion and record observed results. |
-| III. Contract first | 008 owns the versioned interface. | Gate review readiness on ready-first recovery and live-payload handling, or documented agreement with the 008 owner on equivalent behavior. Agree the dated-trip mapping with 005 and 008 owners before claiming trip delivery. |
-| IV. Failure-aware correctness | Streaming may lose frames and HTTP reads may fail. | Exercise duplicate subscriptions, dropped frames, reconnect, failed reads and account changes. |
+| III. Contract first | 008 owns the versioned interface. | Gate review readiness on ready-first recovery and live-payload handling, or documented agreement with the 008 owner on equivalent behavior. Keep the measured dated-trip delivery separate from contract acceptance. T004 requires confirmation from at least one of the 005 and 008 owners. |
+| IV. Failure-aware correctness | Streaming may lose frames and HTTP reads may fail. | Exercise duplicate subscriptions, delayed list responses, read and list retries, stream recovery and account changes. |
 | V. Verified delivery | Prior checks apply to the observed revision. | Revalidate on the review revision and record independent review. |
 
 ## Project Structure
@@ -59,3 +59,26 @@ account and sign-in routes. The consumer transport and cache are in
    Run the quickstart against the final revision and record results.
 4. Obtain independent review before marking 009c Built.
 
+
+## Review remediation for PR #150
+
+| Finding | Design | Acceptance check |
+| --- | --- | --- |
+| C1 | Keep subscription listing independent from inbox replay. Require a successful initial list before enabling subscription mutations. Guard both handlers and the list retry with synchronous request ownership so list requests and subscription mutations cannot overlap. Keep mark-read independent. Ignore responses superseded by navigation or a session change. | Hold the initial GET, attempt to subscribe, and observe zero POSTs until the list is ready. Allow the POST and confirm exactly one entry remains visible. Cover late list responses after switching accounts. |
+| U1 | Apply a mark-read response only after server confirmation. On failure keep the item unread and its control available for retry. Replay preserves a confirmed read timestamp. | Fail the first mark-read request, verify the item remains unread with feedback, then retry and verify the confirmed timestamp survives replay and reload. |
+| U2 | Track initial loading, a confirmed list (including empty), and list failure separately. Retry listing from a dedicated control. Keep the last confirmed list visible during refresh and failure. | Fail the list while inbox replay succeeds. Show a list error and a dedicated retry. Show empty only after a successful empty response. Check that retries preserve the inbox checkpoint and ignore old-session responses. |
+| I1 and I2 | Record the review branch and historical baseline. Keep the evidenced Compose result and T004 owner confirmation distinct. | Check branch references and the single-owner approval rule against the consumer contract and tasks. |
+
+Implement the controlled regressions in `web/src/pages/InboxPage.test.tsx` first,
+then update `web/src/pages/InboxPage.tsx`. Keep the existing 008 HTTP and SSE
+interfaces and the exact-date mapping. Run the remediation scenarios in the
+[quickstart](quickstart.md) and record results at the reviewed SHA before T015.
+
+### Post-design constitution check
+
+The design stays within passenger web and reuses the 008 service boundary (I).
+C1 and U2 trace to FR-32 and NFR-03. U1 traces to FR-33 and NFR-03 (II).
+The consumer contract documents request sequencing with the existing versioned
+interfaces (III). Tests cover delayed responses, sessions, failures and retry
+(IV). Record actual runs and keep owner confirmation and independent review
+open until evidence is available (V).

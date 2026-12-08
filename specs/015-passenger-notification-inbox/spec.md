@@ -1,6 +1,8 @@
 # Feature Specification — Passenger Notification Inbox (009c)
 
-**Feature Branch**: `009c-inbox-integration`
+**Review Branch**: `009c-passenger-notification-inbox` (PR #150)
+
+**Implementation baseline**: `009c-inbox-integration` at `03ce78c`
 
 **Created**: 2026-12-08
 
