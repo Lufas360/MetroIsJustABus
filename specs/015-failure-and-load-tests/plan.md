@@ -46,6 +46,11 @@ one-minute warm-up; five-minute measured window; at least 1,000 successful sampl
 per operation; no more than 1% failed passenger operations; p95 validation <=1 s,
 read <=500 ms, purchase <=3 s; maximum position age <=10 s.
 
+**Load pacing**: Run 100 closed-loop workers with one in-flight request per worker
+and no artificial think-time. Assign request types in a deterministic 50/25/25
+read/validation/purchase cycle. Each synthetic passenger receives a 3-day pass
+before measurement; validation workers reuse their own pass.
+
 **Constraints**:
 
 - Outage isolation covers notifications, telemetry-gateway plus bus-simulator, and
@@ -57,6 +62,10 @@ read <=500 ms, purchase <=3 s; maximum position age <=10 s.
   behavior is excluded.
 - Check durable event identities/counts and idempotent effects, not only
   `/healthz` or `/readyz`. Test duplicate delivery and retry cases alongside restart.
+- Correlate a synthetic disruption through the core outbox, notifications'
+  `processed_events`, and the subscribed passenger's notification row. Replay the
+  same envelope with a distinct broker message identity to exercise consumer
+  idempotency without changing the product event contract.
 - The full suite is not a per-PR gate. Add fast runner unit tests to existing CI;
   run the full failure/load suite as a release/development-deployment gate.
 - Reports contain no bearer tokens, API keys, passwords, QR tokens, or real
@@ -146,8 +155,8 @@ alone is insufficient. Passenger-web is checked for process recovery only.
 ### Mixed load (NFR-12)
 
 Provision 100 synthetic passenger accounts/tickets and the test bus/device
-identities in the isolated stack. Run 100 concurrent passenger workers with
-deterministic request proportions (50/25/25) while 35 synthetic buses send
+identities in the isolated stack. Run 100 closed-loop passenger workers, one in-flight request each, no artificial
+think-time, and deterministic request assignment (50/25/25) while 35 synthetic buses send
 contract-valid positions every five seconds. Measure with a monotonic clock;
 report p50/p95/p99 by operation, failures/timeouts, successful sample counts,
 and maximum observed position age. Compare p95 with the NFR-12 limits. Failed
