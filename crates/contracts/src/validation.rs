@@ -142,6 +142,29 @@ pub struct ValidationPage {
     pub next_cursor: Option<String>,
 }
 
+/// `GET /api/v1/tickets/{id}/validations` item (QRV-018, FR-46): one validation of a ticket the
+/// caller owns. It leaves out the ticket id (the caller named it), the validator, the repeated
+/// validation id and every account or token detail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnValidationItem {
+    pub id: i64,
+    pub occurred_at: DateTime<Utc>,
+    /// RFC 3339 with the Europe/Lisbon offset in force at that instant (NFR-11).
+    pub occurred_at_local: String,
+    pub kind: ValidationKind,
+    pub outcome: Outcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<RejectionReason>,
+    pub bus_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnValidationPage {
+    pub items: Vec<OwnValidationItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
 /// Counts of rejections by reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RejectedCounts {

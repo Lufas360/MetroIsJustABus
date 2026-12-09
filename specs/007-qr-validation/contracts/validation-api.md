@@ -169,11 +169,53 @@ re-registered with a link. Both fields are additive and optional, so `AUTH_CONTR
 `1`, the same way 013 added optional `SecurityEvent` fields. This is a change to a frozen 002
 contract and needs the contract owners' review before it merges (constitution III).
 
+## `GET /api/v1/tickets/{id}/validations` (QRV-018, new matrix row)
+
+Access: `Pa`. **Not in the 002 access matrix before 2026-12-09; the row needs the matrix owners' review.**
+A passenger reads the validations of a ticket they own (FR-46). Another account's ticket, a missing
+ticket and a malformed id are all `404 not_found` with the same body, so nothing tells a stranger's
+ticket from none (AUTH-009).
+
+Query parameters, both optional (an unknown or repeated parameter is `422`, as for the staff list):
+
+| Name | Value | Rule |
+| --- | --- | --- |
+| `limit` | 1 to 200 | default 50 |
+| `cursor` | opaque | the `next_cursor` of the previous page |
+
+`200 OK`:
+
+```json
+{
+  "items": [
+    {
+      "id": 2211, "occurred_at": "2026-11-16T11:03:40Z", "occurred_at_local": "2026-11-16T11:03:40+00:00",
+      "kind": "transfer", "outcome": "accepted", "bus_id": "bus-02"
+    },
+    {
+      "id": 2190, "occurred_at": "2026-11-16T10:21:05Z", "occurred_at_local": "2026-11-16T10:21:05+00:00",
+      "kind": "rejected", "outcome": "rejected", "reason": "expired", "bus_id": "bus-01"
+    }
+  ],
+  "next_cursor": "MjE4OQ"
+}
+```
+
+Newest first by `id`, a keyset as in the staff list. An own ticket with no validation is `200` with an
+empty `items`, never `404`. The item has no `ticket_id` (the caller named it), no `validator_id`, no
+`of_validation_id`, and no account, email or token (QRV-015). A rejection of the ticket's own token
+(`expired`, `used`) is listed; rows with no ticket (`invalid`, `unknown`) are not, because they belong
+to nobody. A voided ticket keeps its history.
+
+Not here: a filter by time or kind, and a passenger screen. The passenger web app (009) may read this
+route; it is not built by this feature.
+
 ## Access matrix, after this feature
 
 | Method and path | Access | Change |
 | --- | --- | --- |
 | `GET /api/v1/tickets/{id}/qr` | `Pa` | none; stub replaced |
+| `GET /api/v1/tickets/{id}/validations` | `Pa` | **new row** (QRV-018, FR-46) |
 | `POST /api/v1/validations` | `Dv(validator)` | none; stub replaced |
 | `GET /api/v1/admin/validations` | `Op` | none; stub replaced |
 | `GET /api/v1/admin/validations/stats` | `Op` | **new row** |

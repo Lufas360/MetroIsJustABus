@@ -5,13 +5,16 @@
 //! that callers of the wrong kind are refused. A producer that is not built yet is reported as
 //! `pending`, never as passed, and is counted separately.
 //!
-//! Who flips a pending row: nobody has to edit this file. The row becomes `checked`, and the
-//! full caller check applies to it, the moment its route stops answering `501`:
-//!   - 007 owner (validations, FR-39): `GET /api/v1/admin/validations`
-//!   - 004 and 005 owner (disruptions, FR-37): `GET /api/v1/admin/disruptions`
-//!   - 012 owner (occupancy, FR-29): `GET /api/v1/admin/occupancy`
-//!   - 008 owner (notifications): the inbox and subscription routes live in the notifications
-//!     service, outside this crate; the 008 plan must add the same check there.
+//! Who flips a pending row: nobody has to edit this file. A row becomes `checked`, and the full
+//! caller check applies to it, the moment its route stops answering `501`. Every producer in
+//! `core-api` is built (007 validations and a passenger's own validations, 004 and 005
+//! disruptions, 012 occupancy), so none is pending today; a producer added later with a `501`
+//! scaffold is reported as pending again.
+//!
+//! The notifications routes (008) live in the notifications service, outside this crate, so they
+//! cannot be checked here. `every_notification_route_is_for_passengers_only` in
+//! `services/notifications/tests/server.rs` checks them against every kind of caller; that test
+//! is run by `cargo test --workspace`, not by this file.
 //!
 //! Two-passenger isolation (one passenger never sees another's tickets or orders) is proven by
 //! `own_data.rs` and `purchase_access.rs`; run them with this file:
@@ -51,6 +54,13 @@ const PRODUCERS: &[Producer] = &[
     },
     Producer {
         feature: "007",
+        what: "a passenger's own validations (QRV-018)",
+        method: "GET",
+        path: "/api/v1/tickets/{id}/validations",
+        class: "Pa",
+    },
+    Producer {
+        feature: "007",
         what: "validation history for staff (FR-39)",
         method: "GET",
         path: "/api/v1/admin/validations",
@@ -79,10 +89,12 @@ const PRODUCERS: &[Producer] = &[
     },
 ];
 
-/// Producers whose routes are not in `core-api`, so this crate cannot check them.
+/// Producers whose routes are not in `core-api`, so this crate cannot check them, and where each
+/// is checked instead.
 const OUTSIDE_CORE: &[(&str, &str)] = &[(
     "008",
-    "a passenger's own notifications and subscriptions (services/notifications)",
+    "a passenger's own notifications and subscriptions, checked by \
+     every_notification_route_is_for_passengers_only in services/notifications/tests/server.rs",
 )];
 
 fn letter(access: Access) -> &'static str {
@@ -242,7 +254,7 @@ async fn every_history_producer_has_the_access_class_fr_46_needs(pool: PgPool) {
         println!("  pending: {line}");
     }
     for (feature, what) in OUTSIDE_CORE {
-        println!("  pending (outside core-api): feature {feature}: {what}");
+        println!("  outside core-api: feature {feature}: {what}");
     }
     assert_eq!(checked.len() + pending.len(), PRODUCERS.len());
     // These two exist today; the check must never silently stop covering them.

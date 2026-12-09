@@ -252,7 +252,11 @@ is **not** tamper-proof against a database administrator), and staff read it wit
 links a validator to a bus when registering it (`bus_id` on `POST /api/v1/admin/devices`); a
 validator with no bus is refused. A QR code can be photographed and shown by someone else: the
 60 minute window and the rescan rule bound the damage, they do not stop a copied code being
-shown first. There is no limit on rejected rows. Contracts: `specs/007-qr-validation/contracts/`.
+shown first. There is no limit on rejected rows. A passenger reads the validations of a ticket they
+own with `GET /api/v1/tickets/{id}/validations` (newest first, `limit` and `cursor`; FR-46): time,
+kind, outcome, reason and bus, and nothing of the validator, an account or a token. Another
+account's ticket, a missing one and a malformed id all answer `404`. Contracts:
+`specs/007-qr-validation/contracts/`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

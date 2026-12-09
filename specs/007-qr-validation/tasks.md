@@ -167,6 +167,16 @@ refuse a passenger (quickstart scenario 8).
 - [x] T034 Update the `docs/evidence/ai-log.csv` row from the plan step (or add one per PR) with the checks actually run, failures found and corrections made, and any human review. **Done 2026-11-16:** one row per branch (contract, registry, validate, read) and one for this last stage. The `docs/team-plan.md` boxes are not ticked: no PR is merged, T002's approvals are not recorded and no development deployment exists. State QRV-017 and SC-007 (95% of validations within 1 s) as `not measured` unless feature 015 has produced a real result. Do not tick `docs/team-plan.md` boxes on intent: tick Spec when `spec.md` is approved at the `review-spec` gate, Plan when T002's approvals are recorded, API Built only when the implementation is merged to `main` with tests and CI green and the evidence row exists; Dev only after the development deployment exists. The validator UI Built box is Luís's and is not ticked here.
 - [ ] T035 Publish the authorised stack with `but pr new <top-branch> --draft -t` after `but pull --check`; do not use raw Git writes or `gh pr create`. Cite CI only from a real run.
 
+## Phase 8: A passenger's own validations (QRV-018, FR-46; added 2026-12-09)
+
+**Why**: feature 013's visibility check (AUD-010) found that FR-46 lets a passenger see their own
+validations and that no route offered them. 007 owns the route; 013 owns the cross-role check.
+
+- [x] T036 [US5] `services/core-api/tests/validation_own.rs` (QRV-018, AUTH-009): own list newest first, two passengers, foreign, missing and malformed ids all `404` with one body, an empty own list, rejections with a reason, paging and cursor scope, bad parameters `422`, only a passenger reaches the route, no device, account or token in the answer. Mutation check: with the ownership check removed the foreign-ticket test fails.
+- [x] T037 [US5] `OwnValidationItem` and `OwnValidationPage` in `crates/contracts/src/validation.rs`; `own_ticket_validations` in `services/core-api/src/validation/read.rs`; the `Pa` row in `access.rs` and its copy in `EXPECTED`.
+- [x] T038 [US5] The row in `specs/002-auth-roles-devices/contracts/access-matrix.md` and the section in `contracts/validation-api.md`; the matrix owners' review is still to do.
+- [x] T039 [US5] `history_visibility.rs` lists the route as a producer, and a test in `services/notifications/tests/server.rs` checks all notification routes against every kind of caller (FR-46, AUD-010).
+
 ---
 
 ## Dependencies and execution order

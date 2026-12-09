@@ -238,6 +238,80 @@ async fn malformed_extractors_authenticate_before_returning_json_errors() {
     }
 }
 
+/// FR-46, FR-43, AUD-010: the inbox and the subscriptions are for the passenger who owns them.
+/// Every route is checked against every kind of caller, the same way `history_visibility.rs` in
+/// `core-api` checks the routes it owns. A device holds a key, not a session, so it has none to
+/// present here and is refused as unauthenticated.
+#[sqlx::test(migrator = "notifications::MIGRATOR")]
+async fn every_notification_route_is_for_passengers_only(pool: PgPool) {
+    let state = ready_state(pool);
+    let id = Uuid::new_v4();
+    let routes = [
+        (Method::GET, "/api/v1/subscriptions".to_owned()),
+        (Method::POST, "/api/v1/subscriptions".to_owned()),
+        (Method::DELETE, format!("/api/v1/subscriptions/{id}")),
+        (Method::GET, "/api/v1/notifications".to_owned()),
+        (Method::POST, format!("/api/v1/notifications/{id}/read")),
+        (Method::GET, "/api/v1/notifications/stream".to_owned()),
+    ];
+    for (method, path) in routes {
+        // No session: unauthenticated.
+        let response = call_response(&state, method.clone(), &path, None, None).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path}"
+        );
+
+        // A device key and no session: unauthenticated, never served.
+        let request = Request::builder()
+            .method(method.clone())
+            .uri(&path)
+            .header("x-device-key", "mk_test-device-key-000000000000000000000")
+            .body(Body::empty())
+            .unwrap();
+        let response = api::router(state.clone()).oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "device {method} {path}"
+        );
+
+        // Staff are signed in and refused: forbidden.
+        for role in [Role::Operator, Role::Admin] {
+            let response = call_response(
+                &state,
+                method.clone(),
+                &path,
+                Some(&bearer(Uuid::new_v4(), role)),
+                None,
+            )
+            .await;
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{role:?} {method} {path}"
+            );
+        }
+
+        // A passenger is served: the route answers for itself, with anything but a refusal.
+        let response = call_response(
+            &state,
+            method.clone(),
+            &path,
+            Some(&bearer(Uuid::new_v4(), Role::Passenger)),
+            None,
+        )
+        .await;
+        assert!(
+            response.status() != StatusCode::UNAUTHORIZED
+                && response.status() != StatusCode::FORBIDDEN,
+            "a passenger was refused {method} {path} with {}",
+            response.status()
+        );
+    }
+}
+
 #[sqlx::test(migrator = "notifications::MIGRATOR")]
 async fn disruption_and_renewal_events_are_deduplicated_and_owner_scoped(pool: PgPool) {
     let state = ready_state(pool.clone());

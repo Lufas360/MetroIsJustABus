@@ -8,15 +8,16 @@
 
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, Utc};
 use contracts::validation::{
-    Outcome, RejectedCounts, RejectionReason, STATS_MAX_DAYS, VALIDATION_FILTER_MAX_LENGTH,
-    VALIDATION_PAGE_DEFAULT_LIMIT, VALIDATION_PAGE_MAX_LIMIT, ValidationItem, ValidationKind,
-    ValidationPage, ValidationStats,
+    Outcome, OwnValidationItem, OwnValidationPage, RejectedCounts, RejectionReason, STATS_MAX_DAYS,
+    VALIDATION_FILTER_MAX_LENGTH, VALIDATION_PAGE_DEFAULT_LIMIT, VALIDATION_PAGE_MAX_LIMIT,
+    ValidationItem, ValidationKind, ValidationPage, ValidationStats,
 };
+use platform::auth::{Caller, PrincipalExt};
 use serde::de::DeserializeOwned;
 use sqlx::{Postgres, QueryBuilder, Row};
 use uuid::Uuid;
@@ -25,7 +26,7 @@ use crate::{
     AppState,
     accounts::internal_error,
     audit::{decode_cursor, encode_cursor, instant, local_time},
-    http::{database_unavailable, invalid_request},
+    http::{database_unavailable, invalid_request, not_found, unauthenticated},
 };
 
 /// The filters and paging of the history, validated.
@@ -161,29 +162,41 @@ pub fn parse_stats_query(
     Ok((from, to))
 }
 
-fn item_from(row: &sqlx::postgres::PgRow) -> Result<ValidationItem, sqlx::Error> {
+/// The kind, outcome and reason of a stored row; an unknown spelling is a corrupt row.
+fn decoded(
+    row: &sqlx::postgres::PgRow,
+) -> Result<(ValidationKind, Outcome, Option<RejectionReason>), sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let outcome: String = row.try_get("outcome")?;
     let reason: Option<String> = row.try_get("reason")?;
-    let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
     let decode = |what: &str, text: &str| -> sqlx::Error {
         sqlx::Error::Protocol(format!("unknown {what} {text:?} in a stored validation"))
     };
-    Ok(ValidationItem {
-        id: row.try_get("id")?,
-        occurred_at,
-        occurred_at_local: local_time(occurred_at),
-        kind: serde_json::from_value(serde_json::Value::String(kind.clone()))
+    Ok((
+        serde_json::from_value(serde_json::Value::String(kind.clone()))
             .map_err(|_| decode("kind", &kind))?,
-        outcome: serde_json::from_value(serde_json::Value::String(outcome.clone()))
+        serde_json::from_value(serde_json::Value::String(outcome.clone()))
             .map_err(|_| decode("outcome", &outcome))?,
-        reason: match reason {
+        match reason {
             None => None,
             Some(text) => Some(
                 serde_json::from_value(serde_json::Value::String(text.clone()))
                     .map_err(|_| decode("reason", &text))?,
             ),
         },
+    ))
+}
+
+fn item_from(row: &sqlx::postgres::PgRow) -> Result<ValidationItem, sqlx::Error> {
+    let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
+    let (kind, outcome, reason) = decoded(row)?;
+    Ok(ValidationItem {
+        id: row.try_get("id")?,
+        occurred_at,
+        occurred_at_local: local_time(occurred_at),
+        kind,
+        outcome,
+        reason,
         ticket_id: row.try_get("ticket_id")?,
         validator_id: row.try_get("validator_id")?,
         bus_id: row.try_get("bus_id")?,
@@ -253,6 +266,112 @@ pub async fn list_validations(
         None
     };
     Json(ValidationPage { items, next_cursor }).into_response()
+}
+
+/// The page size and position of a passenger's own history: `limit` and `cursor` only (QRV-018).
+pub fn parse_own_query(pairs: &[(String, String)]) -> Result<(u32, Option<i64>), String> {
+    check_repeats(pairs)?;
+    let (mut limit, mut before_id) = (VALIDATION_PAGE_DEFAULT_LIMIT, None);
+    for (name, value) in pairs {
+        match name.as_str() {
+            "limit" => {
+                limit = match value.parse::<u32>() {
+                    Ok(n) if (1..=VALIDATION_PAGE_MAX_LIMIT).contains(&n) => n,
+                    _ => {
+                        return Err(format!(
+                            "limit must be a whole number from 1 to {VALIDATION_PAGE_MAX_LIMIT}"
+                        ));
+                    }
+                }
+            }
+            "cursor" => before_id = Some(decode_cursor(value)?),
+            other => {
+                return Err(format!(
+                    "{other} is not a parameter of a ticket's validations"
+                ));
+            }
+        }
+    }
+    Ok((limit, before_id))
+}
+
+/// `GET /api/v1/tickets/{id}/validations` (QRV-018; FR-46, AUTH-009): the validations recorded
+/// for a ticket the caller owns. Another account's ticket, a missing one and a malformed id are
+/// all `404`, so the answer does not tell a stranger's ticket from none. Rows without a ticket
+/// (invalid and unknown tokens) belong to nobody and are never listed. The row has no account;
+/// ownership comes from the ticket (QRV-015).
+pub async fn own_ticket_validations(
+    State(state): State<AppState>,
+    Caller(principal): Caller,
+    Path(id): Path<String>,
+    Query(pairs): Query<Vec<(String, String)>>,
+) -> Response {
+    let Some(account_id) = principal.account_id() else {
+        return unauthenticated();
+    };
+    let (limit, before_id) = match parse_own_query(&pairs) {
+        Ok(parsed) => parsed,
+        Err(message) => return invalid_request(&message),
+    };
+    // Ownership is settled before the page is read; a ticket never changes owner.
+    let Ok(ticket_id) = Uuid::parse_str(&id) else {
+        return not_found("no such ticket");
+    };
+    match sqlx::query_scalar::<_, Uuid>("SELECT id FROM tickets WHERE id = $1 AND account_id = $2")
+        .bind(ticket_id)
+        .bind(account_id)
+        .fetch_optional(&state.db)
+        .await
+    {
+        Err(cause) => return database_unavailable(&cause),
+        Ok(None) => return not_found("no such ticket"),
+        Ok(Some(_)) => {}
+    }
+
+    let mut sql = QueryBuilder::<Postgres>::new(
+        "SELECT id, occurred_at, kind, outcome, reason, bus_id FROM validations WHERE ticket_id = ",
+    );
+    sql.push_bind(ticket_id);
+    if let Some(id) = before_id {
+        sql.push(" AND id < ").push_bind(id);
+    }
+    // One more than asked for tells whether another page follows.
+    sql.push(" ORDER BY id DESC LIMIT ")
+        .push_bind(i64::from(limit) + 1);
+    let rows = match sql.build().fetch_all(&state.db).await {
+        Ok(rows) => rows,
+        Err(cause) => return database_unavailable(&cause),
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let item = (|| -> Result<OwnValidationItem, sqlx::Error> {
+            let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
+            let (kind, outcome, reason) = decoded(row)?;
+            Ok(OwnValidationItem {
+                id: row.try_get("id")?,
+                occurred_at,
+                occurred_at_local: local_time(occurred_at),
+                kind,
+                outcome,
+                reason,
+                bus_id: row.try_get("bus_id")?,
+            })
+        })();
+        match item {
+            Ok(item) => items.push(item),
+            Err(cause) => {
+                tracing::error!(error = %cause, "cannot read a validation");
+                return internal_error();
+            }
+        }
+    }
+    let next_cursor = if items.len() > limit as usize {
+        items.truncate(limit as usize);
+        items.last().map(|item| encode_cursor(item.id))
+    } else {
+        None
+    };
+    Json(OwnValidationPage { items, next_cursor }).into_response()
 }
 
 /// `GET /api/v1/admin/validations/stats`

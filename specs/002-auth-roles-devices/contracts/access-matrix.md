@@ -36,6 +36,7 @@ Staff = operator or admin; admin includes everything operator may do.
 | `GET /api/v1/lines`, `/lines/{id}`, `/stops`, `/stops/{id}`, `/trips`, `/trips/{id}`, `/network/sources`, `/disruptions`, `/vehicles`, `/ticket-types` | P | 001, 004, 005, 006 |
 | `GET /api/v1/trips/{id}/occupancy` | P | 012 (coarse label only) |
 | `POST /api/v1/orders`, `GET /api/v1/orders/{id}`, `GET /api/v1/tickets`, `GET /api/v1/tickets/{id}/qr` | Pa | 006; own tickets only (AUTH-009) |
+| `GET /api/v1/tickets/{id}/validations` | Pa | 007 (FR-46, QRV-018); new row, needs the matrix owners' review; own tickets only, anything else is `404` (AUTH-009) |
 | `DELETE /api/v1/tickets/{id}/renewal` | Pa | 011, implemented by 011 (FR-22, PAS-008); own tickets only, anything else is `404` (AUTH-009) |
 | `POST /api/v1/validations` | Dv(validator) | 007 |
 | `GET /api/v1/admin/lines` | Op | 010c staff search (FR-36, FR-43) |
