@@ -196,7 +196,7 @@ pub async fn process_event(state: &AppState, payload: &[u8]) -> Result<(), platf
 
     let (accounts, notice) = match event {
         EventData::Disruption(event) => {
-            let accounts = matching_accounts(&mut transaction, &event.scopes).await?;
+            let accounts = matching_accounts(&mut transaction, &event).await?;
             (accounts, Some(disruption_notice(&event, Utc::now())))
         }
         EventData::Renewal(event) => {
@@ -287,15 +287,16 @@ async fn quarantine_invalid(
 
 async fn matching_accounts(
     transaction: &mut Transaction<'_, Postgres>,
-    scopes: &[DisruptionScope],
+    event: &DisruptionChanged,
 ) -> Result<BTreeSet<Uuid>, sqlx::Error> {
+    let targets = event.scopes.iter().map(|scope| match scope {
+        DisruptionScope::Line(id) => ("line", id.as_str()),
+        DisruptionScope::Stop(id) => ("stop", id.as_str()),
+        DisruptionScope::Trip(id) => ("trip", id.as_str()),
+    });
+    let dated_target = event.dated_trip_id.as_deref().map(|id| ("trip", id));
     let mut accounts = BTreeSet::new();
-    for scope in scopes {
-        let (kind, target_id) = match scope {
-            DisruptionScope::Line(id) => ("line", id),
-            DisruptionScope::Stop(id) => ("stop", id),
-            DisruptionScope::Trip(id) => ("trip", id),
-        };
+    for (kind, target_id) in targets.chain(dated_target) {
         let matched = sqlx::query_scalar::<_, Uuid>(
             "SELECT account_id FROM subscriptions \
              WHERE target_kind = $1 AND target_id = $2 ORDER BY account_id",
@@ -412,6 +413,7 @@ mod tests {
     fn disruption(status: DisruptionStatus, source: DisruptionSource) -> DisruptionChanged {
         DisruptionChanged {
             disruption_id: Uuid::new_v4(),
+            dated_trip_id: None,
             scopes: vec![],
             kind: DisruptionKind::Delay,
             status,

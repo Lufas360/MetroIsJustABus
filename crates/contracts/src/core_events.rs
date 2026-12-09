@@ -46,6 +46,9 @@ pub enum DisruptionStatus {
 pub struct DisruptionChanged {
     pub disruption_id: Uuid,
     pub scopes: Vec<DisruptionScope>,
+    /// Exact service instance when known. The corresponding trip scope keeps its planned ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dated_trip_id: Option<String>,
     pub kind: DisruptionKind,
     pub status: DisruptionStatus,
     pub source: DisruptionSource,
@@ -168,6 +171,7 @@ mod tests {
     fn changed(starts_at: Option<&str>, ends_at: Option<&str>) -> DisruptionChanged {
         DisruptionChanged {
             disruption_id: Uuid::from_u128(1),
+            dated_trip_id: None,
             scopes: vec![DisruptionScope::Trip("S1-out.wd.1".into())],
             kind: DisruptionKind::Delay,
             status: DisruptionStatus::Active,
