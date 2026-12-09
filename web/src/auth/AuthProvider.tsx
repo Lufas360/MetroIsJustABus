@@ -1,10 +1,11 @@
+import { inboxCacheKey } from '../api/inbox'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { authApi, AuthRequestError } from '../api/auth'
 import { AuthContext, type AuthState } from './context'
 
 const STORAGE_KEY = 'metro.passenger.session.v1'
 interface Session { token: string; expiresAt: number }
-function discardStored() { try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* Storage can be unavailable. */ } }
+function discardStored() { try { sessionStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(inboxCacheKey) } catch { /* Storage can be unavailable. */ } }
 function readStored(): { session: Session | null; expired: boolean } {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY)
@@ -121,5 +122,6 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       if (generation.current === id) { submitting.current = false; setBusy(false) }
     }
   }, [begin, clear])
-  return <AuthContext.Provider value={{ state, busy, error, blockedUntil, login, logout: () => clear(), retry: () => { void restore() }, clearError: () => setError(null) }}>{children}</AuthContext.Provider>
+  const logout = useCallback(() => clear(), [clear])
+  return <AuthContext.Provider value={{ state, busy, error, blockedUntil, login, logout, retry: () => { void restore() }, clearError: () => setError(null) }}>{children}</AuthContext.Provider>
 }

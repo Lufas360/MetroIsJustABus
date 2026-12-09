@@ -60,7 +60,9 @@ summary { cursor: pointer; font-weight: 650; }
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .45rem 1.5rem;
-  padding: .65rem max(var(--page-gutter), calc((100% - 78rem) / 2 + var(--page-gutter)));
+  --header-gutter: max(var(--page-gutter), calc((100% - 78rem) / 2 + var(--page-gutter)));
+  padding: .65rem var(--header-gutter);
+  padding-inline-end: calc(var(--header-gutter) + 3.25rem);
   background: var(--ink);
   color: #fff;
 }
@@ -462,7 +464,8 @@ summary { cursor: pointer; font-weight: 650; }
   .journey-duration { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .6rem; }
 }
 @media (max-width: 40rem) {
-  .topbar { display: block; padding-block: .6rem 0; }
+  .topbar { display: block; padding-block: .6rem 0; padding-inline-end: var(--header-gutter); }
+  .topbar .notification-link { inset-block-start: .35rem; }
   .topbar nav { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: .35rem; }
   .topbar nav a { justify-content: center; padding-inline: 0; }
   .schedule-fields { grid-template-columns: 1fr; gap: 0; }
@@ -522,4 +525,37 @@ summary { cursor: pointer; font-weight: 650; }
 @media (min-width: 23rem) and (max-width: 48rem) {
   .ticket-payment { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .ticket-payment button { white-space: nowrap; padding-inline: .65rem; }
+}
+
+
+.topbar .notification-link {
+  position: absolute;
+  inset-block-start: .65rem;
+  inset-inline-end: var(--header-gutter);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .25rem;
+}
+.topbar .notification-link:hover,
+.topbar .notification-link[aria-current="page"] { background: #284956; }
+.notification-bell { position: relative; display: grid; place-items: center; }
+.notification-dot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: .56rem;
+  height: .56rem;
+  border-radius: 50%;
+  background: var(--signal);
+  outline: 2px solid #183843;
+  animation: notification-glow .8s ease-out 3 alternate;
+}
+@keyframes notification-glow {
+  from { box-shadow: 0 0 0 0 var(--signal); }
+  to { box-shadow: 0 0 .45rem var(--signal); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .notification-dot { animation: none; }
 }

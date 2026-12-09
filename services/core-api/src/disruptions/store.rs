@@ -261,8 +261,17 @@ impl Stored {
     }
 
     fn event(&self) -> DisruptionChanged {
+        // A staff edit can remove the trip scope while the row still retains its origin instance.
+        let dated_trip_id = self.dated_trip_id.as_ref().filter(|dated| {
+            dated.rsplit_once('@').is_some_and(|(planned, _)| {
+                self.scopes
+                    .iter()
+                    .any(|scope| matches!(scope, DisruptionScope::Trip(id) if id == planned))
+            })
+        });
         DisruptionChanged {
             disruption_id: self.id,
+            dated_trip_id: dated_trip_id.cloned(),
             scopes: self.scopes.clone(),
             kind: self.kind,
             status: self.status,
