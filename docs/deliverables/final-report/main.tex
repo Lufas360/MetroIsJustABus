@@ -1,0 +1,41 @@
+% MetroIsJustABus: Final Project Report (Springer LNCS)
+\documentclass{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{url}
+\usepackage{hyperref}
+\graphicspath{{figures/}}
+\emergencystretch=2em
+
+\begin{document}
+\title{MetroIsJustABus: Final Project Report}
+\author{Luís Filipe Lopes Henriques (2021226162) \and
+Miguel Cabeleira dos Santos (2024129272) \and
+Ivo Leonardo Almeida Freire (2022257546) \and
+Simão Cavaleiro (2023221527) \and
+André Ramos (2023227306)}
+\institute{Automated Software Engineering 2026/2027\\
+Department of Informatics Engineering (DEI), University of Coimbra}
+\maketitle
+
+\begin{abstract}
+MetroIsJustABus is a distributed urban transit platform modelled on the Coimbra Metrobus network (five lines, real routes and timetables). We built it as six independently deployable services---a Rust/Axum core API, a notifications service, a telemetry gateway, a bus simulator, a payment mock and a React passenger web application---backed by per-service PostgreSQL databases and NATS JetStream with a transactional outbox. Every change moves from \texttt{develop} through GitHub Actions security, static-analysis, database and containerised end-to-end gates into a host-level blue-green deployment on our staging VM, with human-gated promotion of the exact tested bundle to production. Over the semester we logged more than 180 AI-assisted tasks in \texttt{docs/evidence/ai-log.csv} across Codex, Claude Code and GitHub Copilot, bounded by a project constitution, Spec Kit contracts and mandatory human review. The verification suite, staging pipeline and blue-green switching are verified, while the final production cutover and clean-environment load run remain pending until release freeze.
+\keywords{Distributed systems \and Agentic software engineering \and CI/CD \and Blue-green deployment \and Software verification}
+\end{abstract}
+
+\input{sections/01-requirements}
+\input{sections/02-design}
+\input{sections/03-traceability}
+\input{sections/04-agentic-process}
+\input{sections/05-testing}
+\input{sections/06-cicd}
+\input{sections/07-deployment}
+\input{sections/08-metrics-analysis}
+\input{sections/09-contributions}
+
+\end{document}

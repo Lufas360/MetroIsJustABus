@@ -182,7 +182,7 @@ jobs:
 
   deploy-development:
     name: Deploy development
-    needs: [checks, containers]
+    needs: [security, checks, containers]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.ENABLE_DEV_DEPLOY == 'true'
     runs-on: [self-hosted, Linux, X64, metro-dev]
     environment: development
@@ -228,7 +228,7 @@ jobs:
   # the person who triggered the run). The runner on the production VM only runs this job.
   deploy-production:
     name: Deploy production
-    needs: [checks, containers]
+    needs: [security, checks, containers]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PROD_DEPLOY == 'true'
     runs-on: [self-hosted, Linux, X64, metro-prod]
     environment:
