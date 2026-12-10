@@ -36,6 +36,28 @@ async function choose(origin = 'Origem', destination = 'Destino') {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('direct journey search UI (FR-01, NFR-11)', () => {
+  it('marks only applicable notices and keeps journeys visible with a stale feed', async () => {
+    const period = { starts_at: '2026-07-01T22:00:00Z', ends_at: '2026-07-02T00:00:00Z' }
+    server(url => url.pathname.endsWith('/disruptions') ? reply({
+      next_cursor: null, automatic_may_be_out_of_date: true, items: [
+        { ...period, id: 'cancel', kind: 'cancellation', dated_trip_id: 'trip-A & 1@2026-07-01',
+          scopes: [{ kind: 'trip', id: 'trip-A & 1' }], description: 'Supressão confirmada' },
+        { ...period, id: 'wrong', kind: 'cancellation', dated_trip_id: 'trip-B@2026-07-02',
+          scopes: [{ kind: 'trip', id: 'trip-B' }], description: 'Apenas amanhã' },
+        { ...period, id: 'divert', kind: 'diversion', dated_trip_id: null,
+          scopes: [{ kind: 'stop', id: 'd' }], description: 'Percurso alternativo' },
+        { ...period, id: 'skipped', kind: 'diversion', dated_trip_id: null,
+          scopes: [{ kind: 'stop', id: 'isolated' }], description: 'Paragem fora do percurso' },
+      ],
+    }) : reply(answer(url.searchParams.get('line')!)))
+    await choose()
+    const journeys = within(await screen.findByRole('list', { name: 'Viagens diretas' }))
+    expect(await journeys.findByText(/Supressão confirmada/)).toBeTruthy()
+    expect(journeys.getAllByText(/Percurso alternativo/)).toHaveLength(2)
+    expect(journeys.queryByText(/Apenas amanhã|Paragem fora do percurso/)).toBeNull()
+    expect(screen.getByText(/perturbações automáticas podem estar desatualizadas/i)).toBeTruthy()
+  })
+
 
 
 
