@@ -7,6 +7,7 @@ import NetworkSources from '../components/NetworkSources'
 import Failure from '../components/RequestFailure'
 import { directJourneys, findStop, matchingStops, sharedLines } from './directJourneys'
 import { gsap } from 'gsap'
+import { repeatedLisbonOffset } from '../lisbonTime'
 
 const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
 const localTime = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
@@ -16,8 +17,10 @@ const calendarDate = new Intl.DateTimeFormat('pt-PT', { timeZone: 'Europe/Lisbon
 function JourneyTime({ at, serviceDate }: { at: string; serviceDate: string }) {
   const date = new Date(at)
   const day = localDate.format(date)
-  return <time dateTime={at} aria-label={localTime.format(date)} title={localTime.format(date)}>
-    {clockTime.format(date)}
+  const offset = repeatedLisbonOffset(date.getTime())
+  const label = localTime.format(date) + offset
+  return <time dateTime={at} aria-label={label} title={label}>
+    {clockTime.format(date) + offset}
     {day !== serviceDate && <small>{calendarDate.format(date)}</small>}
   </time>
 }

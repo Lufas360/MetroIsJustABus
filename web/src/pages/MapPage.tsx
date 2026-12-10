@@ -13,6 +13,8 @@ import { networkGeometry } from './networkGeometry'
 import { vehiclesToGeoJson } from './vehicles'
 import type { ScheduleLink } from './scheduleLinks'
 
+const occupancyLabel = { low: 'baixa', medium: 'média', full: 'elevada' }
+
 async function loadNetwork(signal: AbortSignal) {
   const lines = await api.lines(signal)
   return Promise.all(lines.map((line) => api.line(line.id, signal)))
@@ -25,7 +27,7 @@ export default function MapPage() {
   const [variantId, setVariantId] = useState('')
   const [clicked, setClicked] = useState<{ id: string; name: string } | null>(null)
   const [stopSearch, setStopSearch] = useState('')
-  const { vehicles, mode, error } = useVehicles()
+  const { vehicles, trips, mode, error } = useVehicles()
   const allPositionsStale = vehicles.length > 0 && vehicles.every(vehicle => vehicle.stale)
   const network = useMemo(() => networkGeometry(result.state === 'ready'
     ? result.data.filter((line) => !selectedId || line.id === selectedId).map(line => selectedId ? { ...line, variants: line.variants.filter(v => v.id === (variantId || line.variants[0]?.id)) } : line) : []), [result, selectedId, variantId])
@@ -98,9 +100,13 @@ export default function MapPage() {
 
         <p>Os autocarros amarelos têm posição recente; os cinzentos indicam a última posição conhecida.</p>
         {error && <p role="alert" className="error">Dados dos autocarros indisponíveis: {error}</p>}
-        <ul>{vehicles.map((vehicle) => <li key={vehicle.vehicle_id}>
-          {vehicleLabel(vehicle)}
-        </li>)}</ul>
+        <ul>{vehicles.map(vehicle => {
+          const trip = vehicle.trip_id ? trips.get(vehicle.trip_id) : undefined
+          const level = trip?.vehicle_id === vehicle.vehicle_id ? trip.occupancy_level : null
+          return <li key={vehicle.vehicle_id}>
+            {vehicleLabel(vehicle)}{level && <span> · Ocupação {occupancyLabel[level]}</span>}
+          </li>
+        })}</ul>
       </section>
       </details>
       <NetworkSources />

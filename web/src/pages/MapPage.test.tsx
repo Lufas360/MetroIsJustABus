@@ -154,3 +154,36 @@ it('draws just the selected variant when one line serves different termini', asy
   fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'branch' } })
   expect(geometry().bounds).toEqual([-8.8, 40, -8.4, 42])
 })
+
+it('shows only occupancy for the current dated trip and vehicle from the live feed (FR-29)', async () => {
+  class MapStream extends EventTarget {
+    static latest: MapStream
+    constructor() { super(); MapStream.latest = this }
+    close() {}
+    emit(type: string, value: unknown) {
+      this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(value) }))
+    }
+  }
+  vi.stubGlobal('EventSource', MapStream)
+  server()
+  mount()
+  await screen.findByLabelText('Linha no mapa')
+  const vehicle = { vehicle_id: 'bus-a', trip_id: 'trip@2026-11-14', lat: 40, lon: -8.4,
+    recorded_at: '2026-11-14T12:00:00Z', stale: false }
+  const trip = { dated_trip_id: vehicle.trip_id, vehicle_id: vehicle.vehicle_id }
+  const feed = MapStream.latest
+  act(() => feed.emit('snapshot', { vehicles: [vehicle], trips: [{ ...trip, occupancy_level: 'low' }] }))
+  expect(screen.getByText('· Ocupação baixa')).toBeTruthy()
+  act(() => feed.emit('trip', { ...trip, occupancy_level: 'medium' }))
+  expect(screen.getByText('· Ocupação média')).toBeTruthy()
+  act(() => feed.emit('trip', { ...trip, dated_trip_id: 'trip@2026-11-15', occupancy_level: 'full' }))
+  expect(screen.getByText('· Ocupação média')).toBeTruthy()
+  expect(screen.queryByText('· Ocupação elevada')).toBeNull()
+  act(() => feed.emit('trip', { ...trip, vehicle_id: 'replacement', occupancy_level: 'full' }))
+  expect(screen.queryByText(/· Ocupação/)).toBeNull()
+  act(() => feed.emit('trip', { ...trip, occupancy_level: 'full' }))
+  expect(screen.getByText('· Ocupação elevada')).toBeTruthy()
+  act(() => feed.emit('trip_ended', { dated_trip_id: trip.dated_trip_id }))
+  expect(screen.queryByText(/· Ocupação/)).toBeNull()
+  expect(screen.getByLabelText('Linha no mapa')).toBeTruthy()
+})

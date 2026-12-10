@@ -1,6 +1,8 @@
 import { useState, type SubmitEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import PasswordVisibility from '../components/PasswordVisibility'
 import { useAuth } from '../auth/context'
+import { passengerReturnTo } from '../auth/returnTo'
 import { useRetryAfter } from '../auth/useRetryAfter'
 
 export default function LoginPage() {
@@ -8,7 +10,7 @@ export default function LoginPage() {
   const location = useLocation()
   const registered = location.state as { registered?: boolean; email?: unknown; returnTo?: unknown } | null
   const destination = registered?.returnTo
-  const returnTo = destination === '/tickets' || destination === '/notifications' ? destination : '/account'
+  const returnTo = passengerReturnTo(destination)
   const [email, setEmail] = useState(() => typeof registered?.email === 'string' ? registered.email : '')
   const [notice, setNotice] = useState(registered?.registered === true)
   const [password, setPassword] = useState('')
@@ -25,7 +27,7 @@ export default function LoginPage() {
     await login(email, submittedPassword)
   }
   return <section className="auth-page" aria-labelledby="login-title">
-    <h1 id="login-title">{returnTo === '/tickets' ? 'Aceder aos bilhetes' : 'Iniciar sessão'}</h1>
+    <h1 id="login-title">{returnTo === '/tickets' || returnTo.startsWith('/wallet') ? 'Aceder aos bilhetes' : 'Iniciar sessão'}</h1>
     <p>Entra com o email e a palavra-passe da tua conta.</p>
     {notice && <p role="status">Conta criada. Inicia sessão para continuar.</p>}
     {error && <p role="alert" className="error">{error}</p>}
@@ -39,9 +41,7 @@ export default function LoginPage() {
         <label htmlFor="login-password">Palavra-passe</label>
         <div className="auth-password-field">
           <input id="login-password" name="password" type={visible ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} />
-          <button type="button" aria-controls="login-password" disabled={busy} onClick={() => setVisible(!visible)}>
-            {visible ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe'}
-          </button>
+          <PasswordVisibility inputId="login-password" disabled={busy} visible={visible} onToggle={() => setVisible(!visible)} />
         </div>
         <button type="submit" disabled={busy || wait > 0}>{busy ? 'A entrar…' : 'Entrar'}</button>
         {wait > 0 && <p role="status">Podes tentar novamente dentro de {wait} s.</p>}

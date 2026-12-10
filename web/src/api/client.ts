@@ -31,5 +31,6 @@ export const api = {
     get<TripsAnswer>(`/api/v1/trips?${new URLSearchParams({ stop, date })}`, signal),
   lineTrips: (line: string, date: string, signal?: AbortSignal) =>
     get<TripsAnswer>(`/api/v1/trips?${new URLSearchParams({ line, date })}`, signal),
+  liveTrips: (signal?: AbortSignal) => get<unknown>('/api/v1/live/trips', signal),
   vehicles: (signal?: AbortSignal) => get<VehicleSnapshot[]>('/api/v1/vehicles', signal),
 }

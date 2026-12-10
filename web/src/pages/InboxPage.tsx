@@ -1,7 +1,7 @@
 import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import { useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { InboxContext, type InboxState } from '../api/inboxContext'
 import { inboxFetch, InboxUnauthorized, type Subscription, type TargetKind } from '../api/inbox'
@@ -13,20 +13,50 @@ const dates = new Intl.DateTimeFormat('pt-PT', {
 const REQUEST_TIMEOUT = 10000
 const kinds = { line: 'Linha', stop: 'Paragem', trip: 'Viagem' } as const
 
-export default function InboxPage() {
+export default function InboxPage({ subscriptions = false }: { subscriptions?: boolean }) {
+  const [params] = useSearchParams()
+  const filter = params.get('filter') === 'all' ? '?filter=all' : ''
   const { state } = useAuth()
   const inbox = useContext(InboxContext)
   if (state.status === 'restoring') return <p className="content-page" role="status">A confirmar a sessão…</p>
   return <section className="content-page">
-    <header className="page-intro"><h1>Notificações</h1></header>
+    <header className="page-intro"><h1>{subscriptions ? 'Gerir subscrições' : 'Notificações'}</h1></header>
     {state.status === 'authenticated' && state.user.role === 'passenger'
-      ? inbox && !inbox.expired && <PassengerInbox key={state.user.id + ':' + state.token} token={state.token} inbox={inbox} />
-      : <p>A caixa de notificações é para passageiros. <Link to="/login" state={{ returnTo: '/notifications' }}>Iniciar sessão</Link></p>}
+      ? inbox && !inbox.expired && (subscriptions
+        ? <><Link to={'/notifications' + filter}>Voltar às notificações</Link>
+          <Subscriptions key={state.user.id + ':' + state.token} token={state.token} endSession={inbox.endSession} /></>
+        : <PassengerInbox inbox={inbox} all={!!filter} />)
+      : <p>A caixa de notificações é para passageiros. <Link to="/login" state={{ returnTo: '/notifications' + (subscriptions ? '/subscriptions' : '') + filter }}>Iniciar sessão</Link></p>}
   </section>
 }
 
-function PassengerInbox({ token, inbox }: { token: string; inbox: InboxState }) {
-  const { items, loading, error, retry, endSession, markRead, markingRead, readError } = inbox
+function PassengerInbox({ inbox, all }: { inbox: InboxState; all: boolean }) {
+  const { items, loading, error, retry, markRead, markingRead, readError } = inbox
+  const unread = items.filter(item => !item.read_at)
+  const visible = all ? items : unread
+  return <>
+    <nav aria-label="Filtrar notificações" className="portal-actions">
+      <Link to="/notifications" aria-current={!all ? 'page' : undefined}>Por ler ({unread.length})</Link>
+      <Link to="/notifications?filter=all" aria-current={all ? 'page' : undefined}>Todas ({items.length})</Link>
+      <Link to={'/notifications/subscriptions' + (all ? '?filter=all' : '')}>Gerir subscrições</Link>
+    </nav>
+    {error && <p role="alert">{error} <button type="button" disabled={markingRead} onClick={retry}>Tentar novamente</button></p>}
+    {readError && <p role="alert">{readError}</p>}
+    <section aria-labelledby="inbox-title">
+      <h2 id="inbox-title">Caixa de entrada</h2>
+      {loading ? <p role="status">A carregar notificações…</p> : visible.length === 0 && <p>{all ? 'Ainda não tens notificações.' : 'Não tens notificações por ler.'}</p>}
+      <ol aria-label="Notificações recebidas">{[...visible].reverse().map(item => <li key={item.id}>
+        <h3>{item.title}</h3>
+        <p>{item.body}</p>
+        <time dateTime={item.created_at}>{dates.format(new Date(item.created_at))}</time>
+        {!item.read_at && <button type="button" disabled={markingRead}
+          onClick={() => void markRead(item.id)}>Marcar como lida</button>}
+      </li>)}</ol>
+    </section>
+  </>
+}
+
+function Subscriptions({ token, endSession }: { token: string; endSession: InboxState['endSession'] }) {
   const [subscriptions, setSubscriptions] = useState<Subscription[] | null>(null)
   const [listState, setListState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [subscriptionBusy, setSubscriptionBusy] = useState(false)
@@ -122,19 +152,6 @@ function PassengerInbox({ token, inbox }: { token: string; inbox: InboxState }) 
   }
 
   return <>
-    {error && <p role="alert">{error} <button type="button" disabled={markingRead} onClick={retry}>Tentar novamente</button></p>}
-    {readError && <p role="alert">{readError}</p>}
-    <section aria-labelledby="inbox-title">
-      <h2 id="inbox-title">Caixa de entrada</h2>
-      {loading ? <p role="status">A carregar notificações…</p> : items.length === 0 && <p>Ainda não tens notificações.</p>}
-      <ol aria-label="Notificações recebidas">{[...items].reverse().map(item => <li key={item.id}>
-        <h3>{item.title}</h3>
-        <p>{item.body}</p>
-        <time dateTime={item.created_at}>{dates.format(new Date(item.created_at))}</time>
-        {!item.read_at && <button type="button" disabled={markingRead}
-          onClick={() => void markRead(item.id)}>Marcar como lida</button>}
-      </li>)}</ol>
-    </section>
     <section aria-labelledby="subscriptions-title">
       <h2 id="subscriptions-title">Subscrições</h2>
       <form className="auth-form" onSubmit={subscribe}>

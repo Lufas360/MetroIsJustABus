@@ -4,6 +4,7 @@ import {
   instantMicros, kinds, scopeKinds,
   type AdminRequest, type DisruptionFailure, type DisruptionInput, type Scope,
 } from './api'
+import { lisbonCivilTimestamp, lisbonYear } from '../../lisbonTime'
 import { useRead } from './requests'
 
 export interface Draft extends Omit<DisruptionInput, 'ends_at'> {
@@ -18,8 +19,10 @@ export const initialDraft: Draft = {
 
 function inputOf(draft: Draft): DisruptionInput {
   const { kind, scopes, starts_at, ends_at, description } = draft
+  const year = lisbonYear()
+  const timestamp = (value: string) => lisbonCivilTimestamp(value.trim(), year) ?? value.trim()
   return { kind, scopes: scopes.map((scope) => ({ ...scope, id: scope.id.trim() })),
-    starts_at: starts_at.trim(), ends_at: ends_at.trim() || null, description }
+    starts_at: timestamp(starts_at), ends_at: timestamp(ends_at) || null, description }
 }
 
 function validation(input: DisruptionInput) {
@@ -38,7 +41,7 @@ function validation(input: DisruptionInput) {
   const start = instantMicros(input.starts_at)
   const end = input.ends_at === null ? null : instantMicros(input.ends_at)
   if (start === null || (input.ends_at !== null && end === null)) {
-    return 'Enter start and end times with an explicit UTC offset or Z.'
+    return 'Introduz uma data e hora válidas em Lisboa. Se a hora se repetir, usa um timestamp com desvio UTC, por exemplo 2026-10-25T01:30:00+01:00.'
   }
   if (end !== null && end <= start) return 'The end must be after the start.'
 }
@@ -130,12 +133,12 @@ export function DisruptionForm({
           <textarea rows={3} value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} />
         </label>
         <div className="disruptions-row">
-          <label>Starts at <input value={draft.starts_at} aria-describedby={`${id}-time`}
+          <label>Starts at <input value={draft.starts_at} placeholder="DD/MM HH:mm" aria-describedby={`${id}-time`}
             onChange={(event) => onChange({ ...draft, starts_at: event.target.value })} /></label>
-          <label>Ends at (optional) <input value={draft.ends_at} aria-describedby={`${id}-time`}
+          <label>Ends at (optional) <input value={draft.ends_at} placeholder="DD/MM HH:mm" aria-describedby={`${id}-time`}
             onChange={(event) => onChange({ ...draft, ends_at: event.target.value })} /></label>
         </div>
-        <p id={`${id}-time`}>Use a timestamp with an offset for the date in Lisbon, such as 2026-07-01T10:00:00+01:00.</p>
+        <p id={`${id}-time`}>Hora de Lisboa. Usa dia/mês e hora, por exemplo 09/12 22:30. Ano assumido: {lisbonYear()}. Para outro ano, usa DD/MM/AAAA HH:mm.</p>
         <fieldset>
           <legend>Affected lines, stops or planned trips</legend>
           {draft.scopes.map((scope, index) => (

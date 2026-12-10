@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/context'
 import InboxPage from './InboxPage'
@@ -37,13 +37,21 @@ it('loads persisted items, deduplicates replay and supports saved subscriptions'
     return Response.json({ items: [notification], next_since: url.endsWith('since=one') ? 'two' : 'one' })
   })
   vi.stubGlobal('fetch', fetcher)
-  render(<MemoryRouter><AuthContext.Provider value={passenger}><InboxProvider><InboxPage /></InboxProvider></AuthContext.Provider></MemoryRouter>)
+  mountInbox()
 
   expect(await screen.findAllByText(notification.title)).toHaveLength(1)
   await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url.endsWith('since=two'))).toBe(true))
   expect(screen.getAllByText(notification.title)).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Subscrever' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Marcar como lida' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Marcar como lida' })).toBeNull())
+  expect(screen.queryByText(notification.title)).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Todas (1)' }))
+  expect(screen.getByText(notification.title)).toBeTruthy()
+  fireEvent.click(screen.getByRole('link', { name: 'Gerir subscrições' }))
+  expect(screen.queryByText(notification.title)).toBeNull()
+  expect(screen.getByRole('link', { name: 'Voltar às notificações' }).getAttribute('href')).toBe('/notifications?filter=all')
+  await screen.findByText('Ainda não tens subscrições.')
   await screen.findByRole('option', { name: 'U1' })
   fireEvent.change(screen.getByLabelText('Linha'), { target: { value: 'U1' } })
   fireEvent.click(screen.getByRole('button', { name: 'Subscrever' }))
@@ -64,8 +72,15 @@ it('does not request passenger data for a staff session', () => {
   expect(fetcher).not.toHaveBeenCalled()
 })
 
-function mountInbox(context = passenger) {
-  return render(<MemoryRouter><AuthContext.Provider value={context}><InboxProvider><InboxPage /></InboxProvider></AuthContext.Provider></MemoryRouter>)
+function inboxRoute(context = passenger, path = '/notifications') {
+  return <MemoryRouter initialEntries={[path]}><AuthContext.Provider value={context}><InboxProvider><Routes>
+    <Route path="/notifications" element={<InboxPage />} />
+    <Route path="/notifications/subscriptions" element={<InboxPage subscriptions />} />
+  </Routes></InboxProvider></AuthContext.Provider></MemoryRouter>
+}
+
+function mountInbox(context = passenger, path = '/notifications') {
+  return render(inboxRoute(context, path))
 }
 
 it('waits for ready and falls back at 30 seconds if the stream stays silent', async () => {
@@ -130,7 +145,7 @@ it('retains a subscription until server confirmation and keeps duplicate creates
     return Response.json({ items: [], next_since: null })
   })
   vi.stubGlobal('fetch', fetcher)
-  const page = mountInbox()
+  const page = mountInbox(passenger, '/notifications/subscriptions')
   const cancel = { name: 'Cancelar subscrição de Linha U1' }
   await screen.findByRole('button', cancel)
   await screen.findByRole('option', { name: 'U1' })
@@ -150,7 +165,7 @@ it('retains a subscription until server confirmation and keeps duplicate creates
   await act(async () => completeDelete(new Response(null, { status: 204 })))
   expect(screen.queryByRole('button', cancel)).toBeNull()
   page.unmount()
-  await act(async () => { mountInbox() })
+  await act(async () => { mountInbox(passenger, '/notifications/subscriptions') })
   expect(screen.queryByRole('button', cancel)).toBeNull()
 })
 
@@ -172,7 +187,7 @@ it('bounds a fallback HTTP timeout and resumes the checkpoint when ready returns
     owner: 'passenger', items: [{ ...notification, read_at: notification.created_at }], cursor: 'saved',
   }))
   vi.stubGlobal('fetch', fetcher)
-  mountInbox()
+  mountInbox(passenger, '/notifications?filter=all')
   await act(async () => vi.advanceTimersByTimeAsync(30000))
   expect(pages).toHaveBeenCalledOnce()
   await act(async () => vi.advanceTimersByTimeAsync(9999))
@@ -207,7 +222,7 @@ it('honors readiness received while a fallback request is timing out', async () 
   sessionStorage.setItem('metro.passenger.inbox.v1', JSON.stringify({
     owner: 'passenger', items: [{ ...notification, read_at: notification.created_at }], cursor: 'saved',
   }))
-  mountInbox()
+  mountInbox(passenger, '/notifications?filter=all')
   await act(async () => vi.advanceTimersByTimeAsync(35000))
   await act(async () => stream?.enqueue(new TextEncoder().encode(': ready\n\n')))
   expect(read).toHaveBeenCalledOnce()
@@ -230,7 +245,7 @@ it('resets one invalid cursor without discarding confirmed data or looping', asy
     return Response.json([])
   })
   vi.stubGlobal('fetch', fetcher)
-  mountInbox()
+  mountInbox(passenger, '/notifications?filter=all')
   await screen.findByRole('alert')
   expect(fetcher.mock.calls.map(([url]) => url).filter(url => url.includes('/notifications') && !url.endsWith('/stream')))
     .toEqual(['/api/v1/notifications?since=old', '/api/v1/notifications'])
@@ -259,7 +274,7 @@ it('discarding an account aborts in-flight reads and excludes their late respons
     ...passenger,
     state: { status: 'authenticated', token: 'other', user: { id: 'other', role: 'passenger', email: 'other@example.test' } },
   }
-  page.rerender(<MemoryRouter><AuthContext.Provider value={other}><InboxProvider><InboxPage /></InboxProvider></AuthContext.Provider></MemoryRouter>)
+  page.rerender(inboxRoute(other))
   expect(screen.queryByText(notification.title)).toBeNull()
   expect(oldSignal?.aborted).toBe(true)
   expect(sessionStorage.getItem('metro.passenger.inbox.v1')).toBeNull()
@@ -279,7 +294,7 @@ it('ignores a stale catalog and clears a trip after its date or line changes', a
     if (url.endsWith('/stream')) return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } })
     return Response.json([])
   }))
-  mountInbox()
+  mountInbox(passenger, '/notifications/subscriptions')
   await screen.findByRole('option', { name: 'U1' })
   fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'stop' } })
   fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'trip' } })
@@ -319,7 +334,7 @@ it('merges live data without jumping the checkpoint and recovers a trailing drop
   mountInbox()
   await act(async () => vi.advanceTimersByTimeAsync(0))
   expect(screen.queryByText(notification.title)).toBeNull()
-  expect(screen.getByRole('button', { name: /Linha U1/ })).toBeTruthy()
+  expect(fetcher.mock.calls.some(([url]) => url.endsWith('/subscriptions'))).toBe(false)
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/notifications'))).toBe(false)
   startupCommitted = true
   await act(async () => emit(': ready\n\nevent: notification\nid: live-cursor\ndata: ' + JSON.stringify(notification) + '\n\n'))
@@ -385,7 +400,7 @@ it('blocks direct submission until the first subscription list succeeds', async 
     return Response.json([])
   })
   vi.stubGlobal('fetch', fetcher)
-  mountInbox()
+  mountInbox(passenger, '/notifications/subscriptions')
   await screen.findByRole('option', { name: 'U1' })
   fireEvent.change(screen.getByLabelText('Linha'), { target: { value: 'U1' } })
   const form = screen.getByRole('button', { name: 'Subscrever' }).closest('form')!
@@ -412,8 +427,7 @@ it('preserves the confirmed subscription list on refresh failure and retries ind
     if (url.endsWith('since=one')) return Response.json({ items: [], next_since: null })
     return Response.json([])
   }))
-  mountInbox()
-  await screen.findByText(notification.title)
+  mountInbox(passenger, '/notifications/subscriptions')
   await screen.findByRole('button', { name: /Cancelar.*U1/ })
   const checkpoint = sessionStorage.getItem('metro.passenger.inbox.v1')
   fireEvent.click(screen.getByRole('button', { name: /Atualizar subscri/ }))
@@ -438,7 +452,7 @@ it('blocks deletion during refresh and blocks refresh while deletion is pending'
     if (url.endsWith('/subscriptions')) return list()
     return Response.json([])
   }))
-  mountInbox()
+  mountInbox(passenger, '/notifications/subscriptions')
   const cancel = await screen.findByRole('button', { name: /Cancelar.*U1/ })
   const refresh = screen.getByRole('button', { name: /Atualizar subscri/ })
   fireEvent.click(refresh)
@@ -461,13 +475,13 @@ it('ignores a delayed subscription response from another session', async () => {
     if (url.endsWith('/subscriptions') && new Headers(init?.headers).get('Authorization') === 'Bearer fixture') return oldList()
     return Response.json([])
   }))
-  const page = mountInbox()
+  const page = mountInbox(passenger, '/notifications/subscriptions')
   await waitFor(() => expect(oldList).toHaveBeenCalledOnce())
   const other: AuthContextValue = {
     ...passenger,
     state: { status: 'authenticated', token: 'other', user: { id: 'other', role: 'passenger', email: 'other@example.test' } },
   }
-  page.rerender(<MemoryRouter><AuthContext.Provider value={other}><InboxProvider><InboxPage /></InboxProvider></AuthContext.Provider></MemoryRouter>)
+  page.rerender(inboxRoute(other, '/notifications/subscriptions'))
   await act(async () => finishOld(Response.json([{ id: 'old', target_kind: 'line', target_id: 'U1' }])))
   expect(screen.queryByRole('button', { name: /Cancelar.*U1/ })).toBeNull()
 })
@@ -501,7 +515,7 @@ it('keeps an unread notice on failure and preserves the confirmed retry across r
   expect(screen.queryByRole('button', name)).toBeNull()
   expect(sessionStorage.getItem('metro.passenger.inbox.v1')).toContain(readAt)
   page.unmount()
-  mountInbox()
+  mountInbox(passenger, '/notifications?filter=all')
   expect(await screen.findByText(notification.title)).toBeTruthy()
   expect(screen.queryByRole('button', name)).toBeNull()
 }, 5000)
@@ -514,7 +528,7 @@ it('shows subscription loading and failure until a successful empty retry', asyn
     if (url.endsWith('/subscriptions')) return listing()
     return Response.json([])
   }))
-  mountInbox()
+  mountInbox(passenger, '/notifications/subscriptions')
   expect(screen.getByText(/A carregar subscri/)).toBeTruthy()
   expect(screen.queryByText(/Ainda não tens subscri/)).toBeNull()
   await act(async () => finishList(new Response(null, { status: 503 })))

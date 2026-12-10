@@ -427,8 +427,10 @@ summary { cursor: pointer; font-weight: 650; }
 .account-identity dd { margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
 .account-initial { display: grid; flex: none; place-items: center; width: 3rem; aspect-ratio: 1; background: var(--signal); border-radius: .35rem; font-size: 1.4rem; font-weight: 750; }
 .account-links a { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 650; }
-.auth-password-field { display: grid; gap: .4rem; }
-.auth-password-field button { justify-self: start; }
+.auth-password-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: stretch; }
+.password-visibility { display: grid; place-items: center; min-width: 2.75rem; }
+.portal-actions { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin-block: 1rem; }
+.portal-actions [aria-current="page"] { font-weight: 700; text-decoration-thickness: .14em; }
 
 .placeholder { padding-top: clamp(2rem, 8dvh, 5.5rem); }
 .placeholder .page-intro { max-width: 38rem; }
