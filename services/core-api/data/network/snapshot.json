@@ -26,11 +26,11 @@
 {"id":"times:seconds","subject":"times:seconds","description":"The NeTEx times have seconds, and all 6414 suburban times are within 30 seconds of the PDF.","handling":"Agreement: the NeTEx time is kept.","source_id":"netex-metro-mondego"}
 ],
 "lines":[
-{"id":"S1","code":"S1","name":"Suburbano 1","color":"#0080FF"},
-{"id":"S2","code":"S2","name":"Suburbano 2","color":"#FF0000"},
-{"id":"U1","code":"U1","name":"Urbano 1","color":"#2B6CC4"},
-{"id":"U2","code":"U2","name":"Urbano 2","color":"#FF5349"},
-{"id":"U3","code":"U3","name":"Urbano 3","color":"#00FF40"}
+{"id":"S1","code":"S1","name":"Suburbano 1","color":"#014A99"},
+{"id":"S2","code":"S2","name":"Suburbano 2","color":"#CE142B"},
+{"id":"U1","code":"U1","name":"Urbano 1","color":"#FEC601"},
+{"id":"U2","code":"U2","name":"Urbano 2","color":"#008F71"},
+{"id":"U3","code":"U3","name":"Urbano 3","color":"#8884BF"}
 ],
 "stops":[
 {"id":"acude","name":"Açude","lat":40.2169916,"lon":-8.4385767},
