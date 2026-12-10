@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ValidatorPage, { RESULT_MS, RETRY_MS, SAME_CODE_MS } from './ValidatorPage'
 import * as camera from './camera'
+import { MemoryRouter } from 'react-router-dom'
+import App from '../App'
 
 const accepted = { result: 'accepted', kind: 'first', validation_id: 1, ticket_id: 't',
   validated_at: '2026-12-07T10:02:11Z', valid_until: '2026-12-07T11:02:11Z', bus_id: 'bus-01' }
@@ -155,4 +157,22 @@ it('still validates by manual entry when the camera is refused', async () => {
   await flush()
   expect(JSON.parse(fetcher.mock.calls[0][1].body as string)).toEqual({ token: 'v1.typed' })
   expect(screen.getByRole('heading', { name: 'Aceite' })).toBeTruthy()
+})
+
+it('opens the direct device route without staff and never accepts an invalid credential', async () => {
+  sessionStorage.clear()
+  render(<MemoryRouter initialEntries={['/validator']}><App /></MemoryRouter>)
+  expect(screen.getByRole('heading', { name: 'Configurar validador' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Validar' })).toBeNull()
+  expect(fetcher).not.toHaveBeenCalled()
+
+  fetcher.mockResolvedValueOnce(json(401, { error: 'unauthenticated' }))
+  fireEvent.change(screen.getByLabelText('Chave do dispositivo'), { target: { value: 'invalid-fixture-key' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar chave' }))
+  see('fixture-ticket')
+  await flush()
+  expect(fetcher.mock.calls[0][0]).toBe('/api/v1/validations')
+  expect(header(0, 'Authorization')).toBeNull()
+  expect(screen.getByRole('alert').textContent).toContain('A chave foi recusada')
+  expect(screen.queryByRole('heading', { name: 'Aceite' })).toBeNull()
 })

@@ -236,3 +236,52 @@ it('keeps wallet and renewal responses scoped to the current account', async () 
   expect(screen.queryByText('Ref. old-pass')).toBeNull()
   expect(screen.queryByText(/Renovação cancelada/)).toBeNull()
 })
+
+const fullWallet = Array.from({ length: 100 }, (_, index) => ({
+  ticket_id: 'ticket-' + index,
+  issued_at: new Date(Date.UTC(2026, 11, 10, 10) - index * 60_000).toISOString(),
+  ticket_type_id: 'single-ride',
+}))
+
+it.each(['ticket-100', 'missing-ticket', 'foreign-ticket'])('shows the same unavailable wallet state for %s', async ticketId => {
+  sessionStorage.setItem('metro.passenger.session.v1', JSON.stringify({ token: 'fixture-token', expiresAt: Date.now() + 60_000 }))
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'fixture-owner', email: 'passenger@example.test', role: 'passenger' })
+    expect(url).toBe('/api/v1/tickets?limit=100')
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture-token')
+    return Response.json(fullWallet)
+  })
+  vi.stubGlobal('fetch', request)
+  openTickets('/wallet/' + ticketId)
+  await screen.findByText('Bilhete indisponível.')
+  expect(screen.queryByText(/^Ref\./)).toBeNull()
+  expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/me', '/api/v1/tickets?limit=100'])
+})
+
+it('opens the newly issued ticket when the authorized wallet is already full', async () => {
+  sessionStorage.setItem('metro.passenger.session.v1', JSON.stringify({ token: 'fixture-token', expiresAt: Date.now() + 60_000 }))
+  let issued = false
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'fixture-owner', email: 'passenger@example.test', role: 'passenger' })
+    if (url.endsWith('/ticket-types')) return Response.json([{ id: 'single-ride', currency: 'EUR', price_cents: 150 }])
+    if (url === '/api/v1/tickets?limit=100') {
+      const newTicket = { ...fullWallet[0], ticket_id: 'new-ticket', issued_at: '2026-12-10T11:00:00Z' }
+      return Response.json(issued ? [newTicket, ...fullWallet.slice(0, 99)] : fullWallet)
+    }
+    if (url.startsWith('/api/v1/orders/')) return new Response(null, { status: 404 })
+    expect(url).toBe('/api/v1/orders')
+    expect(init?.method).toBe('POST')
+    issued = true
+    return Response.json({ state: 'issued', ticket_id: 'new-ticket' })
+  })
+  vi.stubGlobal('fetch', request)
+  openTickets('/wallet/ticket-99')
+  await screen.findByText('Ref. ticket-99')
+  fireEvent.click(screen.getByRole('link', { name: 'Os meus bilhetes' }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Comprar bilhetes' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Comprar/ }))
+  fireEvent.click(await screen.findByRole('link', { name: 'Ver bilhete comprado' }))
+  await screen.findByText('Ref. new-ticket')
+  expect(screen.queryByText('Ref. ticket-99')).toBeNull()
+  expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+})

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/context'
+import App from '../App'
 import InboxPage from './InboxPage'
 import InboxProvider from '../api/InboxProvider'
 
@@ -535,4 +536,38 @@ it('shows subscription loading and failure until a successful empty retry', asyn
   expect(screen.queryByText(/Ainda não tens subscri/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Voltar a carregar subscri/ }))
   expect(await screen.findByText(/Ainda não tens subscri/)).toBeTruthy()
+})
+
+it('opens unread from the bell and keeps live delivery and the All filter across subscriptions', async () => {
+  const readNotice = { ...notification, id: 'read-1', title: 'Aviso já lido', read_at: notification.created_at }
+  const incoming = { ...notification, id: 'incoming', title: 'Novo aviso em direto' }
+  let emit!: (frame: string) => void
+  sessionStorage.setItem('metro.passenger.session.v1', JSON.stringify({ token: 'fixture', expiresAt: Date.now() + 60_000 }))
+  const request = vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ id: 'passenger', role: 'passenger', email: 'fixture@example.test' })
+    if (url.endsWith('/stream')) return new Response(new ReadableStream({
+      start(controller) {
+        emit = frame => controller.enqueue(new TextEncoder().encode(frame))
+        emit(': ready\n\n')
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } })
+    if (url.endsWith('/notifications')) return Response.json({ items: [notification, readNotice], next_since: 'first-page' })
+    if (url.endsWith('since=first-page')) return Response.json({ items: [], next_since: null })
+    return Response.json([])
+  })
+  vi.stubGlobal('fetch', request)
+  render(<MemoryRouter initialEntries={['/notifications?filter=all']}><App /></MemoryRouter>)
+  await screen.findByText(readNotice.title)
+  fireEvent.click(screen.getByRole('link', { name: 'Notificações por ler' }))
+  expect(screen.getByRole('link', { name: 'Por ler (1)' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.queryByText(readNotice.title)).toBeNull()
+  fireEvent.click(screen.getByRole('link', { name: 'Todas (2)' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Gerir subscrições' }))
+  await screen.findByRole('heading', { name: 'Gerir subscrições' })
+  await act(async () => emit('event: notification\ndata: ' + JSON.stringify(incoming) + '\n\n'))
+  fireEvent.click(screen.getByRole('link', { name: 'Voltar às notificações' }))
+  expect(screen.getByRole('link', { name: 'Todas (3)' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.getByText(incoming.title)).toBeTruthy()
+  expect(screen.getByText(readNotice.title)).toBeTruthy()
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/stream'))).toHaveLength(1)
 })
