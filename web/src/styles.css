@@ -515,6 +515,38 @@ summary { cursor: pointer; font-weight: 650; }
 .wallet-list { list-style: none; margin: 0; padding: 0; border-block-start: 2px solid var(--ink); }
 .wallet-list li { padding: .55rem 0; overflow-wrap: anywhere; border-block-end: 1px solid var(--border); }
 .wallet-list small { display: block; color: var(--muted); font-size: .82rem; }
+.wallet-qr-toggle { justify-self: start; }
+.wallet-qr {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-top: .5rem;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  background: #ffffff;
+}
+.wallet-qr-svg {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+  flex: none;
+}
+.wallet-qr-meta { display: grid; gap: .45rem; flex: 1 1 14rem; min-width: 0; }
+.wallet-qr-meta p { margin: 0; color: var(--muted); font-size: .92rem; }
+.wallet-qr-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.wallet-qr-token summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
+.wallet-qr-token code {
+  display: block;
+  margin-top: .35rem;
+  padding: .45rem;
+  background: var(--surface, #f4f7f8);
+  border-radius: .25rem;
+  font-size: .78rem;
+  word-break: break-all;
+}
 .wallet-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin-top: .65rem; }
 .wallet-pagination button:disabled { opacity: .55; cursor: default; }
 @media (min-width: 49rem) {

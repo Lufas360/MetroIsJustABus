@@ -236,3 +236,48 @@ it('keeps wallet and renewal responses scoped to the current account', async () 
   expect(screen.queryByText('Ref. old-pass')).toBeNull()
   expect(screen.queryByText(/Renovação cancelada/)).toBeNull()
 })
+
+it('loads and renders the signed QR code for a ticket in the wallet and retries on failure', async () => {
+  let failOnce = true
+  const request = vi.fn(async (url: string) => {
+    if (url.includes('/tickets?')) {
+      return Response.json([{ ticket_id: 'ticket-qr-1', issued_at: '2026-12-10T10:00:00Z', ticket_type_id: 'single-ride' }])
+    }
+    if (url.endsWith('/tickets/ticket-qr-1/qr')) {
+      if (failOnce) {
+        failOnce = false
+        return new Response(null, { status: 503 })
+      }
+      return Response.json({ ticket_id: 'ticket-qr-1', token: 'v1.ticket-qr-1.signed-demo-token', issued_at: '2026-12-10T10:00:00Z' })
+    }
+    return new Response(null, { status: 404 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<MemoryRouter><WalletPage token="session" owner="passenger" /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: 'Mostrar código QR' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }))
+  expect(await screen.findByRole('img', { name: 'Código QR do bilhete' })).toBeTruthy()
+  expect(screen.getByText('v1.ticket-qr-1.signed-demo-token')).toBeTruthy()
+  const qrCall = request.mock.calls.find(([url]) => url.endsWith('/tickets/ticket-qr-1/qr'))
+  expect(qrCall).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultar código QR' }))
+  expect(screen.queryByRole('img', { name: 'Código QR do bilhete' })).toBeNull()
+})
+
+it('submits the lost-response test card when selected in checkout', async () => {
+  let sentBody = ''
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/ticket-types')) return Response.json([{ id: 'single-ride', kind: 'single_ride', currency: 'EUR', price_cents: 150 }])
+    if (url.includes('/orders/')) return new Response(null, { status: 404 })
+    if (init?.method === 'POST') {
+      sentBody = String(init.body ?? '')
+      return Response.json({ state: 'issued', ticket_id: 'ticket-lost-1' })
+    }
+    return new Response(null, { status: 404 })
+  }))
+  render(<MemoryRouter><TicketPage token="session" owner="passenger" /></MemoryRouter>)
+  fireEvent.change(await screen.findByLabelText('Pagamento de demonstração'), { target: { value: 'lost' } })
+  fireEvent.click(screen.getByRole('button', { name: /Comprar/ }))
+  await screen.findByText('Bilhete emitido.')
+  expect(JSON.parse(sentBody).card_number).toBe('4000000000009995')
+})
