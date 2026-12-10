@@ -140,6 +140,7 @@ An operator or admin lists validations and gets counts, so the admin console can
 - **QRV-015** (NFR-03): Responses and logs MUST NOT expose the signing secret, a full token on rejection, or personal data; a rejection reason MUST NOT reveal more than the reason.
 - **QRV-016** (FR-43): The signing secret MUST be configuration, not code; a development default is allowed outside production and MUST be refused when the environment is production.
 - **QRV-017** (Q4): The decision for a validation MUST complete within 1 s for 95% of requests under the normal load (illustrative target; verified by feature 015, otherwise recorded as `not measured`).
+- **QRV-018** (FR-46, FR-43, AUTH-009; added 2026-12-09 by feature 013's visibility check, AUD-010): A passenger MUST be able to list, newest first and in pages, the validations recorded for a ticket they own, with the time (UTC and Europe/Lisbon), the kind, the outcome, the reason of a rejection and the bus. The list MUST NOT carry the validator, an account, a token or any other passenger's data. Another account's ticket, a missing one and a malformed id MUST all be `404`, so the answer does not tell a stranger's ticket from none. Only a passenger reaches the route; operators, administrators and devices are refused as the access matrix says. Rows with no ticket (`invalid`, `unknown`) belong to nobody and MUST NOT be listed.
 
 ### Key Entities
 

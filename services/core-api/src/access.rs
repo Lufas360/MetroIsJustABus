@@ -86,6 +86,10 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
     entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
     entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, || get(validation::ticket_qr)),
+    // 007 QRV-018 (FR-46): a passenger's own validations; a new matrix row.
+    entry("GET", "/api/v1/tickets/{id}/validations", PASSENGER, || {
+        get(validation::read::own_ticket_validations)
+    }),
     entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, || delete(passes::cancel_renewal)),
     // Validators (FR-04, FR-24..28)
     entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
@@ -260,6 +264,7 @@ mod tests {
         ("GET", "/api/v1/orders/{id}", "Pa"),
         ("GET", "/api/v1/tickets", "Pa"),
         ("GET", "/api/v1/tickets/{id}/qr", "Pa"),
+        ("GET", "/api/v1/tickets/{id}/validations", "Pa"),
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),
         ("POST", "/api/v1/validations", "Dv(validator)"),
         // 005 network editing: new rows, pending Miguel's review; /admin/schedules removed.
