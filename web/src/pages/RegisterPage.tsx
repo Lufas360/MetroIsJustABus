@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { authApi, AuthRequestError } from '../api/auth'
 import { useAuth } from '../auth/context'
+import { passengerReturnTo } from '../auth/returnTo'
 import { useRetryAfter } from '../auth/useRetryAfter'
 
 function feedback(error: unknown) {
@@ -23,7 +24,7 @@ export default function RegisterPage() {
   const { state, error: sessionError, retry, logout, clearError } = useAuth()
   const navigate = useNavigate()
   const destination = useLocation().state?.returnTo
-  const returnTo = destination === '/tickets' || destination === '/notifications' ? destination : '/account'
+  const returnTo = passengerReturnTo(destination)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')

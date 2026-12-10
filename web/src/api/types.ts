@@ -78,6 +78,14 @@ export interface TripsAnswer {
   trips: ScheduledTrip[]
 }
 
+export type OccupancyLevel = 'low' | 'medium' | 'full'
+
+export interface LiveTripOccupancy {
+  dated_trip_id: string
+  vehicle_id: string
+  occupancy_level: OccupancyLevel | null
+}
+
 export interface VehicleSnapshot {
   vehicle_id: string
   trip_id: string | null

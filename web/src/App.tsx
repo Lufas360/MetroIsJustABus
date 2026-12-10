@@ -6,7 +6,7 @@ import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import NetworkPage from './pages/NetworkPage'
 import JourneyPage from './pages/JourneyPage'
 import AccountPage from './pages/AccountPage'
-import { PassengerTickets } from './pages/TicketPage'
+import { PassengerTickets, PassengerWallet } from './pages/TicketPage'
 import Placeholder from './pages/Placeholder'
 import AuthProvider from './auth/AuthProvider'
 import LoginPage from './pages/LoginPage'
@@ -50,7 +50,6 @@ function AppContent() {
           <NavLink to="/network">Horários</NavLink>
           <NavLink to="/tickets">Bilhetes</NavLink>
           <NavLink to="/account">Conta</NavLink>
-          <NavLink to="/validator">Validador</NavLink>
           <NavLink to="/admin">Admin</NavLink>
         </nav>
       </header>
@@ -59,6 +58,7 @@ function AppContent() {
           <Route path="/" element={<JourneyPage />} />
           <Route path="/map" element={<Suspense fallback={<p className="content-page" role="status">A carregar o mapa…</p>}><MapPage /></Suspense>} />
           <Route path="/notifications" element={<InboxPage />} />
+          <Route path="/notifications/subscriptions" element={<InboxPage subscriptions />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -69,6 +69,8 @@ function AppContent() {
             path="/tickets"
             element={<PassengerTickets />}
           />
+          <Route path="/wallet" element={<PassengerWallet />} />
+          <Route path="/wallet/:ticketId" element={<PassengerWallet />} />
           <Route path="/validator" element={<ValidatorPage />} />
           <Route path="/admin/*" element={<AdminPage sections={adminSections} />} />
           <Route path="*" element={<Placeholder title="Página não encontrada" />} />

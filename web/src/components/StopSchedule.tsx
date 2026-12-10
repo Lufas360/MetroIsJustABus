@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import { useRequest } from '../api/useRequest'
 import type { LineVariant } from '../api/types'
 import Failure from './RequestFailure'
+import { repeatedLisbonOffset } from '../lisbonTime'
 
 const lisbonDateTime = new Intl.DateTimeFormat('pt-PT', {
   timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -41,7 +42,7 @@ export default function StopSchedule({ stopId, lineId, variantId, date, variants
       : data.availability === 'no_service' || trips.length === 0 ? <p>Não há viagens neste percurso e paragem para a data selecionada.</p>
         : <><section className="next-board"><h3>Próximas partidas · {station}</h3>
           {next.length ? <ol>{next.map(({ trip, stop }) => <li key={trip.dated_trip_id + ':' + stop.position}>
-            <time dateTime={stop.expected_at}>{lisbonDateTime.format(new Date(stop.expected_at))}</time>
+            <time dateTime={stop.expected_at}>{lisbonDateTime.format(new Date(stop.expected_at)) + repeatedLisbonOffset(Date.parse(stop.expected_at))}</time>
             <strong>{terminals.get(trip.variant_id)?.name ?? trip.line_id}</strong>
             <small>{trip.timetable_kind === 'derived' ? 'Horário de demonstração' : 'Horário programado'}</small>
           </li>)}</ol> : <p>Já não há partidas previstas para esta data de serviço.</p>}</section>
@@ -52,9 +53,9 @@ export default function StopSchedule({ stopId, lineId, variantId, date, variants
           <ul aria-label="Passagens previstas">{trips.flatMap((trip) => trip.stop_times.filter((stop) => stop.stop_id === stopId).map((stop) =>
             <li key={`${trip.dated_trip_id}-${stop.position}`}>
               Chegada: {stop.arrival_at != null
-                ? <time dateTime={stop.arrival_at}>{lisbonDateTime.format(new Date(stop.arrival_at))}</time>
+                ? <time dateTime={stop.arrival_at}>{lisbonDateTime.format(new Date(stop.arrival_at)) + repeatedLisbonOffset(Date.parse(stop.arrival_at))}</time>
                 : 'não disponível'}
-              {' · Saída: '}<time dateTime={stop.expected_at}>{lisbonDateTime.format(new Date(stop.expected_at))}</time>
+              {' · Saída: '}<time dateTime={stop.expected_at}>{lisbonDateTime.format(new Date(stop.expected_at)) + repeatedLisbonOffset(Date.parse(stop.expected_at))}</time>
               {' · '}{trip.timetable_kind === 'derived' ? 'Derivado para demonstração' : 'Oficial'}
             </li>))}</ul>
           </details>

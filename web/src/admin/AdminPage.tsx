@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type FormEvent } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
+import PasswordVisibility from '../components/PasswordVisibility'
+import ValidatorPage from '../validator/ValidatorPage'
 import MapPage from '../pages/MapPage'
 import { AdminApiError, createAdminRequest, login, type AdminRequest, type Session } from './api'
 import DevicesPage from './devices/DevicesPage'
@@ -35,6 +37,7 @@ function StaffShell({ session, sections, onEnd }: {
   const routes: AdminSection[] = [
     { path: '', label: 'Frota', minimumRole: 'staff', Page: Fleet },
     ...sections,
+    { path: 'validator', label: 'Validador', minimumRole: 'staff', Page: ValidatorPage },
   ]
   const request = useMemo<AdminRequest>(() => (path, options) => {
     const controller = active.current
@@ -95,6 +98,7 @@ function AccessDenied() {
 function SignIn({ expired, onLogin }: { expired: boolean; onLogin: (session: Session) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef<AbortController | null>(null)
@@ -106,6 +110,7 @@ function SignIn({ expired, onLogin }: { expired: boolean; onLogin: (session: Ses
     const controller = new AbortController()
     pending.current = controller
     setBusy(true)
+    setVisible(false)
     setError('')
     try {
       const session = await login(email, password, controller.signal)
@@ -134,7 +139,12 @@ function SignIn({ expired, onLogin }: { expired: boolean; onLogin: (session: Ses
     <h1>Entrar na operação</h1>
     <p>Acesso reservado a operadores e administradores.</p>
     <label>Email<input type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} /></label>
-    <label>Palavra-passe<input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></label>
+    <label htmlFor="admin-password">Palavra-passe</label>
+    <div className="auth-password-field">
+      <input id="admin-password" type={visible ? 'text' : 'password'} autoComplete="current-password"
+        required value={password} onChange={event => setPassword(event.target.value)} />
+      <PasswordVisibility inputId="admin-password" visible={visible} disabled={busy} onToggle={() => setVisible(!visible)} />
+    </div>
     {(error || expired) && <p role="alert">{error || 'A sessão expirou. Entre novamente.'}</p>}
     <button disabled={busy}>{busy ? 'A entrar…' : 'Entrar'}</button>
   </form></section>
