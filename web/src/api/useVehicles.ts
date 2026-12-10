@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './client'
-import type { VehicleSnapshot } from './types'
+import type { LiveTripOccupancy, VehicleSnapshot } from './types'
 
 function isVehicle(value: unknown): value is VehicleSnapshot {
   if (!value || typeof value !== 'object') return false
@@ -13,7 +13,31 @@ function isVehicle(value: unknown): value is VehicleSnapshot {
     && (v.status == null || ['in_service', 'breakdown', 'out_of_service'].includes(v.status))
 }
 
+function readTrip(value: unknown): LiveTripOccupancy | null {
+  if (!value || typeof value !== 'object') return null
+  const trip = value as Partial<LiveTripOccupancy>
+  if (typeof trip.dated_trip_id !== 'string' || typeof trip.vehicle_id !== 'string') return null
+  const level = trip.occupancy_level
+  return {
+    dated_trip_id: trip.dated_trip_id,
+    vehicle_id: trip.vehicle_id,
+    occupancy_level: level === 'low' || level === 'medium' || level === 'full' ? level : null,
+  }
+}
+
+function tripMap(value?: unknown) {
+  const trips = new Map<string, LiveTripOccupancy>()
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const trip = readTrip(item)
+      if (trip) trips.set(trip.dated_trip_id, trip)
+    }
+  }
+  return trips
+}
+
 export function useVehicles() {
+  const [trips, setTrips] = useState(tripMap)
   const [vehicles, setVehicles] = useState<VehicleSnapshot[]>([])
   const [mode, setMode] = useState<'connecting' | 'live' | 'polling'>(() => typeof EventSource === 'undefined' ? 'polling' : 'connecting')
   const [error, setError] = useState<string | null>(null)
@@ -27,6 +51,36 @@ export function useVehicles() {
     let pollTimer: ReturnType<typeof setTimeout> | undefined
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let connectTimer: ReturnType<typeof setTimeout> | undefined
+
+    let tripController: AbortController | undefined
+    let tripTimer: ReturnType<typeof setTimeout> | undefined
+
+    function stopTripPolling() {
+      tripController?.abort()
+      clearTimeout(tripTimer)
+    }
+
+    async function pollTrips() {
+      const requestGeneration = generation
+      const request = new AbortController()
+      tripController = request
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      try {
+        const list = await Promise.race([
+          api.liveTrips(request.signal),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => { request.abort(); reject(new Error('timeout')) }, 10000)
+          }),
+        ])
+        if (active && !live && requestGeneration === generation) setTrips(tripMap(list))
+      } catch {
+        if (active && !live && requestGeneration === generation) setTrips(tripMap())
+      } finally {
+        clearTimeout(timeout)
+        if (tripController === request) tripController = undefined
+        if (active && !live && requestGeneration === generation) tripTimer = setTimeout(pollTrips, 3000)
+      }
+    }
 
     async function poll() {
       if (!active || live) return
@@ -64,6 +118,9 @@ export function useVehicles() {
       generation++
       controller?.abort()
       clearTimeout(pollTimer)
+      stopTripPolling()
+      setTrips(tripMap())
+      void pollTrips()
       setMode('polling')
       void poll()
       clearTimeout(retryTimer)
@@ -90,6 +147,8 @@ export function useVehicles() {
             clearTimeout(pollTimer)
             clearTimeout(connectTimer)
             setVehicles([...new Map(list.map((v) => [v.vehicle_id, v])).values()])
+            stopTripPolling()
+            setTrips(tripMap((data as { trips?: unknown })?.trips))
             setMode('live')
             setError(null)
           } catch { fallback() }
@@ -103,6 +162,26 @@ export function useVehicles() {
               .sort((a, b) => a.vehicle_id.localeCompare(b.vehicle_id)))
           } catch { fallback() }
         })
+        connection.addEventListener('trip', (event) => {
+          if (!active || source !== connection || !snapshotReceived) return
+          try {
+            const trip = readTrip(JSON.parse((event as MessageEvent).data))
+            if (trip) setTrips(previous => new Map(previous).set(trip.dated_trip_id, trip))
+          } catch { /* An invalid trip event does not interrupt position updates. */ }
+        })
+        connection.addEventListener('trip_ended', (event) => {
+          if (!active || source !== connection || !snapshotReceived) return
+          try {
+            const ended = JSON.parse((event as MessageEvent).data) as { dated_trip_id?: unknown } | null
+            const id = ended?.dated_trip_id
+            if (typeof id !== 'string') return
+            setTrips(previous => {
+              const next = new Map(previous)
+              next.delete(id)
+              return next
+            })
+          } catch { /* The next snapshot can replace trip state. */ }
+        })
         // 501, 503, network loss: close even a permanently failed EventSource and
         // retry explicitly. Each reconnection must receive a fresh snapshot.
         connection.onerror = () => { if (source === connection) fallback() }
@@ -110,7 +189,8 @@ export function useVehicles() {
     }
 
     void poll()
-    connect()
+    if (typeof EventSource === 'undefined') void pollTrips()
+    else connect()
     return () => {
       active = false
       generation++
@@ -119,9 +199,10 @@ export function useVehicles() {
       clearTimeout(pollTimer)
       clearTimeout(retryTimer)
       clearTimeout(connectTimer)
+      stopTripPolling()
     }
   }, [])
 
   // The server evaluates position age; the browser clock may be skewed.
-  return { vehicles, mode, error }
+  return { vehicles, trips, mode, error }
 }

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { lisbonCivilTimestamp } from '../../lisbonTime'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -338,4 +339,27 @@ it('preserves explicit offsets and truncates instants at stored microsecond prec
   expect(instantMicros('2026-10-25T01:15:00+01:00')).not.toBe(instantMicros('2026-10-25T01:15:00Z'))
   expect(instantMicros('2026-02-30T12:00:00Z')).toBeNull()
   expect(instantMicros('2026-10-25T01:15:00')).toBeNull()
+})
+
+it('normalizes Lisbon day, month and clock time for the disruption API', () => {
+  expect(lisbonCivilTimestamp('09/12 22:30', '2026')).toBe('2026-12-09T22:30:00Z')
+  expect(lisbonCivilTimestamp('01/07 10:00', '2026')).toBe('2026-07-01T10:00:00+01:00')
+  expect(lisbonCivilTimestamp('1/1/2027 0:05', '2026')).toBe('2027-01-01T00:05:00Z')
+  expect(lisbonCivilTimestamp('31/02 10:00', '2026')).toBeNull()
+  expect(lisbonCivilTimestamp('29/03 01:30', '2026')).toBeNull()
+  expect(lisbonCivilTimestamp('25/10 01:30', '2026')).toBeNull()
+})
+
+it('sends normalized timestamps after entering dates in the admin form', async () => {
+  const submitted = { ...formInput, starts_at: '2026-07-01T10:00:00+01:00', ends_at: '2026-07-01T11:00:00+01:00' }
+  const request = requests((_path, options) => options?.method === 'POST'
+    ? { ...original, ...submitted, origin: 'operator', source: 'operator' }
+    : staffList())
+  open(request)
+  fillCreate()
+  input('Starts at', '01/07/2026 10:00')
+  input('Ends at (optional)', '01/07/2026 11:00')
+  click('Create disruption')
+  await screen.findByText('Disruption confirmed.')
+  expect(request.mock.calls.find(([, options]) => options?.method === 'POST')?.[1]?.body).toEqual(submitted)
 })

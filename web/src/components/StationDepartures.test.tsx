@@ -31,3 +31,28 @@ it('shows a previous service day departure after midnight, excluding terminating
   expect(screen.getByText('00:07')).toBeTruthy()
   expect(screen.getByRole('link', { name: /Ver horário/ }).getAttribute('href')).toBe('/network?line=L&variant=out&stop=a&date=2026-12-04')
 })
+
+it('distinguishes both Lisbon 01:30 departures and preserves their service-date links', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-25T00:00:00Z'))
+  const stop = { id: 'a', name: 'Origem', lines: ['L'], lat: 40, lon: -8 }
+  vi.stubGlobal('fetch', async (path: string) => {
+    const url = new URL(path, 'http://localhost')
+    if (url.pathname.endsWith('/lines/L')) return Response.json({ id: 'L', code: 'L', variants: [
+      { id: 'out', stops: [{ position: 1 }, { position: 2, name: 'Destino' }] },
+    ] })
+    const date = url.searchParams.get('date')
+    return Response.json({ service_date: date, availability: 'service',
+      trips: date === '2026-10-24' ? ['01:30', '00:30'].map((time, index) => ({
+        dated_trip_id: 'trip-' + index, line_id: 'L', variant_id: 'out',
+        stop_times: [{ stop_id: 'a', position: 1, expected_at: '2026-10-25T' + time + ':00Z' }],
+      })) : [],
+    })
+  })
+  render(<StationDepartures stops={[stop]} />)
+  fireEvent.change(screen.getByLabelText('Paragem de partida'), { target: { value: 'a' } })
+  expect((await screen.findByRole('list')).textContent).toContain('01:30 UTC+01:00')
+  expect(screen.getByRole('list').textContent).toContain('01:30 UTC+00:00')
+  expect(screen.getAllByRole('link', { name: /Ver horário/ }).map(link => link.getAttribute('href')))
+    .toEqual(Array(2).fill('/network?line=L&variant=out&stop=a&date=2026-10-24'))
+})
