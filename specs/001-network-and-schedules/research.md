@@ -224,10 +224,13 @@ The team approved the NeTEx as the timetable source (ASM-25).
 
 ## R15. Line colours (ASM-15)
 
-- **Decision**: adopt the NeTEx colours through the snapshot: S1 `#0080FF`, S2 `#FF0000`, U1 `#2B6CC4`,
-  U2 `#FF5349`, U3 `#00FF40`. `LineSummary` does not change.
-- **Open for André**: whether these colours work on the map, because S1 and U1, and S2 and U2, are
-  similar.
+- **Decision**: use a project palette based on the [Metrovalencia GTFS colour values](https://www.metrovalencia.es/google_transit_feed/google_transit.zip).
+  André selected the mapping with Simão's approval on 2026-12-06. The five lines share corridors, so
+  the two suburban lines keep distinct blue and red colours and the urban lines use yellow, teal and lilac.
+- **Palette**: S1 `#014A99`, S2 `#CE142B`, U1 `#FEC601`, U2 `#008F71`, U3 `#8884BF`.
+- **Source of truth**: `line_colours` in `data/network/build-config.json` overrides the NeTEx
+  colour when rebuilding the snapshot. Lines without an override use their NeTEx colour.
+  The API and staff editor read the loaded snapshot values through the existing colour fields.
 
 ## R16. Scaffold tables
 
@@ -244,7 +247,8 @@ The team approved the NeTEx as the timetable source (ASM-25).
 ## R18. Dependence on the NeTEx
 
 The team approved the NeTEx (ASM-25), so no fallback is planned. Besides stop order, trips and times,
-the area (R6), the line colours (R15), `direction` and the source trip number (R7) also come from it.
+the area (R6), `direction` and the source trip number (R7) also come from it. R15 defines the
+project palette and the NeTEx colour fallback.
 
 ## R19. Timeouts, retries and recovery (NET-025, NET-026, constitution IV)
 

@@ -59,6 +59,25 @@ class GeometryTest(unittest.TestCase):
     def test_a_line_colour_gets_a_leading_hash(self):
         self.assertEqual(Build(self).snapshot["lines"][0]["color"], "#0080FF")
 
+    def test_configured_colours_override_netex_without_changing_other_lines(self):
+        config = builders.default_config()
+        config["line_colours"] = {"S1": "#014A99"}
+        build = Build(self, config=config)
+        self.assertEqual(build.status, 0, build.errors)
+        self.assertEqual(
+            {line["id"]: line["color"] for line in build.snapshot["lines"]},
+            {"S1": "#014A99", "U1": "#2B6CC4"},
+        )
+
+    def test_embedded_snapshot_uses_the_configured_palette(self):
+        config = json.loads((ROOT / "data/network/build-config.json").read_text(encoding="utf-8"))
+        path = ROOT / "services/core-api/data/network/snapshot.json"
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {line["id"]: line["color"] for line in snapshot["lines"]},
+            config["line_colours"],
+        )
+
     def test_ways_join_in_either_orientation_into_one_shape(self):
         build = Build(self)
         shape = build.variant("S1-alpha-delta")["shape"]
