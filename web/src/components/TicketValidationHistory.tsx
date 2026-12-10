@@ -5,7 +5,7 @@ import { ApiRequestError } from '../api/client'
 import { loadTicketValidations, type ValidationItem } from '../api/ticketValidations'
 
 const reasons: Record<string, string> = {
-  expired: 'Bilhete expirado', used: 'Bilhete já usado', voided: 'Bilhete anulado',
+  expired: 'Bilhete expirado', used: 'Bilhete anulado',
   invalid: 'Código inválido', unknown: 'Bilhete desconhecido',
 }
 
