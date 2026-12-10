@@ -49,4 +49,4 @@ Deliver US1 as the MVP. Validate and commit each story as a focused change. Comp
 - T007 passed a Chrome cancellation and close/refresh scenario using the real Compose APIs. The real diversion and request timeout scenarios remain open.
 - T008 covers authenticated transport, 401/404/503, later-page retry, de-duplication and the repeated Lisbon hour. Delayed requests during a ticket or account switch still need dedicated history UI coverage.
 - T011 passed the owner history, accepted validator event and QR browser flow with real Compose APIs and the owner/foreign/missing/malformed/unauthenticated API checks. Full two-account browser acceptance remains open.
-- T012 remains open for the final acceptance and independent review. See `docs/evidence/ai-log.csv` for the checks executed.
+- T012 remains open for the final acceptance and independent review. Two PostgreSQL-dependent process tests returned 503 in the verification container. See `docs/evidence/ai-log.csv` for the checks executed.
