@@ -3,11 +3,13 @@ import { useAuth } from '../auth/context'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRequest } from '../api/useRequest'
 import RequestFailure from '../components/RequestFailure'
+import TicketQrCode from '../components/TicketQrCode'
 
 const methods = {
   approve: { name: 'Aprovação imediata', card: '4242424242424242' },
   decline: { name: 'Pagamento recusado', card: '4000000000000002' },
   slow: { name: 'Aprovação demorada', card: '4000000000003063' },
+  lost: { name: 'Resposta perdida (reconciliação)', card: '4000000000009995' },
   timeout: { name: 'Sem resposta', card: '4000000000000119' },
 }
 type Method = keyof typeof methods
@@ -202,6 +204,7 @@ export function WalletPage(props: { token: string; owner: string; ticketId?: str
 
 function WalletSession({ token, ticketId }: { token: string; ticketId?: string }) {
   const [walletPage, setWalletPage] = useState(0)
+  const [openQrId, setOpenQrId] = useState<string | null>(ticketId ?? null)
   const [cancelNotice, setCancelNotice] = useState('')
   const [unresolved, setUnresolved] = useState<Cancellation | null>(null)
   const [working, setWorking] = useState(false)
@@ -282,7 +285,12 @@ function WalletSession({ token, ticketId }: { token: string; ticketId?: string }
           {ticket.ticket_type_id === 'monthly-pass' && ticket.renewal?.enabled && ticket.renewal.status !== 'expired'
             && <button disabled={working || unresolved?.id === ticket.ticket_id}
               onClick={() => void reconcile({ id: ticket.ticket_id, confirmed: false }, true)}>Cancelar renovação</button>}
-          <small>Ref. {ticket.ticket_id}</small></li>)}</ul>
+          <button type="button" className="wallet-qr-toggle"
+            onClick={() => setOpenQrId(current => current === ticket.ticket_id ? null : ticket.ticket_id)}>
+            {openQrId === ticket.ticket_id ? 'Ocultar código QR' : 'Mostrar código QR'}
+          </button>
+          <small>Ref. {ticket.ticket_id}</small>
+          {openQrId === ticket.ticket_id && <TicketQrCode ticketId={ticket.ticket_id} token={token} />}</li>)}</ul>
         {!ticketId && pageCount > 1 && <div className="wallet-pagination" role="group" aria-label="Páginas dos bilhetes">
           <button type="button" disabled={page === 0} onClick={() => setWalletPage(page - 1)}>Anterior</button>
           <span role="status">{page + 1} de {pageCount}</span>
