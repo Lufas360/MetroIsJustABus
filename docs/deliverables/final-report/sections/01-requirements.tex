@@ -1,2 +1,84 @@
 \section{Problem Analysis and Requirements Engineering}\label{sec:requirements}
-\textit{[TODO: Summarise the stakeholder and Coimbra Metrobus domain analysis, ambiguities \texttt{AMB-01}--\texttt{AMB-17}, decisions \texttt{D-01}--\texttt{D-22}, assumptions \texttt{A-01}--\texttt{A-06}, and the final \texttt{FR-01}--\texttt{FR-47}, \texttt{NFR-01}--\texttt{NFR-13} and \texttt{PROC-01} requirements. Primary repository sources: \texttt{docs/requirements.md}, \texttt{docs/deliverables/build-m1.js}, \texttt{docs/evidence/netex-arrival-departure-audit.md} and \texttt{.specify/memory/constitution.md}.]}
+
+\subsection{Problem and Domain}
+The challenge is to build a distributed system for an urban bus network and its passenger services. We modelled it on the Coimbra Metrobus (\emph{Sistema de Mobilidade do Mondego}), operated by Metro Mondego: five lines (Suburbano~1/2, Urbano~1/2/3), 18 route variants and 36 served stops. Alto de São João is left out because the official timetable shows it without service (\texttt{ASM-20}). Passengers follow live buses, buy virtual QR tickets, validate them on board and receive notifications. Simulated buses report position, stop events and passenger counts.
+
+The actors are the passenger, operator, administrator, bus (device), validator (device) and the teaching staff. Network data comes from OpenStreetMap (stops and route shapes) and the Metro Mondego NeTEx dataset (stop order, trips, times), checked against the official timetable PDFs (\texttt{D-15}, \texttt{FR-01.5}).
+
+\subsection{Elicitation Process}
+Elicitation was agent-assisted and human-decided:
+\begin{itemize}
+\item \textbf{2026-10-06:} Codex read the challenge description and produced a first inventory (\texttt{FR-01}--\texttt{FR-08}, \texttt{NFR-01}--\texttt{NFR-07}, \texttt{PROC-01}) plus open questions.
+\item \textbf{2026-10-16:} Claude Code analysed the challenge section by section, interviewed the team one decision at a time and wrote \texttt{docs/requirements.md}.
+\item \textbf{2026-10-19 to 10-27:} answers to the open questions Q1--Q5 became decisions \texttt{D-15}--\texttt{D-18}, new requirements and assumption \texttt{A-06}.
+\end{itemize}
+
+This produced 17 ambiguities (\texttt{AMB-01}--\texttt{AMB-17}: 8 missing items, 7 ambiguities, 2 inconsistencies), 22 decisions (\texttt{D-01}--\texttt{D-22}) and 6 assumptions (\texttt{A-01}--\texttt{A-06}). Decisions \texttt{D-19}--\texttt{D-22} (feature \texttt{008}) are still marked \emph{Proposed}, not approved. The team overrode the agent in 7 recorded places, for example choosing the real Metrobus network over a few SMTUC lines, and in-app-only notifications. Table~\ref{tab:amb} lists the most important ambiguities.
+
+\begin{table}
+\centering
+\caption{Key ambiguities and how they were resolved.}\label{tab:amb}
+\begin{tabularx}{\textwidth}{lXl}
+\toprule
+ID & Problem in the challenge & Resolution \\
+\midrule
+\texttt{AMB-01} & No ticket types, prices or validity & \texttt{D-02}, \texttt{D-17}, \texttt{FR-18} \\
+\texttt{AMB-02} & Payment not mentioned & \texttt{D-04}, mock payment \\
+\texttt{AMB-04} & No source for delays and disruptions & \texttt{D-01}, \texttt{D-07}, \texttt{FR-14} \\
+\texttt{AMB-05} & How validations ``may affect'' occupancy & \texttt{D-06}, door sensors only \\
+\texttt{AMB-12} & No network data provided & \texttt{D-10}, \texttt{D-15} \\
+\texttt{AMB-13} & No performance targets & \texttt{D-18}, \texttt{NFR-12}, \texttt{NFR-13} \\
+\texttt{AMB-14} & Core backend required, but one REST backend ``not enough'' & \texttt{D-12}, ADR~0002, \texttt{A-06} \\
+\texttt{AMB-15} & Constitution enforced capacity, \texttt{D-06} made it advisory & \texttt{D-14}, constitution v1.1.0 \\
+\texttt{AMB-16} & Validation during outages, no duplicates & \texttt{D-09}, \texttt{FR-25}, \texttt{FR-26} \\
+\texttt{AMB-11} & Precedence between disruptions & \texttt{FR-14}; overlaps still open \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Requirement Catalogue}
+\texttt{docs/requirements.md} is the single source of truth. It holds 52 functional IDs (8 from the challenge, 5 dotted \texttt{FR-01.x} and 39 refined \texttt{FR-09}--\texttt{FR-47}), 13 non-functional requirements and one process requirement (\texttt{PROC-01}, AI evidence). Table~\ref{tab:fr} groups the functional ones.
+
+\begin{table}
+\centering
+\caption{Functional requirements by area.}\label{tab:fr}
+\begin{tabular}{lll}
+\toprule
+Area & IDs & Refines \\
+\midrule
+Network and map & \texttt{FR-01.1}--\texttt{FR-01.5} & \texttt{FR-01} \\
+Bus telemetry and delays & \texttt{FR-09}--\texttt{FR-17} & \texttt{FR-02}, \texttt{FR-05} \\
+Tickets, payment, validation & \texttt{FR-18}--\texttt{FR-28} & \texttt{FR-03}, \texttt{FR-04} \\
+Occupancy & \texttt{FR-29}--\texttt{FR-31}, \texttt{FR-47} & \texttt{FR-05} \\
+Notifications & \texttt{FR-32}--\texttt{FR-35} & \texttt{FR-06}, \texttt{FR-07} \\
+Staff and administration & \texttt{FR-36}--\texttt{FR-41}, \texttt{FR-44}--\texttt{FR-46} & \texttt{FR-08} \\
+Accounts and security & \texttt{FR-42}, \texttt{FR-43} & \texttt{FR-06} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The non-functional requirements that shaped the design most are:
+\begin{itemize}
+\item \texttt{NFR-01}/\texttt{NFR-08}: six independently deployable components plus PostgreSQL and NATS.
+\item \texttt{NFR-03}/\texttt{NFR-09}: timeouts, retries and duplicates handled consistently, using NATS JetStream with a transactional outbox.
+\item \texttt{NFR-05}--\texttt{NFR-07}: versioned artifacts through gates, separate environments, rollback.
+\item \texttt{NFR-10}: browsing and validation keep working while notifications, telemetry or payment are down.
+\item \texttt{NFR-11}: times stored in UTC and shown in Europe/Lisbon.
+\item \texttt{NFR-12}: with 100 passengers and 35 buses reporting every 5\,s, positions at most 10\,s old, p95 validation $\leq$1\,s, reads $\leq$500\,ms, purchases $\leq$3\,s.
+\item \texttt{NFR-13}: no domain event lost across a restart; a killed service recovers within 60\,s.
+\end{itemize}
+
+\subsection{Assumptions and Data Audit}
+\begin{itemize}
+\item \texttt{A-01}: network data is a dated snapshot of a network still changing.
+\item \texttt{A-02}: one timezone, with demo timetables dense enough for a 10-minute demo.
+\item \texttt{A-03}: prices are illustrative; intermodal tickets are out of scope.
+\item \texttt{A-04}: losing a GPS ping is acceptable, losing a domain event is not.
+\item \texttt{A-05}: business history is never deleted.
+\item \texttt{A-06}: JetStream with an outbox satisfies the asynchronous boundary (confirmed 2026-10-27).
+\end{itemize}
+
+An audit of the archived NeTEx file checked 979 journeys and 15\,676 passing times. Arrival and departure times were equal in every case, so importing only departure times loses nothing for this source version. The audit is in \path{docs/evidence/}.
+
+\subsection{Keeping Requirements Honest}
+Constitution Principle~II requires every behaviour change to cite an \texttt{FR}, \texttt{NFR} or \texttt{PROC} ID and to come with validation. Proposals are never treated as confirmed decisions; answers are recorded with source, date and owner. Unimplemented routes return \texttt{501} and name their requirement (Principle~III), so the running system itself shows what is not built yet.

@@ -4,7 +4,7 @@ Every change to \texttt{MetroIsJustABus} goes through a single GitHub Actions wo
 
 \subsection{Branching and Promotion Model}\label{sec:cicd-branching}
 
-Early in the project the repository was trunk-based: every pull request merged straight into \texttt{main}, deployed staging, and then waited for manual approval to deploy production. On 4~December 2026 we switched to a two-branch promotion model (\texttt{develop} $\rightarrow$ \texttt{main}, ADR~0005) so integrated work can accumulate and run on staging without moving \texttt{main} ahead of what is live in production.
+The repository uses a two-branch promotion model (\texttt{develop} $\rightarrow$ \texttt{main}, ADR~0005). Integrated work accumulates and runs on staging from \texttt{develop}, while \texttt{main} only receives releases promoted from \texttt{develop} for production.
 
 Feature pull requests target \texttt{develop}. A push to \texttt{develop} runs the full validation suite, packages the tested container images once, deploys them to the staging VM with blue-green, and runs non-destructive system tests against the live staging stack. Releases reach \texttt{main} only through a release pull request from \texttt{develop}, merged with a merge commit. Pushing to \texttt{main} reruns the checks and then pauses at the GitHub \texttt{production} environment until a collaborator other than the person who triggered the run approves the release.
 
@@ -20,7 +20,7 @@ Once \textit{Rust checks} and \textit{Web checks} pass, \textit{Container checks
 
 The final stage deploys to the environment's self-hosted runner (\texttt{metro-dev} or \texttt{metro-prod}) inside a non-cancelling per-environment concurrency group so two deploys can't interleave. On pushes to \texttt{develop}, \textit{Deploy development} runs the blue-green switch and then executes the non-destructive staging acceptance suites (\texttt{network\_e2e.py} and \texttt{auth\_e2e.py}) against the live staging VM. On pushes to \texttt{main}, \textit{Deploy production} waits for manual approval and then promotes the exact staging-validated artifact.
 
-There was one honest gap in the workflow graph across the measured runs. Both \texttt{deploy-development} and \texttt{deploy-production} declared \texttt{needs: [checks, containers]}, omitting \texttt{security}. On two of the three failed pushes to \texttt{develop} (runs \texttt{48147426489} on \texttt{4ec4908} and \texttt{48144630249} on \texttt{d318add}), \textit{Security checks} failed while \textit{Rust checks}, \textit{Web checks}, \textit{Container checks}, and \textit{Deploy development} all passed, so staging still received those two builds. Production was partially shielded from this gap because the promotion resolver requires the \texttt{develop} run's overall conclusion to be \texttt{success}, which a failed security job prevents. After spotting this in our run-history audit, we updated both deploy jobs to \texttt{needs: [security, checks, containers]} so a failing audit or secret scan blocks staging as well.
+Both deploy jobs declare \texttt{needs: [security, checks, containers]}, so a failing secret scan, dependency audit, test or container check blocks staging and production alike. The production promotion resolver also requires the \texttt{develop} run's overall conclusion to be \texttt{success}.
 
 \subsection{Build-Once Packaging, Promotion, and Runner Security}\label{sec:cicd-promotion}
 

@@ -1,2 +1,46 @@
 \section{Testing and Verification Strategy}\label{sec:testing}
-\textit{[TODO: Detail the multi-layer verification pyramid (static analysis, security scans, Rust/\texttt{sqlx} and Vitest unit tests, contract/process integration suites, containerised E2E/outage scripts and Feature 015 failure/load tests) plus how AI-generated artefacts were validated. Primary repository sources: \texttt{.github/workflows/ci.yml}, \texttt{tests/*}, \texttt{scripts/*}, \texttt{specs/015-failure-and-load-tests/*} and \texttt{README.md}.]}
+
+Constitution Principle~IV makes failure-aware testing non-negotiable: tests must cover concurrency, idempotency, timeouts, outages and recovery, not only the happy path. We verify in layers, from cheap static checks to full container runs. Section~\ref{sec:metrics} (Table~\ref{tab:ci-tests}) reports the test counts.
+
+\subsection{Verification Layers}
+\begin{enumerate}
+\item \textbf{Static analysis.} \texttt{cargo fmt --check}, \texttt{cargo clippy -D warnings}, \texttt{cargo doc} with warnings as errors, and \texttt{unsafe\_code = "forbid"}. On the web side, ESLint and the TypeScript compiler.
+\item \textbf{Security scans.} \texttt{gitleaks} over the full Git history, \texttt{cargo audit} (RustSec) and \texttt{npm audit --audit-level=high}. The 5 ignored advisories each carry a written reason. Dependabot opens weekly update PRs against \texttt{develop}.
+\item \textbf{Rust unit and integration tests.} Plain unit tests, Tokio async tests and \texttt{\#[sqlx::test]} tests, each of which gets a throwaway database on a real PostgreSQL~17 server. Contract tests in \texttt{crates/contracts/tests} check every shared payload. A JetStream retention test runs against a real NATS~2.11 container.
+\item \textbf{Web tests.} Vitest component and client tests, then a production build.
+\item \textbf{Process tests} (\texttt{tests/}). Python tests start the real service binaries and check HTTP contracts and failure isolation. Others test the deployment tooling with a fake container runtime: blue-green rollback, packaging, promotion of the tested build, and the payment-mock ledger surviving a restart.
+\item \textbf{Container end-to-end suites} (\texttt{scripts/}). Standard-library Python scripts that use only published contracts against the full Compose stack. Exit code 0 means passed, 1 failed and 2 unverified.
+\end{enumerate}
+
+\subsection{Container End-to-End Suites}
+The \texttt{containers} CI job runs these on every pull request:
+\begin{itemize}
+\item \texttt{smoke.py}: every service, plus the full paths nginx$\rightarrow$core$\rightarrow$PostgreSQL and simulator$\rightarrow$gateway$\rightarrow$NATS$\rightarrow$core.
+\item \texttt{auth\_e2e.py}: each role can use only its own routes (\texttt{403} elsewhere).
+\item \texttt{telemetry\_auth\_e2e.py}: device key revocation reaches the gateway.
+\item \texttt{simulator\_e2e.py --outages}: simulator controls, restart, and a bus offline for over 30\,s.
+\item \texttt{provision\_e2e.py}: provisioning twice keeps data and owners (\texttt{NFR-07}).
+\item \texttt{network\_e2e.py}: schedules and maps, including recovery after PostgreSQL returns.
+\item \textbf{\texttt{NFR-10} outage step:} CI stops notifications, the simulator, the gateway, NATS and the payment mock, checks that browsing still works, restarts them and runs the smoke test again.
+\end{itemize}
+Feature suites for live tracking, disruptions, purchase, validation, passes, occupancy and audit (for example \texttt{purchase\_e2e.py}, which covers timeouts, lost responses and a NATS outage) exist but run manually.
+
+\subsection{Failure and Load Tests (Feature 015)}
+Feature \texttt{015} targets \texttt{NFR-10}, \texttt{NFR-12} and \texttt{NFR-13}:
+\begin{itemize}
+\item \textbf{Outage matrix:} notifications, telemetry (gateway and simulator) and payment are stopped one at a time; trip reads and ticket validation must keep working.
+\item \textbf{Restart matrix:} each of the six services plus PostgreSQL and NATS is killed and must pass a functional check within 60\,s. A synthetic disruption is traced from the core outbox to the passenger's inbox, and a replay must not create a duplicate.
+\item \textbf{Load:} 100 closed-loop workers with a fixed 50/25/25 mix of reads, validations and purchases and 35 buses every 5\,s; 1\,min warm-up and a 5\,min measured window.
+\item \textbf{Pass criteria:} p95 validation $\leq$1\,s, reads $\leq$500\,ms, purchases $\leq$3\,s, position age $\leq$10\,s, at most 1\,\% failed operations, and at least 1\,000 samples per operation (otherwise \emph{unverified}).
+\end{itemize}
+Each run writes one JSON report with every check's expected and observed value. The runners refuse remote Docker contexts and shared volumes, so they never touch staging data. The suite runs manually, not as a CI gate. It passed once in an isolated local Compose project on Windows Docker Desktop at the full \texttt{NFR-12} load, but no JSON report was archived, and those local latencies do not carry over to the 2-vCPU staging and production VMs, so this report makes no \texttt{NFR-12} claim for them (Section~\ref{sec:metrics}).
+
+\subsection{Validating AI-Generated Work}
+Principle~V says AI output must be checked by real tools and by a human before it is accepted. In practice:
+\begin{itemize}
+\item \textbf{Same gates for everyone.} AI-written code passes exactly the CI gates above; nothing is merged on the agent's own claim.
+\item \textbf{Tests first.} For risky logic, agents often wrote failing tests first; the log records several ``tests written first'' entries.
+\item \textbf{Spec checks before code.} \texttt{/speckit-analyze} passes found contract and test gaps before implementation (Section~\ref{sec:agentic}).
+\item \textbf{Mutation testing.} Run manually to check that the tests actually catch faults. On feature \texttt{001}, 23 of 75 hand-applied mutations survived at first; after 14 new tests all 75 were caught. \texttt{cargo-mutants} was used on disruptions and occupancy.
+\item \textbf{Human review and honest logging.} Every pull request needs a reviewer. Each task's checks, failures and fixes go into \texttt{ai-log.csv}, and a check that could not run is logged as unverified, never as passed.
+\end{itemize}

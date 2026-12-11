@@ -1,2 +1,69 @@
 \section{System Design and Architecture}\label{sec:design}
-\textit{[TODO: Document the distributed component architecture, domain and relational data models, synchronous/asynchronous interfaces (HTTP, NATS JetStream outbox, SSE), consistency and failure-handling patterns, and ADRs \texttt{0001}--\texttt{0005}. Primary repository sources: \texttt{docs/project-start.md}, \texttt{docs/adr/0001-workspace-and-service-boundaries.md} through \texttt{0005-develop-and-main-branches.md}, \texttt{specs/*/data-model.md}, \texttt{specs/*/contracts/*} and \texttt{README.md}.]}
+
+\subsection{Components}
+The system has six independently deployable components (\texttt{NFR-01}, \texttt{NFR-08}), shown in Table~\ref{tab:components}. The five backend services form one Rust Cargo workspace (edition 2024, Axum~0.8, Tokio, SQLx~0.8, \texttt{async-nats}, \texttt{unsafe\_code = "forbid"}). Two shared crates keep them consistent:
+\begin{itemize}
+\item \texttt{crates/platform}: server bootstrap, health probes, tracing, database and NATS helpers, and the shared authentication verifier.
+\item \texttt{crates/contracts}: the event envelope, subject names and cross-service types (\texttt{NFR-02}).
+\end{itemize}
+
+\begin{table}
+\centering
+\caption{Deployable components (\texttt{compose.yaml}).}\label{tab:components}
+\begin{tabularx}{\textwidth}{lrlX}
+\toprule
+Component & Port & Database & Responsibility \\
+\midrule
+\texttt{core-api} & 8080 & \texttt{core} & Network, schedules, disruptions, accounts, orders, tickets, validation, passes, occupancy, audit; outbox relay \\
+\texttt{notifications} & 8081 & \texttt{notifications} & Subscriptions, event matching, in-app inbox, SSE delivery \\
+\texttt{passenger-web} & 8082 & -- & React/Vite/TypeScript SPA behind nginx; passenger, staff and validator pages by role \\
+\texttt{telemetry-gateway} & 8083 & -- & Authenticates buses, validates telemetry, publishes to JetStream \\
+\texttt{bus-simulator} & 8084 & \texttt{simulator} & Drives buses along real shapes; fault injection API \\
+\texttt{payment-mock} & 8085 & \texttt{payment\_mock} & Idempotent virtual charges with test cards \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Infrastructure is one PostgreSQL~17 server with \emph{one database per owning service}, and NATS~2.11 with JetStream. All application containers run read-only, with all Linux capabilities dropped.
+
+\subsection{Architecture Decisions}
+\begin{itemize}
+\item \textbf{ADR 0001} (superseded): one repository and workspace, with notifications as a separate process.
+\item \textbf{ADR 0002}: Rust services, React SPA, JetStream events with a transactional outbox, one database per service.
+\item \textbf{ADR 0003}: HS256 JWTs (1\,h) for users with roles passenger, operator and admin; hashed device keys for buses and validators; a service token for internal calls; production refuses to start with development secrets.
+\item \textbf{ADR 0004}: blue-green deployment on each host (Section~\ref{sec:deployment}).
+\item \textbf{ADR 0005}: \texttt{develop} deploys staging; \texttt{main} promotes the same tested build to production.
+\end{itemize}
+\subsection{Data Model}
+Each service owns its tables, and no service reads another's database. The \texttt{core} database is grouped by feature:
+\begin{itemize}\raggedright
+\item \textbf{Network:} \texttt{lines}, \texttt{stops}, \texttt{line\_shapes}, \texttt{route\_variants}, \texttt{timetables}, \texttt{planned\_trips}, \texttt{stop\_times}, \texttt{network\_edits}.
+\item \textbf{Accounts and devices:} \texttt{accounts}, \texttt{devices}, \texttt{device\_keys}.
+\item \textbf{Tickets:} \texttt{ticket\_types}, \texttt{orders}, \texttt{tickets}, \texttt{validations} (append-only), \texttt{pass\_renewals}, \texttt{renewal\_attempts}.
+\item \textbf{Live operation:} \texttt{vehicle\_live}, \texttt{telemetry\_inbox}, \texttt{stop\_events}, \texttt{live\_trips}, \texttt{trip\_delay\_log}, \texttt{passenger\_counts}, \texttt{trip\_occupancy}.
+\item \textbf{Disruptions:} \texttt{disruptions}, \texttt{disruption\_scopes}, \texttt{disruption\_changes}.
+\item \textbf{Cross-cutting:} \texttt{outbox} and \texttt{audit\_log} (append-only through triggers).
+\end{itemize}
+The \texttt{notifications} database holds \texttt{subscriptions}, the \texttt{notifications} inbox and \texttt{processed\_events}. The payment mock keys \texttt{payment\_requests} by the idempotency key.
+
+\subsection{Interfaces}
+\textbf{Synchronous HTTP/JSON.} Users send a Bearer JWT, devices send \texttt{X-Device-Key}, and services send \texttt{X-Service-Token}. Every route is declared in one access matrix (\texttt{specs/002-auth-roles-devices}). Calls that change state carry an \texttt{Idempotency-Key}: for an order it becomes both the order id and the payment charge key.
+
+\textbf{Asynchronous events (\texttt{NFR-09}).} JetStream has two streams:
+\begin{itemize}
+\item \texttt{TELEMETRY} (\texttt{telemetry.v1.<kind>.<vehicle>}, where the kind is \texttt{position}, \texttt{stop}, \texttt{passenger\_count} or \texttt{status}), published directly by the gateway. Positions expire after 24\,h; a 120\,s duplicate window drops repeats.
+\item \texttt{CORE} (\texttt{core.v1.disruption.changed}, \texttt{ticket.issued}, \texttt{ticket.validated}, \texttt{pass.renewal}), published only through the outbox and kept for 30 days.
+\end{itemize}
+Every event uses one envelope: \texttt{event\_id}, \texttt{event\_type}, \texttt{schema\_version}, \texttt{occurred\_at}, \texttt{data}.
+
+\textbf{Server-Sent Events.} \texttt{core-api} streams live bus positions and trips (\texttt{/api/v1/live}), and \texttt{notifications} streams new inbox items. Live state is shared across instances with PostgreSQL \texttt{pg\_notify}.
+
+\subsection{Consistency and Failure Handling}
+\begin{itemize}\raggedright
+\item \textbf{Transactional outbox:} the event row is written in the same transaction as the domain change. The relay claims rows with \texttt{FOR UPDATE SKIP LOCKED} and publishes with \texttt{Nats-Msg-Id} = event id, so a re-publish after a crash is deduplicated by JetStream.
+\item \textbf{Idempotent consumers:} consumers acknowledge only after success. \texttt{notifications} records each event in \texttt{processed\_events} with \texttt{ON CONFLICT DO NOTHING}. The \texttt{core-api} telemetry consumer deduplicates too: \texttt{telemetry\_inbox} is keyed by vehicle and sequence number, and accepts only an envelope id derived from both (UUIDv5); status updates apply only for a higher sequence, and passenger counts are keyed by the inbox event id.
+\item \textbf{Purchase:} payment calls time out after 4\,s; a single-flight lease stops double charging; a reconciler every 15\,s completes approved orders that have no ticket. Without the payment mock, purchases answer \texttt{202} and finish later.
+\item \textbf{Validation:} online only. On \texttt{503} the validator retries with the same key, and exactly one of several concurrent scans counts.
+\item \textbf{Concurrency:} PostgreSQL advisory locks serialise bootstrap, network edits and per-bus occupancy updates.
+\item \textbf{Degraded mode (\texttt{NFR-10}):} services start without their dependencies, and \texttt{/readyz} reports database and NATS reachability. The gateway may reuse a valid device-key result for 120\,s while \texttt{core-api} is unreachable. Audited actions are refused with \texttt{503} if the audit entry cannot be stored.
+\end{itemize}
