@@ -78,7 +78,7 @@ The non-functional requirements that shaped the design most are:
 \item \texttt{A-06}: JetStream with an outbox satisfies the asynchronous boundary (confirmed 2026-10-27).
 \end{itemize}
 
-An audit of the archived NeTEx file (\texttt{docs/evidence/netex-arrival-departure-audit.md}) checked 979 journeys and 15\,676 passing times. Arrival and departure times were equal in every case, so importing only departure times loses nothing for this source version.
+An audit of the archived NeTEx file checked 979 journeys and 15\,676 passing times. Arrival and departure times were equal in every case, so importing only departure times loses nothing for this source version. The audit is in \path{docs/evidence/}.
 
 \subsection{Keeping Requirements Honest}
 Constitution Principle~II requires every behaviour change to cite an \texttt{FR}, \texttt{NFR} or \texttt{PROC} ID and to come with validation. Proposals are never treated as confirmed decisions; answers are recorded with source, date and owner. Unimplemented routes return \texttt{501} and name their requirement (Principle~III), so the running system itself shows what is not built yet.

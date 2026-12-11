@@ -30,7 +30,7 @@ Feature \texttt{015} targets \texttt{NFR-10}, \texttt{NFR-12} and \texttt{NFR-13
 \begin{itemize}
 \item \textbf{Outage matrix:} notifications, telemetry (gateway and simulator) and payment are stopped one at a time; trip reads and ticket validation must keep working.
 \item \textbf{Restart matrix:} each of the six services plus PostgreSQL and NATS is killed and must pass a functional check within 60\,s. A synthetic disruption is traced from the core outbox to the passenger's inbox, and a replay must not create a duplicate.
-\item \textbf{Load:} 100 closed-loop workers with a fixed 50/25/25 read/validation/purchase mix and 35 buses every 5\,s; 1\,min warm-up and a 5\,min measured window.
+\item \textbf{Load:} 100 closed-loop workers with a fixed 50/25/25 mix of reads, validations and purchases and 35 buses every 5\,s; 1\,min warm-up and a 5\,min measured window.
 \item \textbf{Pass criteria:} p95 validation $\leq$1\,s, reads $\leq$500\,ms, purchases $\leq$3\,s, position age $\leq$10\,s, at most 1\,\% failed operations, and at least 1\,000 samples per operation (otherwise \emph{unverified}).
 \end{itemize}
 Each run writes one JSON report with every check's expected and observed value. The runners refuse remote Docker contexts and shared volumes, so they never touch staging data. The suite runs manually, not as a CI gate. It passed once on a local Windows Docker Desktop setup, which is not a valid measure of \texttt{NFR-12} (Section~\ref{sec:metrics}).

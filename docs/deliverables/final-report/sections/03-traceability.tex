@@ -7,7 +7,7 @@ Every requirement ID travels with the work from the brief to the deployed system
 \item \textbf{ID $\rightarrow$ decision.} The decision log links each \texttt{D-xx} to the IDs it affects.
 \item \textbf{ID $\rightarrow$ spec.} Each Spec Kit feature (\texttt{specs/NNN-name/}) lists the requirements it covers. User stories justify their priority by requirement, and acceptance scenarios use feature-local IDs (e.g. \texttt{QRV-010} for validation).
 \item \textbf{Spec $\rightarrow$ contract and tasks.} Contracts live in each feature's \texttt{contracts/} folder and as typed code in \texttt{crates/contracts}. Tasks in \texttt{tasks.md} name the file, the test and the IDs they satisfy.
-\item \textbf{Code and tests.} Test headers, test names, code comments and E2E scripts cite IDs (e.g. \texttt{every\_history\_producer\_has\_the\_access\_class\_fr\_46\_needs}). Unbuilt routes returned \texttt{501} with the requirement ID until replaced.
+\item \textbf{Code and tests.} Test headers, test names, code comments and E2E scripts cite IDs (e.g. a test whose name ends in \texttt{fr\_46\_needs}). Unbuilt routes returned \texttt{501} with the requirement ID until replaced.
 \item \textbf{Commit, PR and evidence.} Commit subjects end with IDs. The pull request template asks for the requirement, the validation and a link to the \texttt{ai-log.csv} row, whose \texttt{requirement\_ids} column closes the loop.
 \item \textbf{Status.} \texttt{docs/team-plan.md} tracks each feature with four boxes: \emph{Spec} approved, \emph{Plan} and contracts approved, \emph{Built} (merged with green CI and a log row) and \emph{Dev} (verified on staging). A tick without evidence is invalid under Principle~II.
 \end{enumerate}
@@ -19,7 +19,7 @@ Table~\ref{tab:trace} links each feature to its requirements, code and main veri
 \centering
 \scriptsize
 \caption{Traceability from requirements to features, code and verification.}\label{tab:trace}
-\begin{tabularx}{\textwidth}{llXX}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.9cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
 \toprule
 Feature & Main IDs & Code & Verification \\
 \midrule
@@ -27,15 +27,15 @@ Feature & Main IDs & Code & Verification \\
 \texttt{002} Auth, devices & \texttt{FR-17}, \texttt{FR-40}, \texttt{FR-42}, \texttt{FR-43} & \texttt{core-api} accounts, access, devices & \texttt{access\_matrix.rs}, \texttt{auth\_e2e.py} \\
 \texttt{003} Telemetry & \texttt{FR-09}, \texttt{FR-12}, \texttt{FR-16}, \texttt{FR-17} & \texttt{telemetry-gateway}, \texttt{bus-simulator} & \texttt{ingest.rs}, \texttt{simulator\_e2e.py}, \texttt{telemetry\_auth\_e2e.py} \\
 \texttt{004} Live tracking & \texttt{FR-10}, \texttt{FR-13}, \texttt{FR-15} & \texttt{core-api/src/live} & \texttt{tests/live}, \texttt{live\_e2e.py} \\
-\texttt{005} Disruptions & \texttt{FR-02}, \texttt{FR-14}, \texttt{FR-37} & \texttt{core-api/src/disruptions} & \texttt{tests/disruptions}, \texttt{disruptions\_e2e.py} \\
+\texttt{005} Disruptions & \texttt{FR-02}, \texttt{FR-14}, \texttt{FR-37} & \path{core-api/src/disruptions} & \texttt{tests/disruptions}, \texttt{disruptions\_e2e.py} \\
 \texttt{006} Purchase & \texttt{FR-03}, \texttt{FR-18}, \texttt{FR-19}, \texttt{FR-21} & \texttt{core-api/src/purchase} & \texttt{purchase\_*.rs}, \texttt{purchase\_e2e.py} \\
-\texttt{006b} Payment mock & \texttt{FR-19}--\texttt{FR-21} & \texttt{payment-mock} & \texttt{test\_payment\_mock\_persistence.py} \\
-\texttt{007} Validation & \texttt{FR-04}, \texttt{FR-23}--\texttt{FR-28} & \texttt{core-api/src/validation}, \texttt{web/src/validator} & \texttt{validation\_*.rs}, \texttt{validation\_e2e.py} \\
-\texttt{008} Notifications & \texttt{FR-06}, \texttt{FR-07}, \texttt{FR-32}--\texttt{FR-35} & \texttt{notifications} & \texttt{notifications/tests/server.rs} \\
+\texttt{006b} Payment mock & \texttt{FR-19}--\texttt{FR-21} & \texttt{payment-mock} & PostgreSQL process tests \\
+\texttt{007} Validation & \texttt{FR-04}, \texttt{FR-23}--\texttt{FR-28} & \path{core-api/src/validation}, \path{web/src/validator} & \texttt{validation\_*.rs}, \texttt{validation\_e2e.py} \\
+\texttt{008} Notifications & \texttt{FR-06}, \texttt{FR-07}, \texttt{FR-32}--\texttt{FR-35} & \texttt{notifications} & \path{notifications/tests/server.rs} \\
 \texttt{009} Passenger web & \texttt{FR-15}, \texttt{FR-29}, \texttt{FR-32}, \texttt{FR-33}, \texttt{NFR-11} & \texttt{web/src/pages} & Vitest page tests \\
 \texttt{010} Admin console & \texttt{FR-36}--\texttt{FR-41}, \texttt{FR-43} & \texttt{web/src/admin} & Vitest admin tests, \texttt{ticket\_admin.rs} \\
 \texttt{011} Passes & \texttt{FR-18}, \texttt{FR-22}, \texttt{FR-34} & \texttt{core-api/src/passes} & \texttt{pass\_*.rs}, \texttt{passes\_e2e.py} \\
-\texttt{012} Occupancy & \texttt{FR-05}, \texttt{FR-11}, \texttt{FR-29}--\texttt{FR-31}, \texttt{FR-47} & \texttt{core-api/src/occupancy} & \texttt{tests/occupancy}, \texttt{occupancy\_e2e.py} \\
+\texttt{012} Occupancy & \texttt{FR-05}, \texttt{FR-11}, \texttt{FR-29}--\texttt{FR-31}, \texttt{FR-47} & \path{core-api/src/occupancy} & \texttt{tests/occupancy}, \texttt{occupancy\_e2e.py} \\
 \texttt{013} Audit & \texttt{FR-41}, \texttt{FR-44}--\texttt{FR-46} & \texttt{core-api} audit & \texttt{audit\_*.rs}, \texttt{audit\_e2e.py} \\
 \texttt{014} Pipeline & \texttt{NFR-05}--\texttt{NFR-07} & \texttt{ci.yml}, \texttt{deploy/} & \texttt{test\_bluegreen.py}, \texttt{test\_promote.py} \\
 \texttt{015} Failure, load & \texttt{NFR-10}, \texttt{NFR-12}, \texttt{NFR-13} & \texttt{scripts/} & \texttt{failure\_load\_e2e.py}, \texttt{load\_e2e.py} \\
@@ -49,6 +49,6 @@ Feature & Main IDs & Code & Verification \\
 \item \textbf{Gates.} A push to \texttt{develop} runs \texttt{security}, \texttt{checks}, \texttt{web} and \texttt{containers}. All images are tagged with the commit SHA.
 \item \textbf{Package once.} \texttt{scripts/package-local.sh} builds the \texttt{deployment-<sha>} bundle. It records the \texttt{source-sha}, an image checksum and a checksum manifest of the deploy files.
 \item \textbf{Staging.} \texttt{deploy/bluegreen/deploy.sh} checks the checksums, deploys to the idle colour, smoke-tests it and writes \texttt{current-sha}. CI then runs \texttt{network\_e2e.py} and \texttt{auth\_e2e.py} against staging.
-\item \textbf{Production.} A release PR merges \texttt{develop} into \texttt{main}. \texttt{deploy/promote/resolve-tested-build.py} finds the \texttt{develop} commit, requires an identical source tree, a successful staging deploy and an existing bundle. After approval, production deploys that same bundle and never rebuilds.
+\item \textbf{Production.} A release PR merges \texttt{develop} into \texttt{main}. \path{deploy/promote/resolve-tested-build.py} finds the \texttt{develop} commit, requires an identical source tree, a successful staging deploy and an existing bundle. After approval, production deploys that same bundle and never rebuilds.
 \end{enumerate}
 The result is a chain \texttt{main} commit $\rightarrow$ \texttt{develop} SHA $\rightarrow$ bundle $\rightarrow$ \texttt{current-sha} on the host. \texttt{test\_package\_local.py}, \texttt{test\_promote.py} and \texttt{test\_bluegreen.py} cover it. The staging part is proven by real runs (Section~\ref{sec:deployment}). The latest release PR (\#155, \texttt{652959b}) is described in Section~\ref{sec:deploy-gaps}.
