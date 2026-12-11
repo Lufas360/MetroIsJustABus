@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import AuthProvider from '../auth/AuthProvider'
@@ -302,6 +302,36 @@ it('opens ticket history from the wallet and retries a later page without losing
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
   expect(await screen.findByRole('img', { name: 'Código QR do bilhete' })).toBeTruthy()
+})
+
+it.each(['ticket', 'account'])('discards late history after a change of %s', async change => {
+  const tickets = ['first', 'second'].map(ticket_id => ({
+    ticket_id, issued_at: '2026-10-01T10:00:00Z', ticket_type_id: 'single-ride',
+  }))
+  let finish!: (response: Response) => void
+  let oldSignal: AbortSignal | undefined
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.includes('/tickets?')) return Response.json(tickets)
+    if (path.endsWith('/qr')) return Response.json({ ticket_id: 'first', token: 'demo', issued_at: tickets[0].issued_at })
+    if (!finish && path.includes('/validations')) {
+      oldSignal = init?.signal ?? undefined
+      return new Promise<Response>(resolve => { finish = resolve })
+    }
+    return Response.json({ items: [], next_cursor: null })
+  }))
+  const wallet = (owner: string, ticketId: string) => <MemoryRouter>
+    <WalletPage token={'session-' + owner} owner={owner} ticketId={ticketId} />
+  </MemoryRouter>
+  const view = render(wallet('a', 'first'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Consultar validações' }))
+  view.rerender(change === 'ticket' ? wallet('a', 'second') : wallet('b', 'first'))
+  expect(oldSignal?.aborted).toBe(true)
+  await act(async () => finish(Response.json({ items: [
+    { id: 'old', occurred_at_local: '2026-10-01T10:00:00Z', bus_id: 'old-private-bus', outcome: 'accepted' },
+  ], next_cursor: null })))
+  fireEvent.click(await screen.findByRole('button', { name: 'Consultar validações' }))
+  expect(await screen.findByText(/ainda não tem validações/)).toBeTruthy()
+  expect(screen.queryByText(/old-private-bus/)).toBeNull()
 })
 
 it('submits the lost-response test card when selected in checkout', async () => {

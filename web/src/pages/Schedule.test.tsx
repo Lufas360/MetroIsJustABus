@@ -78,6 +78,26 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
   })
 
 
+  it('keeps scheduled stop calls when the disruption request times out', async () => {
+    const timeout = new AbortController()
+    const originalTimeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+      ms === 10_000 ? timeout.signal : originalTimeout(ms))
+    const expected = '2026-07-01T22:30:00Z'
+    server((url, signal) => {
+      if (url.pathname.endsWith('/disruptions')) return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+      return response(answer([trip('available', expected)]))
+    })
+    await selectStop()
+    const scheduled = await passages()
+    expect(scheduled.querySelector('time')?.dateTime).toBe(expected)
+    await act(async () => { timeout.abort(new DOMException('Timed out', 'TimeoutError')) })
+    expect(await screen.findByText(/avisos de serviço podem estar desatualizados/)).toBeTruthy()
+    expect(scheduled.querySelector('time')?.dateTime).toBe(expected)
+  })
+
   it('excludes the terminal occurrence from next departures and keeps its arrival details', async () => {
     const earlier = '2026-07-01T06:05:00Z'
     const final = '2026-07-01T06:25:00Z'

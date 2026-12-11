@@ -61,6 +61,52 @@ describe('direct journey search UI (FR-01, NFR-11)', () => {
 
 
 
+  it('keeps scheduled journeys through a disruption timeout and clears stale notices on empty refresh', async () => {
+    const timeout = new AbortController()
+    const originalTimeout = AbortSignal.timeout.bind(AbortSignal)
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+      ms === 10_000 ? timeout.signal : originalTimeout(ms))
+    let feedCalls = 0
+    const page = (items: unknown[]) => reply({ items, next_cursor: null, automatic_may_be_out_of_date: false })
+    server((url, signal) => {
+      if (!url.pathname.endsWith('/disruptions')) return reply(answer(url.searchParams.get('line')!))
+      feedCalls++
+      if (feedCalls === 1) return page([{
+        id: 'temporary', kind: 'cancellation', dated_trip_id: 'trip-A & 1@2026-07-01',
+        scopes: [{ kind: 'trip', id: 'trip-A & 1' }], description: 'Supressão temporária',
+        starts_at: '2026-07-01T22:00:00Z', ends_at: null,
+      }])
+      if (feedCalls === 2) return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+      return page([])
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // Flush the initial catalogue, then drive the poll timers explicitly.
+      render(<JourneyPage />)
+      await act(async () => {})
+      fireEvent.change(screen.getByLabelText('Paragem de origem'), { target: { value: 'Origem' } })
+      fireEvent.change(screen.getByLabelText('Paragem de destino'), { target: { value: 'Destino' } })
+      fireEvent.change(screen.getByLabelText('Data da viagem'), { target: { value: '2026-07-01' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Ver viagens' }))
+      await act(async () => {})
+      expect(screen.getByText(/Supressão temporária/)).toBeTruthy()
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      await act(async () => { timeout.abort(new DOMException('Timed out', 'TimeoutError')) })
+      expect(screen.getByText(/Não foi possível atualizar os avisos/)).toBeTruthy()
+      expect(screen.getByRole('list', { name: 'Viagens diretas' }).children).toHaveLength(2)
+      expect(screen.getByText(/Supressão temporária/)).toBeTruthy()
+      timeoutSpy.mockRestore()
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(feedCalls).toBe(3)
+      expect(screen.queryByText(/Supressão temporária|Não foi possível atualizar os avisos/)).toBeNull()
+      expect(screen.getByRole('list', { name: 'Viagens diretas' }).children).toHaveLength(2)
+    } finally {
+      timeoutSpy.mockRestore()
+    }
+  })
+
   it('shows a supplied arrival and computes the interval from origin departure', async () => {
     server((url) => {
       const data = answer(url.searchParams.get('line')!)
