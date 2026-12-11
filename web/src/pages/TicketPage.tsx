@@ -3,6 +3,7 @@ import { useAuth } from '../auth/context'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRequest } from '../api/useRequest'
 import RequestFailure from '../components/RequestFailure'
+import TicketValidationHistory from '../components/TicketValidationHistory'
 import TicketQrCode from '../components/TicketQrCode'
 
 const methods = {
@@ -63,7 +64,7 @@ export function PassengerWallet() {
 }
 
 function PassengerFare({ wallet, ticketId }: { wallet?: boolean; ticketId?: string }) {
-  const { state } = useAuth()
+  const { state, logout } = useAuth()
   const returnTo = wallet ? walletPath(ticketId) : '/tickets'
   if (state.status === 'restoring') return <p className="content-page" role="status">A confirmar a sessão…</p>
   if (state.status !== 'authenticated') return <Navigate to="/login" state={{ returnTo }} replace />
@@ -73,7 +74,7 @@ function PassengerFare({ wallet, ticketId }: { wallet?: boolean; ticketId?: stri
     <Link to="/account">Voltar à conta</Link>
   </section>
   const props = { owner: state.user.id, token: state.token }
-  return wallet ? <WalletPage {...props} ticketId={ticketId} /> : <TicketPage {...props} />
+  return wallet ? <WalletPage {...props} ticketId={ticketId} onSignIn={logout} /> : <TicketPage {...props} />
 }
 
 export default function TicketPage(props: { token: string; owner: string }) {
@@ -198,11 +199,11 @@ function TicketSession({ token, owner }: { token: string; owner: string }) {
     </section></div></section>
 }
 
-export function WalletPage(props: { token: string; owner: string; ticketId?: string }) {
+export function WalletPage(props: { token: string; owner: string; ticketId?: string; onSignIn?: () => void }) {
   return <WalletSession key={JSON.stringify([props.owner, props.token])} {...props} />
 }
 
-function WalletSession({ token, ticketId }: { token: string; ticketId?: string }) {
+function WalletSession({ token, ticketId, onSignIn }: { token: string; ticketId?: string; onSignIn?: () => void }) {
   const [walletPage, setWalletPage] = useState(0)
   const [openQrId, setOpenQrId] = useState<string | null>(ticketId ?? null)
   const [cancelNotice, setCancelNotice] = useState('')
@@ -289,6 +290,7 @@ function WalletSession({ token, ticketId }: { token: string; ticketId?: string }
             onClick={() => setOpenQrId(current => current === ticket.ticket_id ? null : ticket.ticket_id)}>
             {openQrId === ticket.ticket_id ? 'Ocultar código QR' : 'Mostrar código QR'}
           </button>
+          {!ticketId && <Link to={walletPath(ticket.ticket_id)}>Ver detalhes e validações</Link>}
           <small>Ref. {ticket.ticket_id}</small>
           {openQrId === ticket.ticket_id && <TicketQrCode ticketId={ticket.ticket_id} token={token} />}</li>)}</ul>
         {!ticketId && pageCount > 1 && <div className="wallet-pagination" role="group" aria-label="Páginas dos bilhetes">
@@ -296,5 +298,7 @@ function WalletSession({ token, ticketId }: { token: string; ticketId?: string }
           <span role="status">{page + 1} de {pageCount}</span>
           <button type="button" disabled={page + 1 === pageCount} onClick={() => setWalletPage(page + 1)}>Seguinte</button>
         </div>}</> : <p>{ticketId ? 'Bilhete indisponível.' : 'Ainda não tens bilhetes.'}</p>)}
+      {selectedTicket && <TicketValidationHistory key={selectedTicket.ticket_id} ticketId={selectedTicket.ticket_id}
+        token={token} returnTo={walletPath(selectedTicket.ticket_id)} onSignIn={onSignIn} />}
     </section></section>
 }
