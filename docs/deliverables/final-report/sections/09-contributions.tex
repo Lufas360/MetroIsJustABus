@@ -8,7 +8,7 @@ Work was split into vertical feature streams with one owner each (\path{docs/tea
 \item \textbf{Miguel Santos:} authentication, roles and device keys (\texttt{002}), ticket purchase (\texttt{006}), validation API (\texttt{007}), passes and renewal (\texttt{011}) and audit and history (\texttt{013}). Cross-reviewer of contract changes, VM provisioning and co-owner of CI and infrastructure files.
 \item \textbf{Ivo Freire:} payment mock (\texttt{006b}), notifications inbox (\texttt{008}) and failure and load tests (\texttt{015}).
 \item \textbf{Simão Cavaleiro:} network and schedules with seed data (\texttt{001}, \texttt{001b}), live tracking and delays (\texttt{004}), disruptions (\texttt{005}) and occupancy (\texttt{012}).
-\item \textbf{André Ramos:} passenger web application, in slices: map (\texttt{009a}), account and purchase (\texttt{009b}), inbox (\texttt{009c}) and passes, occupancy and Lisbon time (\texttt{009d}).
+\item \textbf{André Ramos:} passenger web application, in slices: map (\texttt{009a}), account and purchase (\texttt{009b}), inbox (\texttt{009c}) and passes, occupancy and Lisbon time (\texttt{009d}). Also applied the Metrobus line colour palette (PR~\#133).
 \end{itemize}
 
 \subsection{Planned Effort}
@@ -17,15 +17,15 @@ The team plan (\texttt{docs/team-plan.md}, written 2026-11-03) assigned the work
 \begin{table}
 \centering
 \caption{Planned workload per member, from \texttt{docs/team-plan.md} (sections 1.1, 4 and 5).}\label{tab:effort}
-\begin{tabularx}{\textwidth}{llX}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
 \toprule
-Member & Features & Planned load \\
+Member & Scope & Planned load \\
 \midrule
-Miguel Santos & 5 & Heaviest, with Simão: the core transactional domain (auth, purchase, validation, passes, audit), spread over Nov 3 -- Dec 3, plus cross-review of every contract \\
-Simão Cavaleiro & 4 & Heaviest, with Miguel: network data, delays, disruptions and occupancy; his data unblocker gated three other members \\
-Luís Henriques & 4 & Widest spread: CI/CD, simulator, gateway, validator and admin; CI/CD front-loaded, then admin pages \\
-Ivo Freire & 3 & Notifications was the lightest stream, so the payment mock and the failure and load suite were added to it \\
-André Ramos & 1 (4 slices) & The whole passenger web app, delivered in four slices from Nov 6 to Dec 4 \\
+Miguel Santos & Core transactions: auth, purchase, validation API, passes, audit & Heaviest, with Simão; Nov 3 -- Dec 3, plus cross-review of every contract \\
+Simão Cavaleiro & Core network: data, schedules, live delays, disruptions, occupancy & Heaviest, with Miguel; his data unblocker gated three other members \\
+Luís Henriques & CI/CD, simulator, gateway, validator UI, admin console & Widest spread; CI/CD front-loaded, then admin pages \\
+Ivo Freire & Notifications, payment mock, failure and load tests & Notifications was the lightest stream, so two more items were added \\
+André Ramos & Passenger web app: map, account and purchase, inbox, passes & Four slices from Nov 6 to Dec 4 \\
 \bottomrule
 \end{tabularx}
 \end{table}

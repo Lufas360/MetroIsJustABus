@@ -1,7 +1,7 @@
 \section{Problem Analysis and Requirements Engineering}\label{sec:requirements}
 
 \subsection{Problem and Domain}
-The challenge is to build a distributed system for an urban bus network and its passenger services. We modelled it on the Coimbra Metrobus (\emph{Sistema de Mobilidade do Mondego}), operated by Metro Mondego: five lines (Suburbano~1/2, Urbano~1/2/3) and about 42 stations. Passengers follow live buses, buy virtual QR tickets, validate them on board and receive notifications. Simulated buses report position, stop events and passenger counts.
+The challenge is to build a distributed system for an urban bus network and its passenger services. We modelled it on the Coimbra Metrobus (\emph{Sistema de Mobilidade do Mondego}), operated by Metro Mondego: five lines (Suburbano~1/2, Urbano~1/2/3), 18 route variants and 36 served stops. Alto de São João is left out because the official timetable shows it without service (\texttt{ASM-20}). Passengers follow live buses, buy virtual QR tickets, validate them on board and receive notifications. Simulated buses report position, stop events and passenger counts.
 
 The actors are the passenger, operator, administrator, bus (device), validator (device) and the teaching staff. Network data comes from OpenStreetMap (stops and route shapes) and the Metro Mondego NeTEx dataset (stop order, trips, times), checked against the official timetable PDFs (\texttt{D-15}, \texttt{FR-01.5}).
 

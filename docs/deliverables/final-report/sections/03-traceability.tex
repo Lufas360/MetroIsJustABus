@@ -23,20 +23,20 @@ Table~\ref{tab:trace} links each feature to its requirements, code and main veri
 \toprule
 Feature & Main IDs & Code & Verification \\
 \midrule
-\texttt{001} Network & \texttt{FR-01.x}, \texttt{FR-44} & \texttt{core-api/src/network} & \texttt{network\_*.rs}, \texttt{network\_e2e.py} \\
+\texttt{001} Network & \texttt{FR-01.x} & \texttt{core-api/src/network} & \texttt{network\_*.rs}, \texttt{network\_e2e.py} \\
 \texttt{002} Auth, devices & \texttt{FR-17}, \texttt{FR-40}, \texttt{FR-42}, \texttt{FR-43} & \texttt{core-api} accounts, access, devices & \texttt{access\_matrix.rs}, \texttt{auth\_e2e.py} \\
 \texttt{003} Telemetry & \texttt{FR-09}, \texttt{FR-12}, \texttt{FR-16}, \texttt{FR-17} & \texttt{telemetry-gateway}, \texttt{bus-simulator} & \texttt{ingest.rs}, \texttt{simulator\_e2e.py}, \texttt{telemetry\_auth\_e2e.py} \\
-\texttt{004} Live tracking & \texttt{FR-10}, \texttt{FR-13}, \texttt{FR-15} & \texttt{core-api/src/live} & \texttt{tests/live}, \texttt{live\_e2e.py} \\
-\texttt{005} Disruptions & \texttt{FR-02}, \texttt{FR-14}, \texttt{FR-37} & \path{core-api/src/disruptions} & \texttt{tests/disruptions}, \texttt{disruptions\_e2e.py} \\
+\texttt{004} Live tracking & \texttt{FR-10}, \texttt{FR-13}, \texttt{FR-15}, \texttt{FR-44} & \texttt{core-api/src/live} & \texttt{tests/live}, \texttt{live\_e2e.py} \\
+\texttt{005} Disruptions & \texttt{FR-02}, \texttt{FR-14}, \texttt{FR-36}, \texttt{FR-37} & \path{core-api/src/disruptions}, \path{core-api/src/network/edit.rs} & \texttt{tests/disruptions}, \texttt{disruptions\_e2e.py} \\
 \texttt{006} Purchase & \texttt{FR-03}, \texttt{FR-18}, \texttt{FR-19}, \texttt{FR-21} & \texttt{core-api/src/purchase} & \texttt{purchase\_*.rs}, \texttt{purchase\_e2e.py} \\
 \texttt{006b} Payment mock & \texttt{FR-19}--\texttt{FR-21} & \texttt{payment-mock} & PostgreSQL process tests \\
 \texttt{007} Validation & \texttt{FR-04}, \texttt{FR-23}--\texttt{FR-28} & \path{core-api/src/validation}, \path{web/src/validator} & \texttt{validation\_*.rs}, \texttt{validation\_e2e.py} \\
 \texttt{008} Notifications & \texttt{FR-06}, \texttt{FR-07}, \texttt{FR-32}--\texttt{FR-35} & \texttt{notifications} & \path{notifications/tests/server.rs} \\
-\texttt{009} Passenger web & \texttt{FR-15}, \texttt{FR-29}, \texttt{FR-32}, \texttt{FR-33}, \texttt{NFR-11} & \texttt{web/src/pages} & Vitest page tests \\
+\texttt{009} Passenger web & \texttt{FR-01.3}, \texttt{FR-02}, \texttt{FR-03}, \texttt{FR-15}, \texttt{FR-18}, \texttt{FR-22}, \texttt{FR-29}, \texttt{FR-32}, \texttt{FR-33}, \texttt{FR-42}, \texttt{NFR-11} & \texttt{web/src/pages} & Vitest page tests \\
 \texttt{010} Admin console & \texttt{FR-36}--\texttt{FR-41}, \texttt{FR-43} & \texttt{web/src/admin} & Vitest admin tests, \texttt{ticket\_admin.rs} \\
 \texttt{011} Passes & \texttt{FR-18}, \texttt{FR-22}, \texttt{FR-34} & \texttt{core-api/src/passes} & \texttt{pass\_*.rs}, \texttt{passes\_e2e.py} \\
 \texttt{012} Occupancy & \texttt{FR-05}, \texttt{FR-11}, \texttt{FR-29}--\texttt{FR-31}, \texttt{FR-47} & \path{core-api/src/occupancy} & \texttt{tests/occupancy}, \texttt{occupancy\_e2e.py} \\
-\texttt{013} Audit & \texttt{FR-41}, \texttt{FR-44}--\texttt{FR-46} & \texttt{core-api} audit & \texttt{audit\_*.rs}, \texttt{audit\_e2e.py} \\
+\texttt{013} Audit & \texttt{FR-41}, \texttt{FR-45}, \texttt{FR-46} & \texttt{core-api} audit & \texttt{audit\_*.rs}, \texttt{audit\_e2e.py} \\
 \texttt{014} Pipeline & \texttt{NFR-05}--\texttt{NFR-07} & \texttt{ci.yml}, \texttt{deploy/} & \texttt{test\_bluegreen.py}, \texttt{test\_promote.py} \\
 \texttt{015} Failure, load & \texttt{NFR-10}, \texttt{NFR-12}, \texttt{NFR-13} & \texttt{scripts/} & \texttt{failure\_load\_e2e.py}, \texttt{load\_e2e.py} \\
 \bottomrule

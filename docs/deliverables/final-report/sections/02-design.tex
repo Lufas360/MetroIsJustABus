@@ -61,7 +61,7 @@ Every event uses one envelope: \texttt{event\_id}, \texttt{event\_type}, \texttt
 \subsection{Consistency and Failure Handling}
 \begin{itemize}
 \item \textbf{Transactional outbox:} the event row is written in the same transaction as the domain change. The relay claims rows with \texttt{FOR UPDATE SKIP LOCKED} and publishes with \texttt{Nats-Msg-Id} = event id, so a re-publish after a crash is deduplicated by JetStream.
-\item \textbf{Idempotent consumers:} consumers acknowledge only after success. \texttt{notifications} records each event in \texttt{processed\_events} with \texttt{ON CONFLICT DO NOTHING}.
+\item \textbf{Idempotent consumers:} consumers acknowledge only after success. \texttt{notifications} records each event in \texttt{processed\_events} with \texttt{ON CONFLICT DO NOTHING}. The \texttt{core-api} telemetry consumer deduplicates too: \texttt{telemetry\_inbox} is keyed by vehicle and sequence number, and accepts only an envelope id derived from both (UUIDv5); status updates apply only for a higher sequence, and passenger counts are keyed by the inbox event id.
 \item \textbf{Purchase:} payment calls time out after 4\,s; a single-flight lease stops double charging; a reconciler every 15\,s completes approved orders that have no ticket. Without the payment mock, purchases answer \texttt{202} and finish later.
 \item \textbf{Validation:} online only. On \texttt{503} the validator retries with the same key, and exactly one of several concurrent scans counts.
 \item \textbf{Concurrency:} PostgreSQL advisory locks serialise bootstrap, network edits and per-bus occupancy updates.
