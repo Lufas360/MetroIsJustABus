@@ -1,2 +1,63 @@
 \section{Team Contributions}\label{sec:contributions}
-\textit{[TODO: Present stream ownership across all five team members, summarise each member's main deliverables, PRs authored/reviewed and effort shares, and note teammate sign-off before final freeze. Primary repository sources: \texttt{docs/team-plan.md}, \texttt{docs/deliverables/build-m1.js}, Git/PR history and \texttt{docs/evidence/ai-log.csv}.]}
+
+Work was split into vertical feature streams with one owner each (\texttt{docs/team-plan.md}). Owners wrote the spec, plan and code of their features, and every pull request needed one approval from another member (team rules H3 and H4, agreed on 2026-11-27).
+
+\subsection{Stream Ownership}
+\begin{itemize}
+\item \textbf{Luís Henriques:} telemetry ingest and bus simulator (\texttt{003}), deployment pipeline and blue-green (\texttt{014}), admin console (\texttt{010}, \texttt{010f}) and the validator UI (\texttt{007}). Co-owner of CI and infrastructure files.
+\item \textbf{Miguel Santos:} authentication, roles and device keys (\texttt{002}), ticket purchase (\texttt{006}), validation API (\texttt{007}), passes and renewal (\texttt{011}) and audit and history (\texttt{013}). Cross-reviewer of contract changes, VM provisioning and co-owner of CI and infrastructure files.
+\item \textbf{Ivo Freire:} payment mock (\texttt{006b}), notifications inbox (\texttt{008}) and failure and load tests (\texttt{015}).
+\item \textbf{Simão Cavaleiro:} network and schedules with seed data (\texttt{001}, \texttt{001b}), live tracking and delays (\texttt{004}), disruptions (\texttt{005}) and occupancy (\texttt{012}).
+\item \textbf{André Ramos:} passenger web application, in slices: map (\texttt{009a}), account and purchase (\texttt{009b}), inbox (\texttt{009c}) and passes, occupancy and Lisbon time (\texttt{009d}).
+\end{itemize}
+
+\subsection{Planned Effort}
+The team plan (\texttt{docs/team-plan.md}, written 2026-11-03) assigned the work by stream and balanced it with dated task windows, moving extra work to the lightest stream. Table~\ref{tab:effort} summarises it.
+
+\begin{table}
+\centering
+\caption{Planned workload per member, from \texttt{docs/team-plan.md} (sections 1.1, 4 and 5).}\label{tab:effort}
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+Member & Features & Planned load \\
+\midrule
+Miguel Santos & 5 & Heaviest, with Simão: the core transactional domain (auth, purchase, validation, passes, audit), spread over Nov 3 -- Dec 3, plus cross-review of every contract \\
+Simão Cavaleiro & 4 & Heaviest, with Miguel: network data, delays, disruptions and occupancy; his data unblocker gated three other members \\
+Luís Henriques & 4 & Widest spread: CI/CD, simulator, gateway, validator and admin; CI/CD front-loaded, then admin pages \\
+Ivo Freire & 3 & Notifications was the lightest stream, so the payment mock and the failure and load suite were added to it \\
+André Ramos & 1 (4 slices) & The whole passenger web app, delivered in four slices from Nov 6 to Dec 4 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The plan gave every member a final window (Dec 2--8) for bug fixing, evidence and defense preparation. It also set a drop order for overload: operator disruption editing first, then notification matching beyond disruptions, then admin pages other than network and disruptions. These are planned estimates; the plan itself states that durations are ``estimates, not measured effort''.
+
+\subsection{Repository Activity}
+Table~\ref{tab:contrib} counts activity on \texttt{develop} at \texttt{b43c540}. Each member's Git identities were merged. A pull request is attributed to the author of most of its branch commits, since all branches live in one repository.
+
+\begin{table}
+\centering
+\caption{Commits and merged pull requests on \texttt{develop} per member.}\label{tab:contrib}
+\begin{tabular}{lrr}
+\toprule
+Member & Commits & Merged PRs authored \\
+\midrule
+Simão Cavaleiro & 103 & 11 \\
+Luís Henriques & 92 & 20 \\
+Miguel Santos & 92 & 13 \\
+Ivo Freire & 28 & 8 \\
+André Ramos & 17 & 8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These numbers have clear limits:
+\begin{itemize}
+\item Commit counts include merge commits and say nothing about the size or difficulty of a change.
+\item Members committed differently: some made many small commits, others few large ones.
+\item Who reviewed each pull request is recorded on GitHub, not in the repository, so reviews are not counted here.
+\item \texttt{ai-log.csv} has no author column, and \texttt{git blame} is distorted by a commit that re-added older rows. We therefore do not attribute log rows to members.
+\item Actual effort was not measured (Section~\ref{sec:metrics}), so Table~\ref{tab:effort} shows the planned split, not hours spent.
+\end{itemize}
+
+\textit{[PENDING: each member's sign-off of this section before the final freeze.]}
