@@ -1,6 +1,4 @@
 node_modules
-test-results
-playwright-report
 dist
 Cargo.toml
 src/main.rs

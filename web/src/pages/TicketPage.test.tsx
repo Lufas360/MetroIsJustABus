@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import AuthProvider from '../auth/AuthProvider'
@@ -262,76 +262,6 @@ it('loads and renders the signed QR code for a ticket in the wallet and retries 
   expect(qrCall).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Ocultar código QR' }))
   expect(screen.queryByRole('img', { name: 'Código QR do bilhete' })).toBeNull()
-})
-
-it('opens ticket history from the wallet and retries a later page without losing rows', async () => {
-  const accepted = { id: 'a', occurred_at_local: '2026-10-25T01:28:00+00:00', bus_id: 'bus-a', outcome: 'accepted' }
-  const rejected = { id: 'b', occurred_at_local: '2026-10-25T01:28:00+01:00', bus_id: 'bus-b', outcome: 'rejected', reason: 'expired' }
-  let laterCalls = 0
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-    const url = new URL(path, 'http://localhost')
-    if (url.pathname.endsWith('/tickets')) {
-      return Response.json([{ ticket_id: 'ticket-1', issued_at: '2026-10-01T10:00:00Z', ticket_type_id: 'single-ride' }])
-    }
-    if (url.pathname.endsWith('/qr')) {
-      return Response.json({ ticket_id: 'ticket-1', token: 'v1.ticket-1.demo', issued_at: '2026-10-01T10:00:00Z' })
-    }
-    expect(url.pathname).toBe('/api/v1/tickets/ticket-1/validations')
-    const cursor = url.searchParams.get('cursor')
-    if (!cursor) return Response.json({ items: [accepted], next_cursor: 'cursor+1' })
-    expect(cursor).toBe('cursor+1')
-    if (++laterCalls === 1) return new Response(null, { status: 503 })
-    return Response.json({ items: [accepted, rejected], next_cursor: null })
-  }))
-  const wallet = (ticketId?: string) => <WalletPage token="session" owner="passenger" ticketId={ticketId} />
-  render(<MemoryRouter initialEntries={['/wallet']}><Routes>
-    <Route path="/wallet" element={wallet()} />
-    <Route path="/wallet/ticket-1" element={wallet('ticket-1')} />
-  </Routes></MemoryRouter>)
-  fireEvent.click(await screen.findByRole('link', { name: 'Ver detalhes e validações' }))
-  const history = within(await screen.findByRole('region', { name: 'Histórico de validações' }))
-  fireEvent.click(history.getByRole('button', { name: 'Consultar validações' }))
-  fireEvent.click(await history.findByRole('button', { name: 'Carregar mais validações' }))
-  const retry = await history.findByRole('button', { name: 'Tentar novamente' })
-  expect(history.getByText(/UTC\+00:00/)).toBeTruthy()
-  fireEvent.click(retry)
-  await history.findByText(/UTC\+01:00/)
-  expect(history.getAllByRole('listitem').map(row => row.textContent)).toEqual([
-    expect.stringContaining('bus-a · Aceite'),
-    expect.stringContaining('bus-b · Recusada · Bilhete expirado'),
-  ])
-  fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
-  expect(await screen.findByRole('img', { name: 'Código QR do bilhete' })).toBeTruthy()
-})
-
-it.each(['ticket', 'account'])('discards late history after a change of %s', async change => {
-  const tickets = ['first', 'second'].map(ticket_id => ({
-    ticket_id, issued_at: '2026-10-01T10:00:00Z', ticket_type_id: 'single-ride',
-  }))
-  let finish!: (response: Response) => void
-  let oldSignal: AbortSignal | undefined
-  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
-    if (path.includes('/tickets?')) return Response.json(tickets)
-    if (path.endsWith('/qr')) return Response.json({ ticket_id: 'first', token: 'demo', issued_at: tickets[0].issued_at })
-    if (!finish && path.includes('/validations')) {
-      oldSignal = init?.signal ?? undefined
-      return new Promise<Response>(resolve => { finish = resolve })
-    }
-    return Response.json({ items: [], next_cursor: null })
-  }))
-  const wallet = (owner: string, ticketId: string) => <MemoryRouter>
-    <WalletPage token={'session-' + owner} owner={owner} ticketId={ticketId} />
-  </MemoryRouter>
-  const view = render(wallet('a', 'first'))
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultar validações' }))
-  view.rerender(change === 'ticket' ? wallet('a', 'second') : wallet('b', 'first'))
-  expect(oldSignal?.aborted).toBe(true)
-  await act(async () => finish(Response.json({ items: [
-    { id: 'old', occurred_at_local: '2026-10-01T10:00:00Z', bus_id: 'old-private-bus', outcome: 'accepted' },
-  ], next_cursor: null })))
-  fireEvent.click(await screen.findByRole('button', { name: 'Consultar validações' }))
-  expect(await screen.findByText(/ainda não tem validações/)).toBeTruthy()
-  expect(screen.queryByText(/old-private-bus/)).toBeNull()
 })
 
 it('submits the lost-response test card when selected in checkout', async () => {

@@ -1,4 +1,0 @@
-# Passenger consumer contracts
-
-- **Disruptions** — Use `GET /api/v1/disruptions` with at most one of `line`, `stop` or `trip`. Follow cursors when reconciling the selected scope and apply the [005 applicability rules](../../005-disruptions/contracts/http-api.md). Show stale or unavailable state on failure or producer staleness. Reconcile confirmed closures and empty results.
-- **Validation history** — Use `GET /api/v1/tickets/{id}/validations` with passenger authorization, `limit` and an opaque `cursor` from the last successful page. Follow the [007 validation contract](../../007-qr-validation/contracts/validation-api.md). Render the same unavailable state for all producer 404 cases and clear previous-account data on logout. The wallet QR and renewal actions retain their existing contracts.
