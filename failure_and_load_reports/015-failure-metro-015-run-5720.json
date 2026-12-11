@@ -1,0 +1,398 @@
+{
+  "checks": [
+    {
+      "check_id": "isolated-compose-project",
+      "expected": "unique metro-015 project with local, non-external volumes",
+      "observed": {
+        "project": "metro-015-run-5720",
+        "services": {
+          "bus-simulator": 1,
+          "core-api": 1,
+          "nats": 1,
+          "notifications": 1,
+          "passenger-web": 1,
+          "payment-mock": 1,
+          "postgres": 1,
+          "telemetry-gateway": 1
+        }
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-notifications-journeys",
+      "expected": {
+        "issued_ticket_validation": "accepted",
+        "schedule_read": "200"
+      },
+      "observed": {
+        "schedule_read": true,
+        "validation_accepted": true,
+        "validation_status": 200
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-notifications-recovery",
+      "expected": "relevant service operation recovers after restoration",
+      "observed": {
+        "seconds": 0.015000000013969839
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-notifications-event-recovery",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "6ba9d986-5338-4f7f-bdda-046a87608d48",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-telemetry-journeys",
+      "expected": {
+        "issued_ticket_validation": "accepted",
+        "schedule_read": "200"
+      },
+      "observed": {
+        "schedule_read": true,
+        "validation_accepted": true,
+        "validation_status": 200
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-telemetry-recovery",
+      "expected": "relevant service operation recovers after restoration",
+      "observed": {
+        "seconds": 0.015000000013969839
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-payment-journeys",
+      "expected": {
+        "issued_ticket_validation": "accepted",
+        "schedule_read": "200"
+      },
+      "observed": {
+        "schedule_read": true,
+        "validation_accepted": true,
+        "validation_status": 200
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-payment-purchase-pending",
+      "expected": {
+        "state": "pending",
+        "status": 202
+      },
+      "observed": {
+        "state": "pending",
+        "status": 202
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "outage-payment-recovery",
+      "expected": "relevant service operation recovers after restoration",
+      "observed": {
+        "seconds": 0.030999999959021807
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-core-api",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.5629999999655411,
+        "restart_command_seconds": 1.0940000000409782
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-core-api-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "c649202b-21a1-4693-adeb-aa59831aa642",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-notifications",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.0,
+        "restart_command_seconds": 1.1559999999590218
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-notifications-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "06a5f437-6ae2-433f-ad10-e440e0fbe78a",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-passenger-web",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.030999999959021807,
+        "restart_command_seconds": 1.125
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-passenger-web-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "5988cc64-15e9-428a-9d33-fa8ce47ea792",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-telemetry-gateway",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.015999999945051968,
+        "restart_command_seconds": 1.0940000000409782
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-telemetry-gateway-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "2370fbba-560a-455b-9edb-8f1cfbc1a567",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-bus-simulator",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.030999999959021807,
+        "restart_command_seconds": 1.1560000000754371
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-bus-simulator-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "0e15e725-0691-4722-be6c-b2fbedea5d48",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-payment-mock",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 0.0,
+        "restart_command_seconds": 1.2189999999245629
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-payment-mock-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "ff035d4b-e746-4fb4-8b66-15bfcfeea5b6",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-postgres",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 5.422000000020489,
+        "restart_command_seconds": 1.312000000034459
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-postgres-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "f14ab60a-5212-4c7f-9c30-8aa816f31e9f",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-nats",
+      "expected": {
+        "functional_recovery_seconds": 60
+      },
+      "observed": {
+        "functional_recovery_seconds": 2.9679999999934807,
+        "restart_command_seconds": 1.1099999999860302
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "restart-nats-event-effect",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "9585e85f-b7e9-46a7-aea7-7c39ee21545e",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "duplicate-event-baseline",
+      "expected": {
+        "notification_effects": 1,
+        "processed_markers": 1
+      },
+      "observed": {
+        "event_id": "54211c9c-7293-4058-9c98-9835561afa90",
+        "notification_effects": 1,
+        "processed_markers": 1,
+        "published": true
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "duplicate-event-idempotency",
+      "expected": "same event delivered twice",
+      "observed": "RuntimeError",
+      "reason": "could not exercise duplicate delivery",
+      "status": "unverified"
+    }
+  ],
+  "configuration": {
+    "compose_project": "metro-015-run-5720",
+    "event_evidence": "core outbox -> notifications processed_events and inbox",
+    "functional_recovery_limit_seconds": 60,
+    "outage_cases": [
+      [
+        "notifications"
+      ],
+      [
+        "telemetry-gateway",
+        "bus-simulator"
+      ],
+      [
+        "payment-mock"
+      ]
+    ],
+    "restart_services": [
+      "core-api",
+      "notifications",
+      "passenger-web",
+      "telemetry-gateway",
+      "bus-simulator",
+      "payment-mock",
+      "postgres",
+      "nats"
+    ]
+  },
+  "environment": "local-compose",
+  "finished_at": "2026-12-08T15:45:47.637Z",
+  "revision": "015-test",
+  "run_id": "e5111e21-599c-466c-8abd-1820e580d8d1",
+  "schema_version": 1,
+  "started_at": "2026-12-08T15:45:11.524Z",
+  "status": "unverified",
+  "suite": "failure-recovery",
+  "summary": {
+    "failed": 0,
+    "passed": 26,
+    "unverified": 1
+  }
+}

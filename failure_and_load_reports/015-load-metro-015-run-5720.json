@@ -1,0 +1,193 @@
+{
+  "checks": [
+    {
+      "check_id": "isolated-compose-project",
+      "expected": "unique metro-015 project with loopback service ports",
+      "observed": {
+        "project": "metro-015-run-5720",
+        "services": {
+          "bus-simulator": 1,
+          "core-api": 1,
+          "nats": 1,
+          "notifications": 1,
+          "passenger-web": 1,
+          "payment-mock": 1,
+          "postgres": 1,
+          "telemetry-gateway": 1
+        }
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "closed-loop-request-mix",
+      "expected": {
+        "proportions": {
+          "purchase": 25,
+          "read": 50,
+          "validation": 25
+        }
+      },
+      "observed": {
+        "attempted": {
+          "purchase": 20634,
+          "read": 41268,
+          "validation": 20633
+        },
+        "total": 82535
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "read-p95",
+      "expected": {
+        "maximum_p95_ms": 500.0,
+        "minimum_successful_samples": 1000
+      },
+      "observed": {
+        "p95_ms": 140.00000001396984,
+        "successful_samples": 41268
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "validation-p95",
+      "expected": {
+        "maximum_p95_ms": 1000.0,
+        "minimum_successful_samples": 1000
+      },
+      "observed": {
+        "p95_ms": 406.00000007543713,
+        "successful_samples": 20633
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "purchase-p95",
+      "expected": {
+        "maximum_p95_ms": 3000.0,
+        "minimum_successful_samples": 1000
+      },
+      "observed": {
+        "p95_ms": 1000.0,
+        "successful_samples": 20634
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "passenger-error-rate",
+      "expected": {
+        "maximum_percent": 1.0
+      },
+      "observed": {
+        "attempted": 82535,
+        "failed": 0,
+        "percent": 0.0
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "position-age",
+      "expected": {
+        "maximum_seconds": 10.0
+      },
+      "observed": {
+        "maximum_seconds": 9.621694
+      },
+      "reason": null,
+      "status": "passed"
+    },
+    {
+      "check_id": "bus-report-workload",
+      "expected": {
+        "buses": 35,
+        "interval_seconds": 5
+      },
+      "observed": {
+        "bus_count": 35,
+        "failed_reports": 0,
+        "invalid_position_samples": 0,
+        "maximum_inter_report_gap_seconds": 5.047000000020489,
+        "position_missing": false,
+        "successful_reports_per_bus_min": 60
+      },
+      "reason": null,
+      "status": "passed"
+    }
+  ],
+  "configuration": {
+    "bus_interval_seconds": 5,
+    "buses": 35,
+    "compose_project": "metro-015-run-5720",
+    "maximum_error_percent": 1.0,
+    "maximum_position_age_seconds": 10.0,
+    "measurement_seconds": 300,
+    "minimum_successful_samples_per_operation": 1000,
+    "operation_cycle": [
+      "read",
+      "read",
+      "validation",
+      "purchase"
+    ],
+    "warmup_seconds": 60,
+    "worker_model": "closed-loop; one in-flight request per worker; no think-time",
+    "workers": 100
+  },
+  "environment": "local-compose",
+  "finished_at": "2026-12-08T16:07:42.507Z",
+  "revision": "015-test",
+  "run_id": "d4d9788e4f454fa3",
+  "schema_version": 1,
+  "started_at": "2026-12-08T16:01:31.432Z",
+  "status": "passed",
+  "suite": "load",
+  "summary": {
+    "bus_count": 35,
+    "bus_interval_seconds": 5,
+    "bus_reports_failed": 0,
+    "maximum_position_age_seconds": 9.621694,
+    "operation_mix": {
+      "purchase_percent": 25,
+      "read_percent": 50,
+      "validation_percent": 25
+    },
+    "operations": {
+      "purchase": {
+        "attempted": 20634,
+        "failed": 0,
+        "p50_ms": 875.0,
+        "p95_limit_ms": 3000.0,
+        "p95_ms": 1000.0,
+        "p99_ms": 1172.000000020489,
+        "successful": 20634
+      },
+      "read": {
+        "attempted": 41268,
+        "failed": 0,
+        "p50_ms": 108.99999993853271,
+        "p95_limit_ms": 500.0,
+        "p95_ms": 140.00000001396984,
+        "p99_ms": 156.00000007543713,
+        "successful": 41268
+      },
+      "validation": {
+        "attempted": 20633,
+        "failed": 0,
+        "p50_ms": 344.0000000409782,
+        "p95_limit_ms": 1000.0,
+        "p95_ms": 406.00000007543713,
+        "p99_ms": 469.0000000409782,
+        "successful": 20633
+      }
+    },
+    "passenger_error_percent": 0.0,
+    "passenger_operations_attempted": 82535,
+    "passenger_operations_failed": 0,
+    "workers": 100
+  }
+}
