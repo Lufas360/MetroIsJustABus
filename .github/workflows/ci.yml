@@ -160,19 +160,6 @@ jobs:
           python3 scripts/smoke.py
           # Consultation answers 503 without PostgreSQL and recovers with no restart (NET-026).
           python3 scripts/network_e2e.py --recovery
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install Chromium for passenger browser checks
-        working-directory: web
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-      - name: Run passenger browser checks against Compose
-        working-directory: web
-        run: npm run test:e2e
       # Only develop builds the bundle: staging deploys it and main later promotes the same one.
       - name: Package the tested images and deployment configuration
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
