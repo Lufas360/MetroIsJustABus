@@ -33,7 +33,7 @@ Feature \texttt{015} targets \texttt{NFR-10}, \texttt{NFR-12} and \texttt{NFR-13
 \item \textbf{Load:} 100 closed-loop workers with a fixed 50/25/25 mix of reads, validations and purchases and 35 buses every 5\,s; 1\,min warm-up and a 5\,min measured window.
 \item \textbf{Pass criteria:} p95 validation $\leq$1\,s, reads $\leq$500\,ms, purchases $\leq$3\,s, position age $\leq$10\,s, at most 1\,\% failed operations, and at least 1\,000 samples per operation (otherwise \emph{unverified}).
 \end{itemize}
-Each run writes one JSON report with every check's expected and observed value. The runners refuse remote Docker contexts and shared volumes, so they never touch staging data. The suite runs manually, not as a CI gate. It passed once on a local Windows Docker Desktop setup, which is not a valid measure of \texttt{NFR-12} (Section~\ref{sec:metrics}).
+Each run writes one JSON report with every check's expected and observed value. The runners refuse remote Docker contexts and shared volumes, so they never touch staging data. The suite runs manually, not as a CI gate. It passed once in an isolated local Compose project on Windows Docker Desktop at the full \texttt{NFR-12} load, but no JSON report was archived, and those local latencies do not carry over to the 2-vCPU staging and production VMs, where \texttt{NFR-12} has not yet been measured (Section~\ref{sec:metrics}).
 
 \subsection{Validating AI-Generated Work}
 Principle~V says AI output must be checked by real tools and by a human before it is accepted. In practice:
