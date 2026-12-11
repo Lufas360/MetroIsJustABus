@@ -3,8 +3,8 @@
 use async_nats::jetstream;
 use core_api::{
     AppState, MIGRATOR, access, bootstrap,
-    bootstrap::{AuthConfig, PurchaseConfig},
-    disruptions, live, network, outbox, purchase,
+    bootstrap::{AuthConfig, PassConfig, PurchaseConfig},
+    disruptions, live, network, occupancy, outbox, passes, purchase,
 };
 use platform::{BoxError, Readiness, env_or, messaging};
 
@@ -41,6 +41,9 @@ async fn main() -> Result<(), BoxError> {
         }
     };
 
+    // The renewal lease must outlast the provider call too (011 research R13).
+    let pass_config = PassConfig::from_env().inspect_err(|error| tracing::error!("{error}"))?;
+
     let db = platform::connect_db(&env_or(
         "DATABASE_URL",
         "postgres://metro:metro@127.0.0.1:5432/core",
@@ -51,6 +54,7 @@ async fn main() -> Result<(), BoxError> {
     let state = AppState::new(db.clone(), config)?
         .with_active_timetable(active)
         .with_purchase_config(purchase_config)
+        .with_pass_config(pass_config)
         .with_disruptions_config(disruptions_config);
     tokio::spawn({
         let (db, config) = (db.clone(), state.config.clone());
@@ -67,8 +71,11 @@ async fn main() -> Result<(), BoxError> {
     tokio::spawn(outbox::relay(db.clone(), js.clone()));
     tokio::spawn(disruptions::worker::run(db.clone(), disruptions_config));
     tokio::spawn(purchase::reconcile::run(state.clone()));
+    tokio::spawn(passes::job::run(state.clone()));
     tokio::spawn(live::consume_positions(js.clone(), db.clone(), active));
-    tokio::spawn(live::consume_operational(js, db.clone(), active));
+    tokio::spawn(live::consume_operational(js.clone(), db.clone(), active));
+    // 012: door counts on their own durable (OCC-017).
+    tokio::spawn(occupancy::consume_counts(js, db.clone(), active));
     tokio::spawn(live::lifecycle::run_sweeper(db.clone()));
     tokio::spawn(state.live.clone().run(db.clone()));
     tokio::spawn(state.live.clone().run_ticks());

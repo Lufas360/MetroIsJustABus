@@ -155,3 +155,43 @@ describe('vehicle transport (FR-13, FR-15, NFR-03)', () => {
     expect(result.current.vehicles).toEqual([])
   })
 })
+
+it('associates occupancy with the current trip and vehicle, and clears ended trips', async () => {
+  vi.spyOn(api, 'vehicles').mockResolvedValue([vehicle()])
+  const { result } = renderHook(useVehicles)
+  const stream = Stream.instances[0]
+  const trip = { dated_trip_id: 'trip@2026-11-14', vehicle_id: 'bus' }
+  act(() => stream.emit('snapshot', { vehicles: [vehicle()], trips: [{ ...trip, occupancy_level: 'low' }] }))
+  expect(result.current.trips.get(trip.dated_trip_id)?.occupancy_level).toBe('low')
+  act(() => stream.emit('trip', { ...trip, vehicle_id: 'new', occupancy_level: 'full' }))
+  expect(result.current.trips.get(trip.dated_trip_id)).toMatchObject({ vehicle_id: 'new', occupancy_level: 'full' })
+  for (const payload of [trip, { ...trip, occupancy_level: null }, { ...trip, occupancy_level: 'invalid' }]) {
+    act(() => stream.emit('trip', payload))
+    expect(result.current.trips.get(trip.dated_trip_id)?.occupancy_level).toBeNull()
+  }
+  act(() => stream.emit('trip_ended', { dated_trip_id: trip.dated_trip_id }))
+  expect(result.current.trips.size).toBe(0)
+  await flush()
+})
+
+it('preserves vehicle polling on occupancy failure and ignores a late fallback after reconnect', async () => {
+  vi.spyOn(api, 'vehicles').mockResolvedValue([vehicle('polled')])
+  let finish!: (value: unknown) => void
+  const fallbackTrips = vi.spyOn(api, 'liveTrips').mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  const { result } = renderHook(useVehicles)
+  const first = Stream.instances[0]
+  const trip = { dated_trip_id: 'trip@2026-11-14', vehicle_id: 'polled' }
+  act(() => first.emit('snapshot', { vehicles: [vehicle()], trips: [{ ...trip, occupancy_level: 'low' }] }))
+  await act(async () => first.onerror!())
+  expect(result.current.trips.size).toBe(0)
+  expect(result.current.vehicles[0].vehicle_id).toBe('polled')
+  expect(result.current.error).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+  expect(fallbackTrips).toHaveBeenCalled()
+  const second = Stream.instances[1]
+  act(() => second.emit('snapshot', { vehicles: [vehicle('polled')], trips: [{ ...trip, occupancy_level: 'medium' }] }))
+  await act(async () => finish([{ ...trip, occupancy_level: 'full' }]))
+  act(() => first.emit('trip', { ...trip, occupancy_level: 'full' }))
+  expect(result.current.trips.get(trip.dated_trip_id)?.occupancy_level).toBe('medium')
+})

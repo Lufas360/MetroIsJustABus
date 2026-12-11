@@ -207,6 +207,18 @@ release directory, e.g. `/srv/metroisjustabus/<env>/releases/<sha>`.
 with the env and `EDGE_CONF_DIR=<state>/edge` set. Recreating `postgres` briefly stops the
 database for both colors.
 
+**Update the simulator.** A release never replaces it, so when its code or settings change, or
+`scripts/smoke.py` expects something new from it, update it before that release or the pre-switch
+check fails and the old color keeps serving (this happened on staging on 2026-12-07). With the env
+loaded, `EDGE_CONF_DIR=<state>/edge` and `IMAGE_TAG` set to the new commit, whose images the failed
+deploy already loaded:
+
+1. create missing databases, which changes no existing one:
+   `docker exec -i metro-data-postgres-1 psql -U metro -d postgres -v ON_ERROR_STOP=1 < deploy/postgres/provision.sql`;
+2. copy `compose.yaml` and `deploy/` of that release to `<state>/data/`, keeping a copy of the old ones;
+3. run the command above with only `bus-simulator` after `--no-deps`, so the database is not recreated;
+4. run the failed deployment again.
+
 **Database migrations** must stay compatible with the previous release: both colors share the
 database during a release and after a rollback (expand now, remove in a later release).
 

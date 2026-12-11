@@ -1,0 +1,83 @@
+\section{Evidence, Metrics and Critical Analysis}\label{sec:metrics}
+
+Every figure in this section comes directly from repository files (\texttt{docs/evidence/ai-log.csv}, \texttt{.github/workflows/ci.yml}, \texttt{docs/team-plan.md}, ADRs) and live GitHub API queries taken at the \texttt{origin/develop} snapshot \texttt{cb945cb} on 2026-12-09. At that snapshot, \texttt{origin/develop} holds 326 commits while \texttt{origin/main} remains at \texttt{18555c9} (191 commits, 135 behind \texttt{develop}). Before counting, we fixed a missing newline on line 169 of \texttt{docs/evidence/ai-log.csv} that had concatenated two 2026-12-08 entries onto one line; after that single-line fix, all 185 non-empty task rows parse cleanly with 11 columns.
+
+\subsection{Quantitative Evidence}
+Table~\ref{tab:ai-tools} summarises the 185 logged tasks by AI tool family. All five team members logged work throughout the project (attributed via \texttt{git blame} on \texttt{ai-log.csv}, since the schema has no author column: André 93+ rows, Luís 29, Simão 25, Miguel 23 and Ivo 14). By task type, specification, planning and governance make up the largest share (47 rows, 25.5\,\%), followed by feature implementation (33 rows, 17.9\,\%), review, bugfix and rework (31 rows, 16.8\,\%), documentation and other work (31 rows, 16.8\,\%), testing and verification (21 rows, 11.4\,\%), combined spec-and-implementation turns (11 rows, 6.0\,\%) and CI/CD, security and infrastructure (10 rows, 5.4\,\%).
+
+\begin{table}
+\centering
+\caption{Distribution of logged tasks in \texttt{docs/evidence/ai-log.csv} by AI tool and model family (2026-10-06 to 2026-12-09, $n=185$ non-empty rows).}\label{tab:ai-tools}
+\begin{tabular}{lrr}
+\toprule
+Tool / Agent Family & Logged Tasks & Share \\
+\midrule
+OpenAI Codex & 103 & 55.7\,\% \\
+Claude Code (Opus 5.5) & 39 & 21.1\,\% \\
+Claude Code (Sonnet 5.5) & 25 & 13.5\,\% \\
+GitHub Copilot / Copilot SDK & 18 & 9.7\,\% \\
+\midrule
+Total & 185 & 100.0\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ai-quality} breaks down verification, rework and human oversight across the same 185 rows. Two numbers stand out. First, 90.8\,\% of rows record concrete tool or test executions, and 92.4\,\% record non-trivial defects, rework or caveats rather than a bare ``none''. That isn't a sign of unusually broken code; it reflects the rule to log intermediate lint failures, red-step test bugs, rebase conflicts and environment limits instead of hiding them. Second, \texttt{active\_minutes} and \texttt{review\_minutes} are \texttt{not measured} in 185 of 185 rows (100.0\,\%). Following Constitution Principle V, we didn't invent retroactive estimates; instead we pair the log with objective repository proxies: 326 commits on \texttt{develop} and 123 pull requests in total -- 87 human pull requests (83 merged, 95.4\,\%, 3 closed, 1 open) plus 36 Dependabot pull requests (4 merged).
+
+\begin{table}
+\centering
+\caption{Verification, rework, human-in-the-loop and effort-tracking rates across \texttt{docs/evidence/ai-log.csv} ($n=185$).}\label{tab:ai-quality}
+\begin{tabular}{lrr}
+\toprule
+Quality Dimension & Rows & Share \\
+\midrule
+Concrete checks / verification recorded & 168 & 90.8\,\% \\
+Blocked, unverified or pending checks explicitly noted & 62 & 33.5\,\% \\
+Defects, rework or caveats recorded & 171 & 92.4\,\% \\
+Human direction, review, approval or correction logged & 175 & 94.6\,\% \\
+Independent / human review marked pending at log time & 85 & 45.9\,\% \\
+\texttt{active\_minutes} and \texttt{review\_minutes} = \texttt{not measured} & 185 & 100.0\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:ci-tests} summarises CI/CD execution and automated test coverage. Across 561 total GitHub Actions runs, \texttt{Rust CI} accounts for 492 runs with a 69.3\,\% overall pass rate (69.6\,\% on 427 pull-request runs, 83.3\,\% on 24 \texttt{develop} pushes and 59.0\,\% on 39 \texttt{main} pushes). On successful \texttt{develop} pushes, median job durations are 24.0\,s for \texttt{Security checks}, 27.0\,s for \texttt{Web checks}, 474.0\,s (7m 54s) for \texttt{Rust checks}, 371.0\,s (6m 11s) for \texttt{Container checks} and 51.0\,s for \texttt{Deploy development}, giving a critical path of roughly 15 minutes (16m 09s wall clock on the latest green run \texttt{48283252511} at \texttt{cb945cb}).
+
+\begin{table}
+\centering
+\caption{CI/CD and automated test summary at snapshot \texttt{cb945cb} (latest green \texttt{develop} run \texttt{48283252511}, 2026-12-09).}\label{tab:ci-tests}
+\resizebox{\textwidth}{!}{\begin{tabular}{llr}
+\toprule
+Layer / Pipeline Stage & Scope & Verified Result \\
+\midrule
+Rust (\texttt{crates/} + \texttt{services/}) & Unit, Tokio and \texttt{\#[sqlx::test]} + NATS 2.11 retention & 1\,121 + 1 passed, 0 failed \\
+Python (\texttt{tests/}) & Process, harness and payment-mock PostgreSQL recovery & 142 + 1 passed, 0 failed \\
+Web (\texttt{web/src/}) & ESLint, TypeScript, Vitest (30 files) and production build & 252 passed, 0 failed \\
+Container E2E (\texttt{scripts/}) & 6 E2E suites incl. \texttt{NFR-10} outage and DB recovery & All passed in CI \\
+Staging deploy (\texttt{develop}) & Blue-green switch + live \texttt{network\_e2e} and \texttt{auth\_e2e} & 22 / 24 pushes succeeded \\
+\texttt{Rust CI} history & 492 total runs (427 PR, 24 \texttt{develop}, 39 \texttt{main}, 2 manual) & 341 passed (69.3\,\%) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+For host-level blue-green switching (ADR~0004), 10\,req/s zero-downtime probes recorded on 2026-12-04 passed 446/446 and 1\,350/1\,350 requests on staging (including a rejected release), 236/236 on production and 432/432 during local rollback. Two live evidence items are still open at this snapshot. \textit{[PENDING: Feature 015 (\texttt{scripts/failure\_load\_e2e.py} and \texttt{scripts/load\_e2e.py}) quantitative latency, error-rate and recovery-time numbers measured on deployed infrastructure to substantiate NFR-10, NFR-12 and NFR-13.]} \textit{[PENDING: Final \texttt{develop} $\rightarrow$ \texttt{main} release promotion, production deploy run URL, deployed \texttt{current-sha} and production rollback outcome under ADR~0005.]}
+
+\subsection{Representative Development Cases}
+Four entries from \texttt{docs/evidence/ai-log.csv} show how agent autonomy, automated checks and human intervention interacted in practice.
+
+\emph{Human-caught scope violation and reversal (\texttt{009} / \texttt{001b}, 2026-11-13, Codex).} While building passenger web schedules, the agent went ahead and implemented independent arrival and departure support across the Rust backend, shared contracts and a new migration (\texttt{0006}), exceeding frontend ownership and hitting a \texttt{0004} migration checksum mismatch on the local database. André caught the overreach and ordered an immediate reversal. The agent restored every backend file with GitButler, kept the original log row as historical evidence, reinforced the ownership boundary in \texttt{AGENTS.md} and routed the backend need to the network owner via issue~\#64. Simão later delivered it properly as feature \texttt{001b}.
+
+\emph{Review-triggered timestamp precision audit (\texttt{005}, PR~\#93, 2026-12-04, Claude Opus 5.5).} Following Luís's review of six Linux CI failures in the disruptions suite -- caused by comparing nanosecond \texttt{Utc::now()} values against PostgreSQL's microsecond storage -- the agent reproduced all six locally by adding 789\,ns to the test clock and audited production code for the same pattern. That search caught two real operator-input bugs: a disruption period shorter than a microsecond returned \texttt{503} instead of \texttt{422}, and a no-op save repeating stored timestamps bumped the row version. Both were fixed test-first before the PR merged.
+
+\emph{Pre-code design checks via \texttt{/speckit-analyze} (\texttt{011} and \texttt{012}, 2026-12-05, Claude Sonnet 5.5 and Opus 5.5).} On passes and renewal (\texttt{011}), \texttt{/speckit-analyze} caught six findings before implementation, including a quickstart that relied on a \texttt{--now} flag a running service couldn't honour. On occupancy (\texttt{012}), six passes reached zero findings across 27 requirements and 44 tasks, catching approval wording that conflicted with team rule H4, a missing \texttt{009d} consumer contract test, a missing ticket-validation-during-occupancy-outage test and a subtle concurrency defect where taking \texttt{effective\_from} from \texttt{now()} (transaction start) instead of \texttt{clock\_timestamp()} after acquiring the bus lock could let an earlier concurrent capacity update stay in effect.
+
+\emph{Blue-green pre-switch gate catching infrastructure drift (\texttt{003} / \texttt{014}, 2026-12-07, Claude Opus 5.5).} After merging telemetry ingest (\texttt{\#105}, \texttt{\#138}), \texttt{Deploy development} failed its pre-switch smoke check on staging (\texttt{7995791}, run \texttt{47876894788}) because the shared \texttt{bus-simulator} container deployed on 2026-12-04 didn't report scheduled trips -- and investigation also showed the staging disk was 95\,\% full. Because the check ran before the nginx reload, the previous colour kept serving with zero downtime. After Luís authorised the staging repair, the agent deleted 101 old image tags, provisioned the simulator database, replaced only the simulator container and re-ran \texttt{396a1ac} to a green deploy.
+
+\subsection{Critical Analysis}
+Looking honestly at the evidence, the engineering controls mattered far more than which model wrote a given patch. Spec Kit's contract-first flow and \texttt{/speckit-analyze} stopped design contradictions before code existed. Strict compiler and runtime gates -- \texttt{clippy -D warnings}, \texttt{\#[sqlx::test]} against real PostgreSQL 17, mutation testing with \texttt{cargo-mutants} on \texttt{005} and \texttt{012} (catching 47 and 4 surviving mutants respectively through new boundary tests), Vitest, isolated Compose E2E runs and headless Chrome checks -- caught defects that plain code review would have missed. Agents were genuinely strong at systematic gap detection, schema and contract scaffolding, writing concurrency and outage tests, and diagnosing CI or container logs.
+
+Several things didn't work well and shouldn't be glossed over. First, our effort tracking failed completely: \texttt{active\_minutes} and \texttt{review\_minutes} were \texttt{not measured} in all 185 rows. Without an automatic timer integrated into the workflow, manual logging was dropped by every member of the team, leaving a real gap in quantitative effort analysis. Second, lightweight process trackers drifted behind the code: \texttt{docs/team-plan.md} still has only 1 of 16 \texttt{Dev} boxes and 10 of 16 \texttt{Built} boxes ticked even though features such as \texttt{002}, \texttt{003}, \texttt{011} and \texttt{009c} are merged and running on staging, and a missing newline on line 169 of \texttt{ai-log.csv} went unnoticed until we parsed the file programmatically for this report.
+
+Third, two important technical claims remain unproven at this snapshot. Feature \texttt{015} (\texttt{scripts/failure\_load\_e2e.py} and \texttt{scripts/load\_e2e.py}) was merged in PR~\#144 and passed manually on a local Windows Docker Desktop setup, with no archived JSON report; as the log row itself notes, local Docker Desktop isn't a valid measure of \texttt{NFR-12} on the deployed VM. Likewise, \texttt{origin/main} hasn't received a release merge from \texttt{develop} since ADR~0005 was adopted, so the artifact-promotion path and production rollback haven't yet been exercised on the current feature set.
+
+Fourth, our CI pipeline had a concrete gate bug that showed up in the run history: \texttt{deploy-development} and \texttt{deploy-production} in \texttt{.github/workflows/ci.yml} declared \texttt{needs: [checks, containers]} and omitted \texttt{security}. On two \texttt{develop} pushes (\texttt{4ec4908} and \texttt{d318add}), \texttt{Security checks} failed while staging still deployed cleanly; we caught this during the audit and added \texttt{security} to both deploy jobs. Finally, agents repeatedly struggled with the same failure modes whenever human supervision slackened: crossing stream ownership boundaries, resolving cross-service contract semantics across parallel branches (such as dated-trip routing across \texttt{005}, \texttt{008} and \texttt{009c}, or \texttt{501} scaffold tests breaking after rebases), and host-environment mismatches between Windows CRLF checkouts and Linux CI. Where human reviewers stayed engaged and automated checks ran against real databases and containers, those failures were caught early; where a check was manual or missing from the gate, they slipped through.

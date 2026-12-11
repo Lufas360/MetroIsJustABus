@@ -199,8 +199,101 @@ fn security_event_kinds_are_snake_case() {
             SecurityEventKind::NetworkItemRetired,
             "network_item_retired",
         ),
+        (
+            SecurityEventKind::BusCapacityChanged,
+            "bus_capacity_changed",
+        ),
+        (SecurityEventKind::TicketTypeCreated, "ticket_type_created"),
+        (SecurityEventKind::TicketTypeEdited, "ticket_type_edited"),
+        (SecurityEventKind::TicketVoided, "ticket_voided"),
     ];
     for (kind, name) in expected {
         assert_eq!(serde_json::to_value(kind).unwrap(), json!(name));
     }
+}
+
+// Feature 007 (QRV-008): a validator is linked to a bus when it is registered. The field is
+// additive and optional, so the contract version does not change.
+
+#[test]
+fn a_registration_from_before_the_bus_link_still_reads_and_omits_the_field() {
+    let before: contracts::auth::RegisterDeviceRequest = serde_json::from_value(json!({
+        "id": "validator-02", "name": "Validator 02", "device_type": "validator"
+    }))
+    .unwrap();
+    assert_eq!(before.bus_id, None);
+    assert!(
+        serde_json::to_value(&before)
+            .unwrap()
+            .get("bus_id")
+            .is_none()
+    );
+    assert_eq!(AUTH_CONTRACT_VERSION, 1);
+}
+
+#[test]
+fn a_registration_with_a_bus_link_round_trips() {
+    let example = json!({
+        "id": "validator-02", "name": "Validator 02", "device_type": "validator", "bus_id": "bus-02"
+    });
+    let parsed: contracts::auth::RegisterDeviceRequest =
+        serde_json::from_value(example.clone()).unwrap();
+    assert_eq!(parsed.bus_id.as_deref(), Some("bus-02"));
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), example);
+}
+
+#[test]
+fn a_device_view_shows_the_bus_link_only_when_there_is_one() {
+    let unlinked: contracts::auth::DeviceItem = serde_json::from_value(json!({
+        "id": "bus-01", "name": "Bus 01", "device_type": "bus", "disabled": false, "keys": []
+    }))
+    .unwrap();
+    assert_eq!(unlinked.bus_id, None);
+    assert!(
+        serde_json::to_value(&unlinked)
+            .unwrap()
+            .get("bus_id")
+            .is_none()
+    );
+
+    let linked_json = json!({
+        "id": "validator-01", "name": "Validator 01", "device_type": "validator",
+        "disabled": false, "keys": [], "bus_id": "bus-01"
+    });
+    let linked: contracts::auth::DeviceItem = serde_json::from_value(linked_json.clone()).unwrap();
+    assert_eq!(linked.bus_id.as_deref(), Some("bus-01"));
+    assert_eq!(serde_json::to_value(&linked).unwrap(), linked_json);
+}
+
+// Feature 012 (T045, owner decision 2026-12-05): a bus item shows its capacity and seated places;
+// a validator item omits them, as a bus item omits `bus_id`. Additive and optional.
+
+#[test]
+fn a_device_view_shows_capacity_only_for_buses() {
+    let before: contracts::auth::DeviceItem = serde_json::from_value(json!({
+        "id": "bus-01", "name": "Bus 01", "device_type": "bus", "disabled": false, "keys": []
+    }))
+    .unwrap();
+    assert_eq!((before.capacity, before.seated), (None, None));
+    assert_eq!(AUTH_CONTRACT_VERSION, 1);
+
+    let bus_json = json!({
+        "id": "bus-01", "name": "Bus 01", "device_type": "bus", "disabled": false, "keys": [],
+        "capacity": 136, "seated": 54
+    });
+    let bus: contracts::auth::DeviceItem = serde_json::from_value(bus_json.clone()).unwrap();
+    assert_eq!((bus.capacity, bus.seated), (Some(136), Some(54)));
+    assert_eq!(serde_json::to_value(&bus).unwrap(), bus_json);
+
+    let validator = contracts::auth::DeviceItem {
+        capacity: None,
+        seated: None,
+        ..serde_json::from_value(json!({
+            "id": "validator-01", "name": "Validator 01", "device_type": "validator",
+            "disabled": false, "keys": [], "bus_id": "bus-01"
+        }))
+        .unwrap()
+    };
+    let shown = serde_json::to_value(&validator).unwrap();
+    assert!(shown.get("capacity").is_none() && shown.get("seated").is_none());
 }

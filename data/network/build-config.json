@@ -16,6 +16,13 @@
     "U2": "Urbano 2",
     "U3": "Urbano 3"
   },
+  "line_colours": {
+    "S1": "#014A99",
+    "S2": "#CE142B",
+    "U1": "#FEC601",
+    "U2": "#008F71",
+    "U3": "#8884BF"
+  },
   "relations": {
     "S1": { "outbound": 21240141, "inbound": 21240142 },
     "S2": { "outbound": 21418636, "inbound": 21418635 },

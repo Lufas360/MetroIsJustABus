@@ -27,6 +27,7 @@ use crate::{
         ApiJson, client_address, conflict, database_unavailable, invalid_request,
         is_unique_violation, no_content, not_found, unauthenticated,
     },
+    occupancy::rules::DEFAULT_CAPACITY,
     security_events::emit_event,
 };
 
@@ -104,6 +105,9 @@ fn admin_id(caller: &Caller) -> Option<Uuid> {
     caller.0.account_id()
 }
 
+/// The bus a validator was to be linked to is not a registered, enabled bus.
+struct BusLinkRefused;
+
 /// `POST /api/v1/admin/devices`
 pub async fn register_device(
     State(state): State<AppState>,
@@ -121,32 +125,65 @@ pub async fn register_device(
     if !valid_name(name) {
         return invalid_request("device name must be 1 to 100 characters");
     }
+    // QRV-008: only a validator is linked to a bus, and the bus is named by a valid device id.
+    if let Some(bus_id) = body.bus_id.as_deref() {
+        if body.device_type != DeviceType::Validator {
+            return invalid_request("bus_id is only for a validator");
+        }
+        if !valid_device_id(bus_id) {
+            return invalid_request("bus_id must be the id of a registered, enabled bus");
+        }
+    }
     let result = async {
         let mut tx = state.db.begin().await?;
+        if let Some(bus_id) = body.bus_id.as_deref() {
+            // The bus row is locked for the transaction, so it cannot be disabled between this
+            // check and the insert (research R10).
+            let usable: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM devices
+                 WHERE id = $1 AND device_type = 'bus' AND disabled_at IS NULL FOR SHARE",
+            )
+            .bind(bus_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if usable.is_none() {
+                return Ok(Err(BusLinkRefused));
+            }
+        }
         sqlx::query(
-            "INSERT INTO devices (id, device_type, name, created_by) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO devices (id, device_type, name, created_by, bus_device_id)
+             VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(&body.id)
         .bind(device_type_name(body.device_type))
         .bind(name)
         .bind(admin)
+        .bind(body.bus_id.as_deref())
         .execute(&mut *tx)
         .await?;
         let event = SecurityEvent::device_registered(admin, &body.id, body.device_type, name)
             .with_address(&client_address(&headers));
         emit_event(state.events.as_ref(), &mut tx, event).await?;
-        tx.commit().await
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(Ok(()))
     }
     .await;
     match result {
-        Ok(()) => (
+        Ok(Err(BusLinkRefused)) => {
+            invalid_request("bus_id must be the id of a registered, enabled bus")
+        }
+        Ok(Ok(())) => (
             StatusCode::CREATED,
             Json(DeviceItem {
                 id: body.id,
                 name: name.to_owned(),
+                // 012 (T045): a new bus has no capacity change yet, so the default is in effect.
+                capacity: (body.device_type == DeviceType::Bus).then_some(DEFAULT_CAPACITY.0),
+                seated: (body.device_type == DeviceType::Bus).then_some(DEFAULT_CAPACITY.1),
                 device_type: body.device_type,
                 disabled: false,
                 keys: Vec::new(),
+                bus_id: body.bus_id,
             }),
         )
             .into_response(),
@@ -157,10 +194,28 @@ pub async fn register_device(
     }
 }
 
+/// `(id, name, device_type, disabled_at, bus_device_id, capacity, seated)` of a device.
+type DeviceRow = (
+    String,
+    String,
+    String,
+    Option<DateTime<Utc>>,
+    Option<String>,
+    Option<i32>,
+    Option<i32>,
+);
+
 /// `GET /api/v1/admin/devices`: devices with their keys' hints and states, never a key.
 pub async fn list_devices(State(state): State<AppState>) -> Response {
-    let devices = sqlx::query_as::<_, (String, String, String, Option<DateTime<Utc>>)>(
-        "SELECT id, name, device_type, disabled_at FROM devices ORDER BY id",
+    // 012 (T045): the newest capacity change of each device, if any, in the same statement.
+    let devices = sqlx::query_as::<_, DeviceRow>(
+        "SELECT d.id, d.name, d.device_type, d.disabled_at, d.bus_device_id, c.capacity, c.seated
+         FROM devices d
+         LEFT JOIN LATERAL (
+             SELECT capacity, seated FROM bus_capacity_changes
+             WHERE device_id = d.id ORDER BY effective_from DESC, id DESC LIMIT 1
+         ) c ON true
+         ORDER BY d.id",
     )
     .fetch_all(&state.db)
     .await;
@@ -176,26 +231,40 @@ pub async fn list_devices(State(state): State<AppState>) -> Response {
     };
     let items: Vec<DeviceItem> = devices
         .into_iter()
-        .filter_map(|(id, name, device_type, disabled_at)| {
-            Some(DeviceItem {
-                keys: keys
-                    .iter()
-                    .filter(|(device_id, ..)| *device_id == id)
-                    .map(
-                        |(_, key_id, key_hint, created_at, revoked_at)| DeviceKeyItem {
-                            key_id: *key_id,
-                            key_hint: key_hint.clone(),
-                            created_at: *created_at,
-                            revoked_at: *revoked_at,
-                        },
-                    )
-                    .collect(),
-                device_type: parse_device_type(&device_type)?,
-                disabled: disabled_at.is_some(),
-                id,
-                name,
-            })
-        })
+        .filter_map(
+            |(id, name, device_type, disabled_at, bus_id, capacity, seated)| {
+                let device_type = parse_device_type(&device_type)?;
+                // On a bus, the values in effect (OCC-012); never on a validator.
+                let (capacity, seated) = match device_type {
+                    DeviceType::Bus => (
+                        Some(capacity.unwrap_or(DEFAULT_CAPACITY.0)),
+                        Some(seated.unwrap_or(DEFAULT_CAPACITY.1)),
+                    ),
+                    DeviceType::Validator => (None, None),
+                };
+                Some(DeviceItem {
+                    bus_id,
+                    capacity,
+                    seated,
+                    keys: keys
+                        .iter()
+                        .filter(|(device_id, ..)| *device_id == id)
+                        .map(
+                            |(_, key_id, key_hint, created_at, revoked_at)| DeviceKeyItem {
+                                key_id: *key_id,
+                                key_hint: key_hint.clone(),
+                                created_at: *created_at,
+                                revoked_at: *revoked_at,
+                            },
+                        )
+                        .collect(),
+                    device_type,
+                    disabled: disabled_at.is_some(),
+                    id,
+                    name,
+                })
+            },
+        )
         .collect();
     Json(items).into_response()
 }

@@ -48,9 +48,18 @@ PROTECTED_ROUTES = (
     ("PUT", "/api/v1/admin/disruptions/x"),
     ("POST", "/api/v1/admin/disruptions/x/close"),
     ("POST", "/api/v1/admin/disruptions/x/dismiss"),
+    ("GET", "/api/v1/admin/ticket-types"),
     ("POST", "/api/v1/admin/ticket-types"),
+    ("PUT", "/api/v1/admin/ticket-types/x"),
+    ("POST", "/api/v1/admin/tickets/search"),
+    ("POST", "/api/v1/admin/tickets/x/void"),
     ("GET", "/api/v1/admin/validations"),
     ("GET", "/api/v1/admin/occupancy"),
+    # 012 (OCC-019): every occupancy staff route, the capacity routes and the report.
+    ("GET", "/api/v1/admin/occupancy/trips/x"),
+    ("GET", "/api/v1/admin/occupancy/report"),
+    ("GET", "/api/v1/admin/devices/x/capacity"),
+    ("PUT", "/api/v1/admin/devices/x/capacity"),
     ("GET", "/api/v1/admin/audit"),
     ("GET", "/api/v1/admin/staff"),
     ("POST", "/api/v1/admin/staff"),
@@ -125,6 +134,7 @@ class ServicesTest(unittest.TestCase):
                     "DATABASE_URL": "postgres://metro:metro@127.0.0.1:1/core",
                     "NATS_URL": "nats://127.0.0.1:1",
                     "GATEWAY_URL": "http://127.0.0.1:1",
+                    "CORE_API_URL": "http://127.0.0.1:1",
                 },
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -158,6 +168,22 @@ class ServicesTest(unittest.TestCase):
                     urllib.request.urlopen(url + "/missing", timeout=3)
                 self.assertEqual(error.exception.code, 404)
 
+    def test_gateway_fails_closed_without_core_and_a_warm_device_cache(self):
+        """FR-17: a configured development key does not bypass core verification."""
+        body = json.dumps({
+            "kind": "position", "vehicle_id": "bus-01", "trip_id": None,
+            "lat": 40.2, "lon": -8.4, "sequence": 1,
+            "recorded_at": "2026-01-01T00:00:00Z",
+        }).encode()
+        for headers in ({}, {"X-Device-Key": "dev-key-01"}):
+            status, response_headers, response = call(
+                "POST", self.urls["telemetry-gateway"] + "/api/v1/telemetry",
+                {"Content-Type": "application/json", **headers}, body,
+            )
+            self.assertEqual(status, 401)
+            self.assertEqual(response["error"], "unauthenticated")
+            self.assertEqual(response_headers["WWW-Authenticate"], "Bearer")
+
     def test_core_starts_without_dependencies_and_reports_not_ready(self):
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(self.urls["core-api"] + "/readyz", timeout=5)
@@ -165,13 +191,17 @@ class ServicesTest(unittest.TestCase):
         body = json.load(error.exception)
         self.assertEqual(body["checks"], {"database": "unavailable", "nats": "unavailable"})
 
-    def test_scaffolded_routes_name_their_requirement(self):
-        # A public scaffold; protected scaffolds answer 401 until a credential is shown.
-        request = urllib.request.Request(self.urls["core-api"] + "/api/v1/trips/x/occupancy")
-        with self.assertRaises(urllib.error.HTTPError) as error:
-            urllib.request.urlopen(request, timeout=3)
-        self.assertEqual(error.exception.code, 501)
-        self.assertEqual(json.load(error.exception)["requirement"], "FR-29")
+    def test_the_passenger_occupancy_route_is_served_not_scaffolded(self):
+        # 012 (OCC-009, research R8): it was the last public scaffold. A malformed id is 404
+        # without touching the database; a well-formed one answers 503 occupancy_unavailable
+        # here, never an invented level. Scaffold naming stays checked in access_matrix.rs.
+        base = self.urls["core-api"] + "/api/v1/trips/"
+        status, _, body = call("GET", base + "x/occupancy")
+        self.assertEqual((status, body["error"]), (404, "not_found"))
+        status, headers, body = call("GET", base + "S1-out.wd.1@2026-11-16/occupancy")
+        self.assertEqual((status, body["error"]), (503, "occupancy_unavailable"))
+        self.assertEqual(headers["Retry-After"], "3")
+        self.assertNotIn("level", body)
 
     def test_the_live_stream_is_served_not_scaffolded(self):
         # 004: /api/v1/live is served since Miguel approved its row (LIV-012). Without a
@@ -339,6 +369,13 @@ class ServicesTest(unittest.TestCase):
         status, _, body = call("GET", base + "/live/trips")
         self.assertEqual(status, 200)
         self.assertIsInstance(body, list)
+        # 012 (OCC-009, research R8): the passenger occupancy route answers from the database
+        # without NATS; a well-formed id of a trip that is not active has no level.
+        status, _, body = call("GET", base + "/trips/S1-out.wd.1@2026-11-16/occupancy")
+        self.assertEqual(status, 200, body)
+        self.assertEqual((body["active"], body["level"]), (False, None))
+        status, _, _ = call("GET", base + "/trips/x/occupancy")
+        self.assertEqual(status, 404)
         request = urllib.request.Request(base + "/live")
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
@@ -361,6 +398,24 @@ class ServicesTest(unittest.TestCase):
                 self.assertIn("proxy_set_header X-Forwarded-For $remote_addr;", body.split("}")[0])
         self.assertEqual(proxied, ["~ ^/api/v1/(notifications|subscriptions)", "/api/"])
         self.assertNotIn("$proxy_add_x_forwarded_for", config)
+
+    def test_notification_routes_require_a_session(self):
+        base = self.urls["notifications"]
+        requests = [
+            ("GET", "/api/v1/subscriptions", None),
+            ("POST", "/api/v1/subscriptions", json.dumps({"target_kind": "line", "target_id": "U1"}).encode()),
+            ("DELETE", "/api/v1/subscriptions/00000000-0000-0000-0000-000000000001", None),
+            ("GET", "/api/v1/notifications", None),
+            ("POST", "/api/v1/notifications/00000000-0000-0000-0000-000000000001/read", None),
+            ("GET", "/api/v1/notifications/stream", None),
+        ]
+        for method, path, body in requests:
+            request = urllib.request.Request(base + path, data=body, method=method)
+            if body is not None:
+                request.add_header("Content-Type", "application/json")
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request, timeout=3)
+            self.assertEqual(error.exception.code, 401, f"{method} {path}")
 
     def test_z_notification_failure_does_not_stop_core(self):
         self.stop(self.processes["notifications"])

@@ -63,6 +63,10 @@ pub fn kind_name(kind: SecurityEventKind) -> &'static str {
         SecurityEventKind::NetworkItemCreated => "network_item_created",
         SecurityEventKind::NetworkItemEdited => "network_item_edited",
         SecurityEventKind::NetworkItemRetired => "network_item_retired",
+        SecurityEventKind::BusCapacityChanged => "bus_capacity_changed",
+        SecurityEventKind::TicketTypeCreated => "ticket_type_created",
+        SecurityEventKind::TicketTypeEdited => "ticket_type_edited",
+        SecurityEventKind::TicketVoided => "ticket_voided",
     }
 }
 
@@ -167,6 +171,7 @@ mod tests {
             SecurityEventKind::NetworkItemCreated,
             SecurityEventKind::NetworkItemEdited,
             SecurityEventKind::NetworkItemRetired,
+            SecurityEventKind::BusCapacityChanged,
         ] {
             assert_eq!(
                 serde_json::to_value(kind).unwrap(),

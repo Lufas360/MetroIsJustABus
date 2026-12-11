@@ -4,7 +4,7 @@
 //! a scaffolded route replaces its stub here and keeps (or tightens) the rule.
 
 use axum::{
-    Router,
+    Router, middleware,
     routing::{MethodRouter, delete, get, post, put},
 };
 use contracts::{
@@ -14,16 +14,20 @@ use contracts::{
 use futures::future::BoxFuture;
 use platform::{
     auth::{PrincipalResolver, Unavailable, authorize},
-    error, not_implemented,
+    error,
 };
 
-use crate::{AppState, accounts, audit, devices, disruptions, live, network, purchase};
+use crate::{
+    AppState, accounts, audit, devices, disruptions, live, network, occupancy, passes, purchase,
+    ticket_admin, validation,
+};
 
 pub struct Entry {
     pub method: &'static str,
     pub path: &'static str,
     pub access: Access,
     pub route: fn() -> MethodRouter<AppState>,
+    no_store: bool,
 }
 
 const fn entry(
@@ -37,23 +41,15 @@ const fn entry(
         path,
         access,
         route,
+        no_store: false,
     }
 }
 
-/// `501` handler naming the requirement that will implement the route.
-macro_rules! todo_route {
-    (get, $requirement:literal) => {
-        || get(|| async { not_implemented($requirement) })
-    };
-    (post, $requirement:literal) => {
-        || post(|| async { not_implemented($requirement) })
-    };
-    (delete, $requirement:literal) => {
-        || delete(|| async { not_implemented($requirement) })
-    };
-    (put, $requirement:literal) => {
-        || put(|| async { not_implemented($requirement) })
-    };
+const fn staff_search(path: &'static str, route: fn() -> MethodRouter<AppState>) -> Entry {
+    Entry {
+        no_store: true,
+        ..entry("GET", path, STAFF, route)
+    }
 }
 
 const PASSENGER: Access = Access::Roles(&[Role::Passenger]);
@@ -78,7 +74,7 @@ pub static TABLE: &[Entry] = &[
     entry("GET", "/api/v1/live", Access::Public, || get(live::handlers::live_stream)),
     entry("GET", "/api/v1/live/trips", Access::Public, || get(live::handlers::list_live_trips)),
     entry("GET", "/api/v1/live/trips/{dated_trip_id}", Access::Public, || get(live::handlers::live_trip_detail)),
-    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, todo_route!(get, "FR-29")),
+    entry("GET", "/api/v1/trips/{id}/occupancy", Access::Public, || get(occupancy::handlers::passenger)),
     // Accounts (FR-42)
     entry("POST", "/api/v1/auth/register", Access::Public, || post(accounts::register)),
     entry("POST", "/api/v1/auth/login", Access::Public, || post(accounts::login)),
@@ -89,11 +85,20 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/orders", PASSENGER, || post(purchase::create_order)),
     entry("GET", "/api/v1/orders/{id}", PASSENGER, || get(purchase::get_order)),
     entry("GET", "/api/v1/tickets", PASSENGER, || get(purchase::list_tickets)),
-    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, todo_route!(get, "FR-23")),
-    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, todo_route!(delete, "FR-22")),
+    entry("GET", "/api/v1/tickets/{id}/qr", PASSENGER, || get(validation::ticket_qr)),
+    // 007 QRV-018 (FR-46): a passenger's own validations; a new matrix row.
+    entry("GET", "/api/v1/tickets/{id}/validations", PASSENGER, || {
+        get(validation::read::own_ticket_validations)
+    }),
+    entry("DELETE", "/api/v1/tickets/{id}/renewal", PASSENGER, || delete(passes::cancel_renewal)),
     // Validators (FR-04, FR-24..28)
-    entry("POST", "/api/v1/validations", VALIDATOR, todo_route!(post, "FR-04")),
+    entry("POST", "/api/v1/validations", VALIDATOR, || post(validation::validate)),
     // Operations (FR-36..39, FR-29)
+    staff_search("/api/v1/admin/trips", || get(network::staff_search::trips)),
+    staff_search("/api/v1/admin/timetables", || get(network::staff_search::timetables)),
+    staff_search("/api/v1/admin/variants", || get(network::staff_search::variants)),
+    staff_search("/api/v1/admin/stops", || get(network::staff_search::stops)),
+    staff_search("/api/v1/admin/lines", || get(network::staff_search::lines)),
     // 005 network editing (contracts/network-editing.md): POST /api/v1/admin/lines replaces its
     // scaffold, POST /api/v1/admin/schedules is removed (R13); new rows pending Miguel's review.
     entry("POST", "/api/v1/admin/lines", STAFF, || post(network::handlers::staff::create::<LineValues>)),
@@ -123,9 +128,19 @@ pub static TABLE: &[Entry] = &[
     entry("PUT", "/api/v1/admin/disruptions/{id}", STAFF, || put(disruptions::handlers::edit)),
     entry("POST", "/api/v1/admin/disruptions/{id}/close", STAFF, || post(disruptions::handlers::close)),
     entry("POST", "/api/v1/admin/disruptions/{id}/dismiss", STAFF, || post(disruptions::handlers::dismiss)),
-    entry("POST", "/api/v1/admin/ticket-types", STAFF, todo_route!(post, "FR-38")),
-    entry("GET", "/api/v1/admin/validations", STAFF, todo_route!(get, "FR-39")),
-    entry("GET", "/api/v1/admin/occupancy", STAFF, todo_route!(get, "FR-29")),
+    // 010f (specs/010f-admin-tickets/contracts/http-api.md): the POST replaces its scaffold.
+    entry("GET", "/api/v1/admin/ticket-types", STAFF, || get(ticket_admin::list_types)),
+    entry("POST", "/api/v1/admin/ticket-types", STAFF, || post(ticket_admin::create_type)),
+    entry("PUT", "/api/v1/admin/ticket-types/{id}", STAFF, || put(ticket_admin::edit_type)),
+    entry("POST", "/api/v1/admin/tickets/search", STAFF, || post(ticket_admin::search)),
+    entry("POST", "/api/v1/admin/tickets/{id}/void", STAFF, || post(ticket_admin::void)),
+    entry("GET", "/api/v1/admin/validations", STAFF, || get(validation::read::list_validations)),
+    entry("GET", "/api/v1/admin/validations/stats", STAFF, || get(validation::read::validation_stats)),
+    entry("GET", "/api/v1/admin/occupancy", STAFF, || get(occupancy::handlers::list_staff)),
+    // 012 (specs/012-occupancy/contracts/http-api.md, OCC-019): new rows, approved with the Plan
+    // gate's one approving review (H4); Miguel asked to check them (012 T001).
+    entry("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", STAFF, || get(occupancy::handlers::trip_history)),
+    entry("GET", "/api/v1/admin/occupancy/report", STAFF, || get(occupancy::report::report)),
     entry("GET", "/api/v1/admin/audit", ADMIN, || get(audit::list_audit)),
     // Staff accounts (FR-42)
     entry("GET", "/api/v1/admin/staff", ADMIN, || get(accounts::list_staff)),
@@ -138,6 +153,9 @@ pub static TABLE: &[Entry] = &[
     entry("POST", "/api/v1/admin/devices/{id}/disable", ADMIN, || post(devices::disable_device)),
     entry("POST", "/api/v1/admin/devices/{id}/keys", ADMIN, || post(devices::issue_key)),
     entry("POST", "/api/v1/admin/device-keys/{key_id}/revoke", ADMIN, || post(devices::revoke_key)),
+    // 012 bus capacity (OCC-012..OCC-014, ASM-03): new rows, see the occupancy rows above.
+    entry("GET", "/api/v1/admin/devices/{id}/capacity", ADMIN, || get(occupancy::capacity::get_capacity)),
+    entry("PUT", "/api/v1/admin/devices/{id}/capacity", ADMIN, || put(occupancy::capacity::put_capacity)),
     // Internal, not proxied by nginx
     entry("POST", "/internal/v1/device-keys/verify", Access::Service, || post(devices::verify_key)),
 ];
@@ -147,6 +165,11 @@ pub fn router(state: AppState) -> Router {
     let mut router = Router::new();
     for entry in TABLE {
         let route = authorize((entry.route)(), state.auth.clone(), entry.access);
+        let route = if entry.no_store {
+            route.layer(middleware::map_response(network::staff_search::no_store))
+        } else {
+            route
+        };
         router = router.route(entry.path, route);
     }
     router
@@ -241,25 +264,31 @@ mod tests {
         ("GET", "/api/v1/orders/{id}", "Pa"),
         ("GET", "/api/v1/tickets", "Pa"),
         ("GET", "/api/v1/tickets/{id}/qr", "Pa"),
+        ("GET", "/api/v1/tickets/{id}/validations", "Pa"),
         ("DELETE", "/api/v1/tickets/{id}/renewal", "Pa"),
         ("POST", "/api/v1/validations", "Dv(validator)"),
         // 005 network editing: new rows, pending Miguel's review; /admin/schedules removed.
+        ("GET", "/api/v1/admin/lines", "Op"),
         ("POST", "/api/v1/admin/lines", "Op"),
         ("GET", "/api/v1/admin/lines/{id}", "Op"),
         ("PUT", "/api/v1/admin/lines/{id}", "Op"),
         ("POST", "/api/v1/admin/lines/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/stops", "Op"),
         ("POST", "/api/v1/admin/stops", "Op"),
         ("GET", "/api/v1/admin/stops/{id}", "Op"),
         ("PUT", "/api/v1/admin/stops/{id}", "Op"),
         ("POST", "/api/v1/admin/stops/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/variants", "Op"),
         ("POST", "/api/v1/admin/variants", "Op"),
         ("GET", "/api/v1/admin/variants/{id}", "Op"),
         ("PUT", "/api/v1/admin/variants/{id}", "Op"),
         ("POST", "/api/v1/admin/variants/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/timetables", "Op"),
         ("POST", "/api/v1/admin/timetables", "Op"),
         ("GET", "/api/v1/admin/timetables/{id}", "Op"),
         ("PUT", "/api/v1/admin/timetables/{id}", "Op"),
         ("POST", "/api/v1/admin/timetables/{id}/retire", "Op"),
+        ("GET", "/api/v1/admin/trips", "Op"),
         ("POST", "/api/v1/admin/trips", "Op"),
         ("GET", "/api/v1/admin/trips/{id}", "Op"),
         ("PUT", "/api/v1/admin/trips/{id}", "Op"),
@@ -271,10 +300,21 @@ mod tests {
         ("PUT", "/api/v1/admin/disruptions/{id}", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/close", "Op"),
         ("POST", "/api/v1/admin/disruptions/{id}/dismiss", "Op"),
+        ("GET", "/api/v1/admin/ticket-types", "Op"),
         ("POST", "/api/v1/admin/ticket-types", "Op"),
+        ("PUT", "/api/v1/admin/ticket-types/{id}", "Op"),
+        ("POST", "/api/v1/admin/tickets/search", "Op"),
+        ("POST", "/api/v1/admin/tickets/{id}/void", "Op"),
         ("GET", "/api/v1/admin/validations", "Op"),
+        ("GET", "/api/v1/admin/validations/stats", "Op"),
         ("GET", "/api/v1/admin/occupancy", "Op"),
         ("GET", "/api/v1/admin/audit", "Ad"),
+        // 012 (access-matrix.md "core-api, new routes of 012"): approved with the Plan gate's
+        // one approving review (H4); Miguel asked to check them.
+        ("GET", "/api/v1/admin/occupancy/trips/{dated_trip_id}", "Op"),
+        ("GET", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("PUT", "/api/v1/admin/devices/{id}/capacity", "Ad"),
+        ("GET", "/api/v1/admin/occupancy/report", "Op"),
     ];
 
     #[test]

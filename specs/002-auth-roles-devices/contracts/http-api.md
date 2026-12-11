@@ -30,5 +30,15 @@ Idempotency and repeats:
 Fields that must never appear in any response, log line or event: passwords, password
 hashes, tokens, full device keys (except the issue response above).
 
+Additive fields of the device item, added by later features (all optional, so
+`AUTH_CONTRACT_VERSION` does not change):
+
+- `bus_id`: the bus a validator is linked to; absent for buses and unlinked validators (007,
+  `specs/007-qr-validation/contracts/validation-api.md`).
+- `capacity` and `seated`: on a bus item, the passenger capacity and seated places in effect (136
+  and 54 when never changed); absent for validators. Read-only here; changed through
+  `PUT /admin/devices/{id}/capacity` (012, `specs/012-occupancy/contracts/http-api.md`, "Bus
+  capacity"; owner decision 2026-12-05, to be reviewed by Miguel).
+
 Existing DTOs elsewhere are untouched. `web/src/api/types.ts` mirrors the new types when 009b
 starts (André).

@@ -165,6 +165,9 @@ pub struct RegisterDeviceRequest {
     pub id: String,
     pub name: String,
     pub device_type: DeviceType,
+    /// The bus a validator is linked to (007, QRV-008). Only a validator may carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus_id: Option<String>,
 }
 
 /// A key as listed for a device; never carries the key itself.
@@ -184,6 +187,16 @@ pub struct DeviceItem {
     pub device_type: DeviceType,
     pub disabled: bool,
     pub keys: Vec<DeviceKeyItem>,
+    /// The bus a validator is linked to; absent for buses and unlinked validators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus_id: Option<String>,
+    /// On a bus: the passenger capacity in effect, 136 when never changed; absent for validators.
+    /// Read-only here, changed by `PUT /api/v1/admin/devices/{id}/capacity` (feature 012).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<i32>,
+    /// On a bus: the seated places in effect, 54 when never changed; absent for validators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seated: Option<i32>,
 }
 
 /// `201` of `POST /admin/devices/{id}/keys`: the only response that carries `key`.
@@ -241,6 +254,13 @@ pub enum SecurityEventKind {
     NetworkItemCreated,
     NetworkItemEdited,
     NetworkItemRetired,
+    /// An administrator changed a bus's passenger capacity (feature 012, OCC-014). Subject kind
+    /// `device`; `before` and `after` are `{"capacity", "seated"}`.
+    BusCapacityChanged,
+    /// Staff changes to ticket types and prices, and voided tickets (feature 010, FR-38).
+    TicketTypeCreated,
+    TicketTypeEdited,
+    TicketVoided,
 }
 
 /// The editable values of a disruption, the `before` and `after` of its audit entries (005 R8).
@@ -592,6 +612,60 @@ impl SecurityEvent {
             item_id,
             summary,
         )
+    }
+
+    /// `before` and `after` are the `(capacity, seated)` in effect before and after the change
+    /// (012 research R10). The subject is the bus's device id.
+    pub fn bus_capacity_changed(
+        admin: Uuid,
+        device_id: &str,
+        before: (i32, i32),
+        after: (i32, i32),
+    ) -> Self {
+        let values = |(capacity, seated): (i32, i32)| serde_json::json!({ "capacity": capacity, "seated": seated });
+        let mut event = Self::new(SecurityEventKind::BusCapacityChanged)
+            .by_account(admin, Role::Admin)
+            .about(device_id);
+        event.before = Some(values(before));
+        event.after = Some(values(after));
+        event
+    }
+
+    /// `after` is the new type's values (010f). The subject is the ticket type id.
+    pub fn ticket_type_created(
+        actor: Uuid,
+        role: Role,
+        ticket_type: &crate::api::StaffTicketType,
+    ) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketTypeCreated)
+            .by_account(actor, role)
+            .about(&ticket_type.id);
+        event.after = Some(ticket_type.audit_values());
+        event
+    }
+
+    pub fn ticket_type_edited(
+        actor: Uuid,
+        role: Role,
+        before: &crate::api::StaffTicketType,
+        after: &crate::api::StaffTicketType,
+    ) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketTypeEdited)
+            .by_account(actor, role)
+            .about(&after.id);
+        event.before = Some(before.audit_values());
+        event.after = Some(after.audit_values());
+        event
+    }
+
+    /// Nothing about the passenger: the subject is the ticket id.
+    pub fn ticket_voided(actor: Uuid, role: Role, ticket_id: Uuid) -> Self {
+        let mut event = Self::new(SecurityEventKind::TicketVoided)
+            .by_account(actor, role)
+            .about(ticket_id);
+        event.before = Some(serde_json::json!({ "voided": false }));
+        event.after = Some(serde_json::json!({ "voided": true }));
+        event
     }
 
     pub fn device_key_revoked(admin: Uuid, key_id: Uuid) -> Self {

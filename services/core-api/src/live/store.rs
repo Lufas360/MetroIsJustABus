@@ -578,18 +578,28 @@ pub async fn free_stop_position(
     if let Some(found) = free {
         return Ok(Ok(found));
     }
-    let on_trip: bool = sqlx::query_scalar(
+    Ok(Err(
+        if stop_on_trip(conn, &trip.planned_trip_id, stop_id).await? {
+            "stop_already_recorded"
+        } else {
+            "unknown_stop"
+        },
+    ))
+}
+
+/// Whether `stop_id` is a stop of the planned trip (research R4 step 3; also 012's count matching).
+pub(crate) async fn stop_on_trip(
+    conn: &mut PgConnection,
+    planned_trip_id: &str,
+    stop_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM stop_times WHERE planned_trip_id = $1 AND stop_id = $2)",
     )
-    .bind(&trip.planned_trip_id)
+    .bind(planned_trip_id)
     .bind(stop_id)
     .fetch_one(conn)
-    .await?;
-    Ok(Err(if on_trip {
-        "stop_already_recorded"
-    } else {
-        "unknown_stop"
-    }))
+    .await
 }
 
 pub async fn last_stop_position(
@@ -635,16 +645,36 @@ type LiveTripRow = (
     DateTime<Utc>,
     String,
     Option<String>,
+    // 012: `raw_count` and `capacity` of the current vehicle on the trip, when it has a count.
+    Option<i64>,
+    Option<i32>,
 );
 
 /// `(stop_id, stop_position, kind, recorded_at, scheduled_at, delay_seconds)`.
 type ObservedRow = (String, i32, String, DateTime<Utc>, DateTime<Utc>, i32);
 
-const LIVE_TRIP_COLUMNS: &str = "SELECT dated_trip_id, line_id, vehicle_id, delay_seconds,
-    delay_recorded_at, activated_at, state, ended_reason FROM live_trips";
+/// The trip row and, since 012, the occupancy of its current vehicle (012 research R7, OCC-003).
+/// Both tables have `dated_trip_id` and `vehicle_id`, so callers qualify their clauses with `t.`.
+const LIVE_TRIP_COLUMNS: &str = "SELECT t.dated_trip_id, t.line_id, t.vehicle_id,
+    t.delay_seconds, t.delay_recorded_at, t.activated_at, t.state, t.ended_reason,
+    o.raw_count, o.capacity
+    FROM live_trips t
+    LEFT JOIN trip_occupancy o
+        ON o.dated_trip_id = t.dated_trip_id AND o.vehicle_id = t.vehicle_id";
 
 fn live_trip(
-    (dated_trip_id, line_id, vehicle_id, delay, delay_recorded_at, activated_at, _, _): LiveTripRow,
+    (
+        dated_trip_id,
+        line_id,
+        vehicle_id,
+        delay,
+        delay_recorded_at,
+        activated_at,
+        _,
+        _,
+        raw_count,
+        capacity,
+    ): LiveTripRow,
 ) -> LiveTrip {
     LiveTrip {
         dated_trip_id,
@@ -653,13 +683,17 @@ fn live_trip(
         delay_seconds: delay.map(i64::from),
         delay_recorded_at,
         activated_at,
+        // The level only, never the count (OCC-009); unknown without a count (OCC-003).
+        occupancy_level: raw_count
+            .zip(capacity)
+            .map(|(raw, capacity)| crate::occupancy::rules::level(raw, capacity)),
     }
 }
 
 /// Active trips ordered by id (`GET /api/v1/live/trips`).
 pub async fn list_live_trips(conn: &mut PgConnection) -> Result<Vec<LiveTrip>, sqlx::Error> {
     let rows: Vec<LiveTripRow> = sqlx::query_as(&format!(
-        "{LIVE_TRIP_COLUMNS} WHERE state = 'active' ORDER BY dated_trip_id"
+        "{LIVE_TRIP_COLUMNS} WHERE t.state = 'active' ORDER BY t.dated_trip_id"
     ))
     .fetch_all(conn)
     .await?;
@@ -672,7 +706,7 @@ pub async fn live_trip_state(
     dated_trip_id: &str,
 ) -> Result<Option<(LiveTrip, bool, Option<TripEndReason>)>, sqlx::Error> {
     let row: Option<LiveTripRow> =
-        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE t.dated_trip_id = $1"))
             .bind(dated_trip_id)
             .fetch_optional(conn)
             .await?;
@@ -689,7 +723,7 @@ pub async fn live_trip_detail(
     dated_trip_id: &str,
 ) -> Result<Option<LiveTripDetail>, sqlx::Error> {
     let row: Option<LiveTripRow> =
-        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE dated_trip_id = $1"))
+        sqlx::query_as(&format!("{LIVE_TRIP_COLUMNS} WHERE t.dated_trip_id = $1"))
             .bind(dated_trip_id)
             .fetch_optional(&mut *conn)
             .await?;

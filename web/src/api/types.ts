@@ -78,6 +78,14 @@ export interface TripsAnswer {
   trips: ScheduledTrip[]
 }
 
+export type OccupancyLevel = 'low' | 'medium' | 'full'
+
+export interface LiveTripOccupancy {
+  dated_trip_id: string
+  vehicle_id: string
+  occupancy_level: OccupancyLevel | null
+}
+
 export interface VehicleSnapshot {
   vehicle_id: string
   trip_id: string | null
@@ -89,4 +97,16 @@ export interface VehicleSnapshot {
   status?: 'in_service' | 'breakdown' | 'out_of_service' | null
   trip_known?: boolean
   delay_seconds?: number | null
+}
+
+export interface AccountProfile {
+  id: string
+  email: string
+  role: 'passenger' | 'operator' | 'admin'
+}
+
+export interface LoginAnswer {
+  access_token: string
+  token_type: 'Bearer'
+  expires_in: number
 }

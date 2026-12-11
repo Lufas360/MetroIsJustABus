@@ -45,15 +45,18 @@ Acceptance criteria:
 6. Render departures as an accessible Hour/Minutes table. Group by actual
    Europe/Lisbon calendar date and hour, preserve nonzero seconds and every trip,
    and distinguish next-day passages from the queried service date.
-   Show the API day type and official/derived timetable metadata.
+   Show the API day type and official/derived timetable metadata. The next
+   departures exclude terminal occurrences, using variant positions. If a route
+   visits the same stop earlier, that earlier occurrence remains eligible.
 7. Optional arrival_at/arrival_local, as proposed by the owner in #64, may be
    absent or null. expected_* remains departure. Full timestamps and available
    arrivals remain in expandable details; missing arrivals are explicit.
 8. Distinguish loading, empty network/variants/stops, no_service, no_timetable
    and HTTP errors. Show retry actions, preserve 404/503 semantics, cancel
    requests on leaving and ignore obsolete results/errors after selection changes.
-9. Source attributions load and retry independently. Vehicle failures must not
-   block static browsing. Controls and messages remain usable with a keyboard.
+9. The source attributions load as inline credits and retry independently once
+   after a transient failure. Vehicle failures must not block static browsing.
+   Controls and messages remain usable with a keyboard.
 
 ## User story 2: find direct trips
 
@@ -76,8 +79,10 @@ Acceptance criteria:
 5. Show all direct options for the service date, including next-day passages,
    with official/derived labels and Lisbon dates/times. No transfers, inferred
    live predictions or "next departure" filtering are implemented.
-6. A failed candidate-line query makes the search an error, not complete partial
-   results. Report missing timetables separately. Input changes cancel and clear
+6. Treat `no_timetable` as a successful domain response. If other candidate lines
+   return valid trips, show those trips and a separate notice naming the lines
+   with `no_timetable`. A candidate-line HTTP or network failure invalidates
+   the entire search and withholds all results. Input changes cancel and clear
    old results; stale responses cannot replace the current search.
 
 ## User story 3: display vehicle updates without blocking browsing
@@ -112,13 +117,26 @@ Acceptance criteria:
 
 ## Future slices and exclusions
 
-009b: passenger registration/session, purchase and QR display after the relevant
+009b: purchase and QR display after the relevant
 002/006/007 contracts. 009c: subscriptions/inbox after 008 Plan.
 009d: passes/renewal, occupancy and remaining timezone flows after 011/012 Plan.
-These remain future scope; existing ticket, validator and admin placeholders
-are not evidence of implemented domain features.
+Purchase, wallet, QR, inbox, passes, occupancy and remaining time-zone flows
+are outside this 009a increment. The existing authentication, staff console
+and validator are integrated separately.
 
 Backend services, imports/data, migrations, shared contracts, other owners' specs
 and deployment are outside Andre's implementation scope. #64 and #65/#66 remain
 owner dependencies. No performance, GitHub Actions, Dev or production claim is
 made from local tests or configuration.
+
+## 009b authentication increment
+
+Passengers can register, sign in, restore their session after reloading the same
+tab, open the account page and sign out. The backend verifies identity and
+role before the frontend displays account details. Anonymous browsing remains
+available. Account access and role behavior trace to FR-42 and FR-43. The
+10-second request deadline, cancellation, duplicate prevention, rate limiting,
+and explicit recovery from an uncertain result trace to NFR-02 and NFR-03.
+See [authentication.md](authentication.md) for acceptance behavior, 002 contract
+links via the plan, and tasks A001 to A008. Purchase, wallet and QR have separate
+acceptance criteria.

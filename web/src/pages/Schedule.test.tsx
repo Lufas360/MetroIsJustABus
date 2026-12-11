@@ -4,13 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import NetworkPage from './NetworkPage'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
+import type { ScheduledTrip } from '../api/types'
 
 const render = (ui: ReactElement) => renderView(<MemoryRouter>{ui}</MemoryRouter>)
 
 const stop = { position: 1, stop_id: 'stop & 1', name: 'Estação', lat: 40, lon: -8 }
 const line = { id: 'S1', code: 'S1', name: 'Suburbano', color: '#008000' }
 const variant = { id: 'out', direction: 'outbound', origin_stop_id: stop.stop_id, destination_stop_id: stop.stop_id, stops: [stop], shape: [] }
-const trip = (id: string, at: string, kind = 'official', variantId = 'out', lineId = 'S1') => ({
+const trip = (id: string, at: string, kind: ScheduledTrip['timetable_kind'] = 'official', variantId = 'out', lineId = 'S1'): ScheduledTrip => ({
   planned_trip_id: id, dated_trip_id: `${id}@2026-07-01`, line_id: lineId, variant_id: variantId,
   direction: 'outbound', timetable_kind: kind,
   stop_times: [{ ...stop, expected_at: at, expected_local: at }],
@@ -20,11 +21,11 @@ const answer = (trips: ReturnType<typeof trip>[] = []) => ({
   timetable: { kind: 'official', valid_from: '2026-01-01' }, trips,
 })
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
-function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response>) {
+function server(handle: (url: URL, signal: AbortSignal) => Response | Promise<Response>, stops = variant.stops) {
   const mock = vi.fn((path: string, init: RequestInit) => {
     const url = new URL(path, 'http://localhost')
     if (url.pathname === '/api/v1/lines') return Promise.resolve(response([line]))
-    if (url.pathname === '/api/v1/lines/S1') return Promise.resolve(response({ ...line, variants: [variant, { ...variant, id: 'back' }] }))
+    if (url.pathname === '/api/v1/lines/S1') return Promise.resolve(response({ ...line, variants: [{ ...variant, stops }, { ...variant, id: 'back' }] }))
     if (url.pathname.endsWith('/sources')) return Promise.resolve(response({ snapshot_date: '2026-07-01', attributions: ['AGIT'] }))
     return Promise.resolve(handle(url, init.signal as AbortSignal))
   })
@@ -36,7 +37,7 @@ async function selectStop() {
   fireEvent.click(await screen.findByRole('button', { name: 'S1 — Suburbano' }))
   const input = await screen.findByLabelText('Data de serviço')
   fireEvent.change(input, { target: { value: '2026-07-01' } })
-  fireEvent.change(screen.getByLabelText('Paragem'), { target: { value: stop.stop_id } })
+  fireEvent.click(screen.getAllByRole('button', { name: stop.name })[0])
 }
 async function passages() {
   const summary = await screen.findByText('Ver chegadas e detalhes das passagens')
@@ -44,9 +45,25 @@ async function passages() {
   return screen.findByRole('list', { name: 'Passagens previstas' })
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
+
+  it('excludes the terminal occurrence from next departures and keeps its arrival details', async () => {
+    const earlier = '2026-07-01T06:05:00Z'
+    const final = '2026-07-01T06:25:00Z'
+    const arrival = '2026-07-01T06:24:30Z'
+    const terminal = { ...stop, position: 3 }
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-01T05:00:00Z'))
+    server(() => response(answer([
+      trip('earlier', earlier),
+      { ...trip('terminal', final), stop_times: [{ ...terminal, expected_at: final, expected_local: final, arrival_at: arrival }] },
+    ])), [stop, { ...stop, stop_id: 'between', position: 2 }, terminal])
+    await selectStop()
+    const heading = await screen.findByRole('heading', { name: /partidas/i })
+    expect(Array.from(heading.parentElement!.querySelectorAll('time')).map(time => time.dateTime)).toEqual([earlier])
+    expect(Array.from((await passages()).querySelectorAll('time')).map(time => time.dateTime)).toContain(arrival)
+  })
 
   it('groups departures by local date and hour, keeping minutes and seconds exact', async () => {
     server(() => response(answer([
@@ -68,14 +85,28 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect((await passages()).textContent).toContain('Saída:')
   })
 
-  it.each([null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
+  it.each([undefined, null, '2026-07-01T12:00:00Z'])('distinguishes missing arrival from departure (%s)', async (arrival_at) => {
     const data = trip('dwell', '2026-07-01T12:02:00Z')
-    Object.assign(data.stop_times[0], { arrival_at })
+    if (arrival_at !== undefined) {
+      Object.assign(data.stop_times[0], { arrival_at, arrival_local: arrival_at && '2026-07-01T13:00:00+01:00' })
+    }
     server(() => response(answer([data])))
     await selectStop()
     const list = await passages()
     expect(list.textContent).toContain(arrival_at ? '13:00:00' : 'não disponível')
     expect(list.textContent).toContain('Saída: 01/07/2026, 13:02:00')
+  })
+
+  it.each(['official', 'derived'] as const)('shows API day type and %s timetable metadata', async (kind) => {
+    server(() => response({
+      ...answer([trip('metadata', '2026-07-01T12:02:00Z', kind)]),
+      day_type: 'saturday',
+      timetable: { kind, valid_from: '2026-01-01' },
+    }))
+    await selectStop()
+    expect(await screen.findByText(/Sábado/)).toBeTruthy()
+    const label = kind === 'official' ? 'Horário oficial' : 'Horário derivado para demonstração'
+    expect(screen.getByText(`${label} · Válido desde 2026-01-01`)).toBeTruthy()
   })
 
   it('encodes the stop, filters the current line/variant, labels derived trips and shows Lisbon next-day times', async () => {
@@ -119,7 +150,7 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
     expect((await passages()).textContent).toContain('08:00:00')
     expect((screen.getByLabelText('Data de serviço') as HTMLInputElement).value).toBe('2026-07-01')
-    expect(screen.getByRole('heading', { name: 'S1 — Suburbano' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Estação → Estação' })).toBeTruthy()
   })
 
   it.each([200, 503])('ignores an obsolete date response (%s) even when transport ignores abort', async (status) => {
@@ -152,7 +183,19 @@ describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
     expect(screen.queryByText(/Não há viagens/)).toBeNull()
     expect(mock.mock.calls).toHaveLength(count)
     fireEvent.change(screen.getByLabelText('Percurso e sentido'), { target: { value: 'back' } })
-    expect((screen.getByLabelText('Paragem') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByRole('button', { name: stop.name }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Passagens previstas' })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
+})
+it('shows only the first three future departures for the selected direction', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-01T10:00:00Z'))
+  try {
+    server(() => response(answer(['11:00', '09:59', '10:01', '10:50', '10:30'].map(time =>
+      trip(time, '2026-07-01T' + time + ':00Z')))), [{ ...stop }, { ...stop, position: 2, stop_id: 'terminal', name: 'Terminal' }])
+    await selectStop()
+    const heading = await screen.findByText('Próximas partidas · Estação')
+    const times = heading.parentElement!.querySelectorAll('time')
+    expect(Array.from(times, time => time.dateTime)).toEqual(['10:01', '10:30', '10:50'].map(time => '2026-07-01T' + time + ':00Z'))
+  } finally { clock.mockRestore() }
 })

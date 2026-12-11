@@ -72,11 +72,18 @@ services:
       ORDER_LEASE_SECS: ${ORDER_LEASE_SECS:-15}
       PENDING_STUCK_SECS: ${PENDING_STUCK_SECS:-120}
       RECONCILE_INTERVAL_SECS: ${RECONCILE_INTERVAL_SECS:-15}
+      # Pass renewal (feature 011): period of the renewal job, and the lease on one pass, which
+      # must exceed PAYMENT_TIMEOUT_MS or core-api refuses to start.
+      RENEWAL_INTERVAL_SECS: ${RENEWAL_INTERVAL_SECS:-30}
+      RENEWAL_LEASE_SECS: ${RENEWAL_LEASE_SECS:-15}
       # Development default; core-api refuses it when APP_ENV=production (research R2).
       PURCHASE_FINGERPRINT_SECRET: ${PURCHASE_FINGERPRINT_SECRET:-dev-only-purchase-fingerprint-secret-32b}
       # Audit log (feature 013): keys the fingerprint stored for a failed sign-in's attempted
       # email. Development default; core-api refuses it when APP_ENV=production.
       AUDIT_FINGERPRINT_SECRET: ${AUDIT_FINGERPRINT_SECRET:-dev-only-audit-fingerprint-secret-32b-min}
+      # QR tokens (feature 007): signs the token a passenger shows. Development default;
+      # core-api refuses it when APP_ENV=production.
+      QR_SIGNING_SECRET: ${QR_SIGNING_SECRET:-dev-only-qr-signing-secret-32-bytes-min}
     depends_on: [postgres, nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${CORE_PORT:-8080}:8080"
@@ -97,8 +104,9 @@ services:
     image: metro-telemetry-gateway:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: telemetry-gateway } }
     environment:
-      <<: *rust-env
-      DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
+      <<: [*rust-env, *auth-session-secret]
+      CORE_API_URL: http://core-api:8080
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN:-dev-only-service-token}
     depends_on: [nats]
     ports:
       - "${BIND_HOST:-127.0.0.1}:${GATEWAY_PORT:-8083}:8080"
@@ -108,7 +116,10 @@ services:
     image: metro-bus-simulator:${IMAGE_TAG:-local}
     build: { context: ., args: { BINARY: bus-simulator } }
     environment:
-      <<: *rust-env
+      <<: [*rust-env, *auth-session-secret]
+      DATABASE_URL: postgres://metro:${POSTGRES_PASSWORD:-metro}@postgres:5432/simulator
+      CORE_API_URL: http://core-api:8080
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN:-dev-only-service-token}
       GATEWAY_URL: http://telemetry-gateway:8080
       DEVICE_KEYS: ${DEVICE_KEYS:-bus-01:dev-key-01,bus-02:dev-key-02,bus-03:dev-key-03}
     depends_on: [telemetry-gateway]

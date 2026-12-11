@@ -73,7 +73,10 @@ fn actor_kind(event: &SecurityEvent) -> &'static str {
 /// which item kind it is about; [`subject_kind_of`] reads that from its summary.
 fn subject_kind(kind: SecurityEventKind) -> &'static str {
     match kind {
-        SecurityEventKind::DeviceRegistered | SecurityEventKind::DeviceDisabled => "device",
+        // 012 (OCC-014): a capacity change is about the bus, a device.
+        SecurityEventKind::DeviceRegistered
+        | SecurityEventKind::DeviceDisabled
+        | SecurityEventKind::BusCapacityChanged => "device",
         SecurityEventKind::DeviceKeyIssued | SecurityEventKind::DeviceKeyRevoked => "device_key",
         SecurityEventKind::DisruptionCreated
         | SecurityEventKind::DisruptionEdited
@@ -82,6 +85,8 @@ fn subject_kind(kind: SecurityEventKind) -> &'static str {
         SecurityEventKind::NetworkItemCreated
         | SecurityEventKind::NetworkItemEdited
         | SecurityEventKind::NetworkItemRetired => "network_item",
+        SecurityEventKind::TicketTypeCreated | SecurityEventKind::TicketTypeEdited => "ticket_type",
+        SecurityEventKind::TicketVoided => "ticket",
         SecurityEventKind::SignIn
         | SecurityEventKind::SignInFailed
         | SecurityEventKind::SignInThrottled
@@ -229,7 +234,7 @@ fn identifier(name: &str, value: &str) -> Result<String, String> {
 
 /// RFC 3339 with an offset. A `+` in a query string arrives as a space, and RFC 3339 has no
 /// spaces, so a space is read as the `+` of an offset that was not percent-encoded.
-fn instant(name: &str, value: &str) -> Result<DateTime<Utc>, String> {
+pub(crate) fn instant(name: &str, value: &str) -> Result<DateTime<Utc>, String> {
     DateTime::parse_from_rfc3339(&value.replace(' ', "+"))
         .map(|at| at.with_timezone(&Utc))
         .map_err(|_| format!("{name} must be an RFC 3339 time with an offset"))
@@ -581,6 +586,10 @@ mod tests {
         }
         assert_eq!(subject_kind(DeviceRegistered), "device");
         assert_eq!(subject_kind(DeviceDisabled), "device");
+        assert_eq!(subject_kind(BusCapacityChanged), "device");
+        assert_eq!(subject_kind(TicketTypeCreated), "ticket_type");
+        assert_eq!(subject_kind(TicketTypeEdited), "ticket_type");
+        assert_eq!(subject_kind(TicketVoided), "ticket");
         assert_eq!(subject_kind(DeviceKeyIssued), "device_key");
         assert_eq!(subject_kind(DeviceKeyRevoked), "device_key");
         for kind in [

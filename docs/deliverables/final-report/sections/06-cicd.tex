@@ -1,0 +1,72 @@
+\section{CI/CDE/CD Architecture}\label{sec:cicd}
+
+Every change to \texttt{MetroIsJustABus} goes through a single GitHub Actions workflow (\texttt{.github/workflows/ci.yml}, named \textit{Rust CI}). The pipeline is built around two rules from the course: build and package each release once, and never let production run a binary that staging hasn't already deployed and tested.
+
+\subsection{Branching and Promotion Model}\label{sec:cicd-branching}
+
+Early in the project the repository was trunk-based: every pull request merged straight into \texttt{main}, deployed staging, and then waited for manual approval to deploy production. On 4~December 2026 we switched to a two-branch promotion model (\texttt{develop} $\rightarrow$ \texttt{main}, ADR~0005) so integrated work can accumulate and run on staging without moving \texttt{main} ahead of what is live in production.
+
+Feature pull requests target \texttt{develop}. A push to \texttt{develop} runs the full validation suite, packages the tested container images once, deploys them to the staging VM with blue-green, and runs non-destructive system tests against the live staging stack. Releases reach \texttt{main} only through a release pull request from \texttt{develop}, merged with a merge commit. Pushing to \texttt{main} reruns the checks and then pauses at the GitHub \texttt{production} environment until a collaborator other than the person who triggered the run approves the release.
+
+Both \texttt{develop} and \texttt{main} have the same branch protection: pull requests are mandatory, one approving code-owner review from someone other than the author is required, review conversations must be resolved, force-pushes are blocked, and the Rust, Web, and Container checks must pass. \texttt{.github/CODEOWNERS} assigns pipeline and infrastructure paths to Lu\'is and Miguel. The \texttt{development} environment only accepts \texttt{develop}, and the \texttt{production} environment only accepts \texttt{main}.
+
+\subsection{Pipeline Stages and Validation Gates}\label{sec:cicd-pipeline}
+
+All GitHub Actions in \texttt{ci.yml} are pinned to full commit SHAs, checkouts set \texttt{persist-credentials: false}, and the workflow runs with least-privilege \texttt{contents: read} (adding \texttt{actions: read} only on the production deploy job). The pipeline runs five stages, with the final deploy stage branching by target environment.
+
+Three verification jobs run in parallel on every pull request and branch push. \textit{Security checks} (\texttt{security}) runs a full-history secret scan with \texttt{gitleaks} v8.30.0 (reviewed exceptions in \texttt{.gitleaks.toml}), checks Rust dependencies with \texttt{cargo audit} (exceptions in \texttt{.cargo/audit.toml}), and audits web dependencies with \texttt{npm audit --audit-level=high}. \textit{Rust checks} (\texttt{checks}) runs on Rust~1.93.0 against a PostgreSQL~17 service container: it enforces \texttt{cargo fmt --all -- --check}, \texttt{cargo clippy --workspace --all-targets --locked -- -D warnings}, and \texttt{cargo test --workspace --locked} (including \texttt{\#[sqlx::test]} suites on throwaway databases), then starts a \texttt{nats:2.11-alpine} container for the \texttt{telemetry-gateway} retention migration test, builds all service binaries, runs the Python process and fault-injection suite in \texttt{tests/}, runs the PostgreSQL durability test for \texttt{payment-mock}, and checks rustdoc with \texttt{RUSTDOCFLAGS=-D warnings}. \textit{Web checks} (\texttt{web}) runs on Node~22 in \texttt{web/} with \texttt{npm ci}, ESLint, TypeScript type-checking, Vitest unit tests, and the production bundle build.
+
+Once \textit{Rust checks} and \textit{Web checks} pass, \textit{Container checks} (\texttt{containers}) builds the Compose images tagged with the commit SHA, provisions the per-service databases, brings up the full stack, and runs six end-to-end suites (\texttt{smoke.py}, \texttt{auth\_e2e.py}, \texttt{telemetry\_auth\_e2e.py}, \texttt{simulator\_e2e.py --outages}, \texttt{provision\_e2e.py}, and \texttt{network\_e2e.py}). It then stops \texttt{notifications}, \texttt{bus-simulator}, \texttt{telemetry-gateway}, \texttt{nats}, and \texttt{payment-mock} to verify partial-outage isolation (NFR-10) via \texttt{smoke.py --core-only} and \texttt{network\_e2e.py --consult-only}, restarts them, and tests PostgreSQL outage and recovery without service restarts (\texttt{network\_e2e.py --recovery}).
+
+The final stage deploys to the environment's self-hosted runner (\texttt{metro-dev} or \texttt{metro-prod}) inside a non-cancelling per-environment concurrency group so two deploys can't interleave. On pushes to \texttt{develop}, \textit{Deploy development} runs the blue-green switch and then executes the non-destructive staging acceptance suites (\texttt{network\_e2e.py} and \texttt{auth\_e2e.py}) against the live staging VM. On pushes to \texttt{main}, \textit{Deploy production} waits for manual approval and then promotes the exact staging-validated artifact.
+
+There was one honest gap in the workflow graph across the measured runs. Both \texttt{deploy-development} and \texttt{deploy-production} declared \texttt{needs: [checks, containers]}, omitting \texttt{security}. On two of the three failed pushes to \texttt{develop} (runs \texttt{48147426489} on \texttt{4ec4908} and \texttt{48144630249} on \texttt{d318add}), \textit{Security checks} failed while \textit{Rust checks}, \textit{Web checks}, \textit{Container checks}, and \textit{Deploy development} all passed, so staging still received those two builds. Production was partially shielded from this gap because the promotion resolver requires the \texttt{develop} run's overall conclusion to be \texttt{success}, which a failed security job prevents. After spotting this in our run-history audit, we updated both deploy jobs to \texttt{needs: [security, checks, containers]} so a failing audit or secret scan blocks staging as well.
+
+\subsection{Build-Once Packaging, Promotion, and Runner Security}\label{sec:cicd-promotion}
+
+Only pushes to \texttt{develop} package a release. At the end of \textit{Container checks}, \texttt{scripts/package-local.sh} saves the already-built, already-tested images along with the Compose files, deployment scripts, and SHA-256 checksums, and uploads them as the \texttt{deployment-<sha>} artifact with a 7-day retention window. Pull requests and pushes to \texttt{main} never build a deployment bundle.
+
+When a release pull request is merged into \texttt{main} and approved, \textit{Deploy production} runs \texttt{deploy/promote/resolve-tested-build.py} before touching the host. Because GitHub can't fast-forward a pull request merge, \texttt{main} receives a merge commit whose second parent is the tested \texttt{develop} commit. The script verifies three conditions and fails closed if any of them isn't met: the Git tree SHA of \texttt{main} must be identical to that of the released \texttt{develop} commit (so nothing untested was added in the merge), that \texttt{develop} commit must have a \texttt{push} run of \texttt{ci.yml} whose overall conclusion and \textit{Deploy development} job both succeeded, and its \texttt{deployment-<sha>} artifact must still be unexpired. Direct commits to \texttt{main}, edited release PRs, failed staging deploys, and builds older than seven days are all refused. The job then downloads that exact artifact and deploys it with \texttt{IMAGE\_TAG} set to the \texttt{develop} SHA, giving an unbroken traceability chain from the \texttt{main} merge commit to its second parent, the \texttt{deployment-<sha>} artifact, the Docker image tags, and the \texttt{current-sha} file on both VMs.
+
+Deploying over SSH from GitHub-hosted runners isn't possible because both DEI VMs sit on a private network unreachable from the public internet. Using self-hosted runners solves the network path, but workflow-level \texttt{if:} conditions aren't enough on their own: a same-repo pull request executes its own edited copy of \texttt{ci.yml}, so a branch could drop the branch and environment guards and target the \texttt{metro-dev} or \texttt{metro-prod} runner labels before review. To close that boundary outside the workflow file, each VM installs \texttt{deploy/runner/job-started.sh} via \texttt{ACTIONS\_RUNNER\_HOOK\_JOB\_STARTED} in a root-owned systemd drop-in (\texttt{/usr/local/libexec/metro-runner-job-started.sh}, owned by \texttt{root:root} so the \texttt{metro-runner} user can't alter it). Before any workflow step runs, the hook fails closed unless \texttt{GITHUB\_REPOSITORY} is \texttt{Lufas360/MetroIsJustABus}, \texttt{GITHUB\_EVENT\_NAME} is \texttt{push}, and \texttt{GITHUB\_REF} matches the host's \path{METRO_RUNNER_ALLOWED_REF} (\texttt{refs/heads/develop} on staging, \texttt{refs/heads/main} on production).
+
+\subsection{Pipeline Metrics and Behaviour}\label{sec:cicd-metrics}
+
+Across the repository's history up to 9~December 2026, GitHub Actions recorded 561 workflow runs: 492 runs of \textit{Rust CI}, 67 dynamic Dependabot update runs, and 2 Copilot runs. Table~\ref{tab:ci-runs} summarises the outcomes of \textit{Rust CI} by trigger, and Table~\ref{tab:ci-durations} reports the job timings on successful \texttt{develop} pushes.
+
+\begin{table}
+\centering
+\caption{\textit{Rust CI} workflow runs by trigger through 9~December 2026 (492 runs total). Pass rate is Success divided by Total.}\label{tab:ci-runs}
+\begin{tabular}{lrrrrrr}
+\toprule
+Trigger & Total & Success & Failure & Cancelled & Waiting & Pass rate \\
+\midrule
+Pull requests (\texttt{pull\_request}) & 427 & 297 & 130 & 0 & 0 & 69.6\,\% \\
+Pushes to \texttt{develop} (\texttt{push}) & 24 & 20 & 3 & 1 & 0 & 83.3\,\% \\
+Pushes to \texttt{main} (\texttt{push}) & 39 & 23 & 14 & 1 & 1 & 59.0\,\% \\
+Manual (\texttt{workflow\_dispatch}) & 2 & 1 & 1 & 0 & 0 & 50.0\,\% \\
+\midrule
+All \textit{Rust CI} runs & 492 & 341 & 148 & 2 & 1 & 69.3\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}
+\centering
+\caption{Execution time of successful jobs on pushes to \texttt{develop} ($n$ is the number of completed samples per job).}\label{tab:ci-durations}
+\begin{tabular}{lrrrrr}
+\toprule
+Job & $n$ & Median & Mean & Min & Max \\
+\midrule
+\textit{Security checks} & 22 & 24.0\,s & 25.0\,s & 20.0\,s & 34.0\,s \\
+\textit{Web checks} & 24 & 27.0\,s & 31.0\,s & 18.0\,s & 56.0\,s \\
+\textit{Rust checks} & 23 & 474.0\,s & 474.2\,s & 351.0\,s & 605.0\,s \\
+\textit{Container checks} & 23 & 371.0\,s & 372.0\,s & 253.0\,s & 524.0\,s \\
+\textit{Deploy development} & 22 & 51.0\,s & 54.3\,s & 48.0\,s & 75.0\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The pass rates reflect where defects are caught. Pull requests fail about 30\,\% of the time (69.6\,\% pass rate) because formatting, Clippy, SQLx, and contract regressions surface on branches before merge, which is what the PR gate is there for. Once code reaches \texttt{develop}, the pass rate climbs to 83.3\,\% (20 of 24 pushes), with two of the three failures coming from \textit{Security checks} and the third from the staging smoke check catching a stale simulator container (Section~\ref{sec:deploy-bluegreen}). The lower 59.0\,\% pass rate on \texttt{main} comes from the earlier trunk-based phase before ADR~0005, when \texttt{main} absorbed integration issues directly; the single waiting run (\texttt{47444106210} on \texttt{035ab97}) is a pre-ADR-0005 production deploy that was never approved.
+
+The wall-clock critical path on \texttt{develop} (\textit{Rust checks} $\rightarrow$ \textit{Container checks} $\rightarrow$ \textit{Deploy development}) takes roughly 15~minutes; the latest verified run (\texttt{48283252511} on \texttt{cb945cb}) ran in 16m\,09s. \textit{Security checks} and \textit{Web checks} finish in under a minute in parallel, so almost all of the wait is Rust compilation plus database-backed tests (median 7m\,54s) followed by Docker image builds and container end-to-end tests (median 6m\,11s). Once the bundle is packaged, the actual blue-green staging deploy and post-deploy acceptance tests take a median of 51.0\,s.

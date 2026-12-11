@@ -17,6 +17,7 @@ fn event(
 ) -> Envelope<contracts::core_events::DisruptionChanged> {
     Envelope::new(contracts::core_events::DisruptionChanged {
         disruption_id: id,
+        dated_trip_id: None,
         scopes: Vec::new(),
         kind: contracts::core_events::DisruptionKind::Other,
         status,
@@ -107,4 +108,38 @@ async fn with_no_broker_disruptions_are_still_created_and_their_events_wait_in_t
             .await
             .unwrap();
     assert_eq!(unpublished, 1);
+}
+
+#[sqlx::test]
+async fn automatic_event_keeps_the_planned_trip_and_identifies_only_the_delayed_date(pool: PgPool) {
+    setup(&pool).await;
+    let other_date = format!("{S1_PLANNED}@2026-11-17");
+    sqlx::query(
+        "INSERT INTO live_trips (dated_trip_id, planned_trip_id, service_date, line_id,
+            vehicle_id, state, activated_at, last_telemetry_at)
+         VALUES ($1, $2, '2026-11-17', 'S1', 'bus-01', 'active', now(), now())",
+    )
+    .bind(&other_date)
+    .bind(S1_PLANNED)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    delay(&pool, 301, ago(1)).await;
+    pass(&pool).await;
+
+    let payloads: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox WHERE subject = 'core.v1.disruption.changed'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0]["schema_version"], 1);
+    assert_eq!(
+        payloads[0]["data"]["scopes"],
+        serde_json::json!([{ "kind": "trip", "id": S1_PLANNED }])
+    );
+    assert_eq!(payloads[0]["data"]["dated_trip_id"], S1_TRIP);
+    assert!(automatic(&pool, &other_date).await.is_empty());
 }

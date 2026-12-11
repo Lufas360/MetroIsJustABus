@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::Event;
+use crate::{Event, validation::JourneyKind};
 
 /// What a disruption applies to (Brief p.7).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -46,6 +46,9 @@ pub enum DisruptionStatus {
 pub struct DisruptionChanged {
     pub disruption_id: Uuid,
     pub scopes: Vec<DisruptionScope>,
+    /// Exact service instance when known. The corresponding trip scope keeps its planned ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dated_trip_id: Option<String>,
     pub kind: DisruptionKind,
     pub status: DisruptionStatus,
     pub source: DisruptionSource,
@@ -100,6 +103,36 @@ pub struct PassRenewal {
     pub account_id: Uuid,
     pub attempt: u8,
     pub outcome: RenewalOutcome,
+    /// UTC time of the next charge. Set only for `retry_scheduled` (011 research R11). Added
+    /// after version 1 was drafted, so it is optional and the version stays 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt_at: Option<DateTime<Utc>>,
+}
+
+/// Namespace of the deterministic `core.v1.pass.renewal` event ids. Never change it.
+pub const PASS_EVENT_NAMESPACE: Uuid = Uuid::from_u128(0x6d65_7472_6f69_7361_6275_7300_0011_0001);
+
+/// The event id of one renewal decision: the same pass, period, attempt and outcome always
+/// give the same id, so a redelivered or repeated step is the same event (FR-35, PAS-009).
+pub fn pass_event_id(
+    ticket_id: Uuid,
+    period_no: u32,
+    attempt: u8,
+    outcome: RenewalOutcome,
+) -> Uuid {
+    let mut name = Vec::with_capacity(16 + 4 + 1 + 16);
+    name.extend_from_slice(ticket_id.as_bytes());
+    name.extend_from_slice(&period_no.to_be_bytes());
+    name.push(attempt);
+    name.extend_from_slice(
+        match outcome {
+            RenewalOutcome::Renewed => "renewed",
+            RenewalOutcome::RetryScheduled => "retry_scheduled",
+            RenewalOutcome::Expired => "expired",
+        }
+        .as_bytes(),
+    );
+    Uuid::new_v5(&PASS_EVENT_NAMESPACE, &name)
 }
 
 impl Event for PassRenewal {
@@ -107,6 +140,26 @@ impl Event for PassRenewal {
     const VERSION: u16 = 1;
     fn subject(&self) -> String {
         "core.v1.pass.renewal".into()
+    }
+}
+
+/// A ticket was validated as a journey: a `first` validation or a transfer (QRV-014). Not
+/// written for rescans or rejections. Carries no account id and no token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketValidated {
+    pub validation_id: i64,
+    pub ticket_id: Uuid,
+    pub kind: JourneyKind,
+    pub bus_id: String,
+    pub validated_at: DateTime<Utc>,
+    pub valid_until: DateTime<Utc>,
+}
+
+impl Event for TicketValidated {
+    const TYPE: &'static str = "core.ticket_validated";
+    const VERSION: u16 = 1;
+    fn subject(&self) -> String {
+        "core.v1.ticket.validated".into()
     }
 }
 
@@ -118,6 +171,7 @@ mod tests {
     fn changed(starts_at: Option<&str>, ends_at: Option<&str>) -> DisruptionChanged {
         DisruptionChanged {
             disruption_id: Uuid::from_u128(1),
+            dated_trip_id: None,
             scopes: vec![DisruptionScope::Trip("S1-out.wd.1".into())],
             kind: DisruptionKind::Delay,
             status: DisruptionStatus::Active,

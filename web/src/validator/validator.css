@@ -1,0 +1,23 @@
+.validator-page { height:100%; overflow:auto; max-width:40rem; margin:0 auto; padding:1rem; }
+.validator-page h1 { margin:0; font-size:1.5rem; }
+.validator-page button { cursor:pointer; min-height:2.75rem; border:1px solid #b9c9db; border-radius:.4rem; padding:.6rem .85rem; background:white; color:#172b4d; font:inherit; }
+.validator-page button:disabled { opacity:.55; cursor:default; }
+.validator-page button:focus-visible,.validator-page input:focus-visible,.validator-page summary:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
+.validator-page label { display:grid; gap:.4rem; }
+.validator-page input { min-width:0; padding:.65rem; border:1px solid #b9c9db; border-radius:.35rem; font:inherit; }
+.validator-setup { display:grid; gap:1rem; margin:2rem auto; padding:1.5rem; max-width:26rem; background:white; border:1px solid #dbe3ec; border-radius:.7rem; }
+.validator-setup p { margin:0; }
+.validator-setup [role=alert],.validator-notice { padding:1rem; border-left:4px solid #b32b31; background:#fff1f1; }
+.validator-notice p { margin:0 0 .75rem; }
+.validator-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1rem; }
+.validator-camera { background:#172b4d; border-radius:.6rem; overflow:hidden; }
+.validator-camera video { display:block; width:100%; height:min(45vh,24rem); object-fit:cover; }
+.validator-result { min-height:11rem; margin:1rem 0; padding:1.25rem; text-align:center; background:white; border:2px solid #dbe3ec; border-radius:.6rem; }
+.validator-result h2 { margin:0 0 .5rem; font-size:2.25rem; }
+.validator-result p { margin:.4rem 0 .8rem; font-size:1.15rem; }
+.validator-result[data-state=accepted] { color:white; background:#1c6b35; border-color:#1c6b35; }
+.validator-result[data-state=rejected] { color:white; background:#a3262c; border-color:#a3262c; }
+.validator-result[data-state=outage],.validator-result[data-state=problem] { background:#fff5db; border-color:#b7791f; }
+.validator-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.75rem; }
+.validator-manual form { display:grid; gap:.75rem; margin-top:.75rem; }
+.validator-manual summary { cursor:pointer; padding:.5rem 0; }

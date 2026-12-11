@@ -54,3 +54,21 @@ paths = [
 regexes = [
   '''^validation_e2e\.py$''',
 ]
+
+[[allowlists]]
+description = "Task description phrase matched by generic-api-key in 015 failure and load tests"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^specs/015-failure-and-load-tests/tasks\.md$''',
+]
+regexes = [
+  '''^pass/fail/unverified$''',
+]
+[[allowlists]]
+description = "Verified core-api binary SHA-256 in the 009c validation evidence"
+condition = "AND"
+regexTarget = "secret"
+commits = ["dc9ce6d69a75720f1f5312dd11017026c6b677e5"]
+paths = ['''^docs/evidence/ai-log\.csv$''']
+regexes = ['''^ca518579a44bea6bcbdf4e6e0c06db68759da722ce7261bda95bcf74b9ba659e$''']

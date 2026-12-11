@@ -56,6 +56,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://metro:metro@127.0.0.1:5432/core
+      # Keep target/ small: the runner ran out of disk while linking (no debuginfo, no incremental data).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -75,6 +78,15 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Unit and documentation tests
         run: cargo test --workspace --locked
+      - name: Verify retention migration with NATS 2.11
+        run: |
+          docker run -d --name metro-retention-ci -p 127.0.0.1:4222:4222 nats:2.11-alpine -js -m 8222
+          trap 'docker rm -f metro-retention-ci >/dev/null' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec metro-retention-ci wget -q -O- http://127.0.0.1:8222/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          NATS_TEST_CONTAINER=metro-retention-ci NATS_URL=nats://127.0.0.1:4222 cargo test -p telemetry-gateway --test retention --locked -- --ignored
       - name: Build all service binaries
         run: cargo build --workspace --locked
       - name: Service integration and failure tests
@@ -128,10 +140,16 @@ jobs:
         run: docker compose build
       - name: Start and validate the system
         run: |
+          docker compose up -d --no-build --wait --wait-timeout 120 postgres
+          bash scripts/provision-databases.sh
           docker compose up -d --no-build --wait --wait-timeout 120
           python3 scripts/smoke.py
           # Accounts, roles and device keys through the published contract (feature 002).
           python3 scripts/auth_e2e.py
+          # Gateway adopts core-owned device keys, including immediate revocation (003).
+          python3 scripts/telemetry_auth_e2e.py
+          python3 scripts/simulator_e2e.py --outages
+          python3 scripts/provision_e2e.py
           # Network and schedules through the published contract (feature 001).
           python3 scripts/network_e2e.py
           # Core must keep serving while supporting components are down (NFR-10, NET-024).
@@ -146,15 +164,7 @@ jobs:
       - name: Package the tested images and deployment configuration
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         run: |
-          mkdir -p artifacts/scripts
-          images=$(docker compose config --images | sort -u)
-          echo "$images"
-          docker save $images > artifacts/images.tar
-          cp -r compose.yaml deploy artifacts/
-          cp scripts/deploy.sh scripts/smoke.py artifacts/scripts/
-          printf '%s\n' "$IMAGE_TAG" > artifacts/source-sha
-          cd artifacts
-          sha256sum images.tar > images.tar.sha256
+          bash scripts/package-local.sh artifacts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         with:
@@ -172,7 +182,7 @@ jobs:
 
   deploy-development:
     name: Deploy development
-    needs: [checks, containers]
+    needs: [security, checks, containers]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.ENABLE_DEV_DEPLOY == 'true'
     runs-on: [self-hosted, Linux, X64, metro-dev]
     environment: development
@@ -218,7 +228,7 @@ jobs:
   # the person who triggered the run). The runner on the production VM only runs this job.
   deploy-production:
     name: Deploy production
-    needs: [checks, containers]
+    needs: [security, checks, containers]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_PROD_DEPLOY == 'true'
     runs-on: [self-hosted, Linux, X64, metro-prod]
     environment:

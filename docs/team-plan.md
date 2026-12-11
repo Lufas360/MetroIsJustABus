@@ -17,7 +17,7 @@ delivers it**, so the tick merges with the work. Do not tick on intent.
 | --- | --- |
 | Spec | `spec.md` is approved at the `review-spec` gate by the named reviewer |
 | Plan | `plan.md` and its contracts (`crates/contracts`, API, events) are approved by one reviewer (H4). **Others may code against the contract from here.** |
-| Built | Implementation merged to `main` with tests and CI green, and an `ai-log.csv` row exists |
+| Built | Implementation merged to `develop` with tests and CI green, and an `ai-log.csv` row exists |
 | Dev | Running on the development deployment and verified there (smoke or the feature's own check). Only after M2 deployment exists |
 
 "Start after" names the box someone else must see ticked before beginning the dependent
@@ -43,7 +43,7 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 
 #### Foundation
 - **001 network-and-schedules** [Simão] | Start after: none
-  - [ ] Spec  - [ ] Plan  - [x] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [x] Dev
 - **002 auth-roles-devices** [Miguel] | Start after: none
   - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **014 deployment-pipeline** [Luís] | Start after: none (`ci.yml` exists)
@@ -55,33 +55,33 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
   - Spec must enforce the 002 access matrix (FR-43): telemetry ingest is `Dv(bus)`, verified through `POST /internal/v1/device-keys/verify` with the 120 s stale-if-error rule, and the device id must equal the telemetry `vehicle_id` (`specs/002-auth-roles-devices/contracts/`).
   - Spec must use the 001 dated trip id as the telemetry `trip_id`: `{planned_trip_id}@{service_date}`, where a trip after midnight uses the service date of its table (`specs/001-network-and-schedules/contracts/identifiers.md`).
 - **004 live-tracking-delays** [Simão] | Start after: 001 Built, 003 Plan
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **005 disruptions** [Simão] | Start after: 004 Built
-  - [ ] Spec  - [ ] Plan  - [ ] Built (auto + operator)  - [ ] Dev
-- **012 occupancy** [Simão] | Start after: 003 Built, 004 Built
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built (auto + operator)  - [ ] Dev
+- **012 occupancy** [Simão] | Start after: 003 Built, 004 Built (built before 003 by owner decision, `specs/012-occupancy/plan.md` Complexity Tracking)
+  - [x] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 
 #### Tickets and payments
 - **006b payment-mock** [Ivo] | Start after: none
-  - [ ] Spec  - [ ] Plan (U4)  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan (U4)  - [x] Built  - [ ] Dev
 - **006 ticket-purchase** [Miguel] | Start after: 002 Built, 006b Plan; Built requires 006b Built
   - [ ] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 - **007 qr-validation** [Miguel API, Luís UI] | Start after: 002 Built, 006 Built (API); API Plan for the validator UI
-  - [ ] Spec  - [ ] Plan  - [ ] API Built  - [ ] Validator UI Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] API Built  - [x] Validator UI Built  - [ ] Dev
 - **011 passes-renewal** [Miguel] | Start after: 006 Built, 008 Plan
   - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
 - **013 audit-and-history** [Miguel] | Start after: 002 Built
-  - [ ] Spec  - [ ] Plan  - [ ] Built  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built  - [ ] Dev
 
 #### Notifications
 - **008 notifications-inbox** [Ivo] | Start after: U3 (event contracts); FR-34 disruption matching needs 005 Plan
-  - [ ] Spec  - [ ] Plan  - [ ] Built (MVP)  - [ ] Renewal events wired (after 011 Built)  - [ ] Dev
+  - [x] Spec  - [x] Plan  - [x] Built (MVP)  - [x] Renewal events wired (after 011 Built)  - [ ] Dev
   - Spec must enforce the 002 access matrix (FR-43): subscription and inbox routes are `Pa` (a passenger reaches only their own), verified by session signature with `platform::auth` and `AUTH_SESSION_SECRET`; health routes stay public.
 
 #### Web
 - **009 passenger-web** [André] | Start after: 001 Plan; each slice below has its own gate
   - [ ] Spec  - [ ] Plan
-  - [ ] 009a map + browsing Built (needs U1, 004 Plan)
+  - [x] 009a map + browsing Built (needs U1, 004 Plan)
   - [ ] 009b account + purchase + QR Built (needs 002 Plan, 006 Plan)
   - [ ] 009c inbox Built (needs 008 Plan)
   - [ ] 009d passes, occupancy label, timezone Built (needs 011 Plan, 012 Plan)
@@ -89,8 +89,8 @@ Owner in brackets. Each feature has four boxes: Spec, Plan, Built, Dev.
 - **010 admin-console** [Luís] | Start after: 002 Built, 001 Plan; each area needs its API Plan
   - [ ] Spec  - [ ] Plan
   - [ ] Network + disruptions pages Built (005)
-  - [ ] Tickets + devices pages Built (006, 002)
-  - [ ] Fleet map + occupancy dashboard Built (004, 012)
+  - [x] Tickets + devices pages Built (006, 002)
+  - [x] Fleet map + occupancy dashboard Built (004, 012)
   - [ ] Audit page Built (013)
   - [ ] Dev
 
