@@ -60,6 +60,8 @@ Staging deploy (\texttt{develop}) & Blue-green switch + live \texttt{network\_e2
 \end{tabular}}
 \end{table}
 
+In the 24-push historical sample, 20 complete workflows succeeded and 22 staging deployments succeeded. In two runs, the staging deployment passed even though the workflow failed its security check.
+
 For host-level blue-green switching (ADR~0004), 10\,req/s zero-downtime probes recorded on 2026-12-04 passed 446/446 and 1\,350/1\,350 requests on staging (including a rejected release), 236/236 on production and 432/432 during local rollback. Two live evidence items are still open at this snapshot. \textit{[PENDING: Feature 015 (\texttt{scripts/failure\_load\_e2e.py} and \texttt{scripts/load\_e2e.py}) quantitative latency, error-rate and recovery-time numbers measured on deployed infrastructure to substantiate NFR-10, NFR-12 and NFR-13.]} The \texttt{develop} $\rightarrow$ \texttt{main} release was merged as \texttt{652959b} (PR~\#155, 2026-12-11). \textit{[PENDING: production deploy run URL, deployed \texttt{current-sha} and production rollback outcome for that release under ADR~0005.]}
 
 \subsection{Representative Development Cases}
