@@ -48,6 +48,55 @@ async function passages() {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('stop schedules (FR-01, FR-01.4, NET-012, NFR-11)', () => {
+  it('uses the full trip to find a diversion at a different stop and excludes cancelled departures', async () => {
+    const start = '2026-07-01T22:30:00Z'
+    const later = '2026-07-01T23:40:00Z'
+    const destination = { ...stop, stop_id: 'destination', position: 2 }
+    const cancelled = trip('cancelled', start)
+    const diverted = trip('diverted', start)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-01T22:00:00Z'))
+    server(url => {
+      if (url.pathname.endsWith('/disruptions')) return response({
+        next_cursor: null, automatic_may_be_out_of_date: false,
+        items: [
+          { id: 'a', kind: 'cancellation', dated_trip_id: cancelled.dated_trip_id,
+            description: 'Supressão confirmada', scopes: [{ kind: 'trip', id: 'cancelled' }], starts_at: start, ends_at: null },
+          { id: 'b', kind: 'diversion', dated_trip_id: null, description: 'Percurso alternativo',
+            scopes: [{ kind: 'stop', id: 'destination' }], starts_at: later, ends_at: null },
+        ],
+      })
+      if (url.searchParams.has('stop')) return response(answer([cancelled, diverted]))
+      return response(answer([cancelled, { ...diverted, stop_times: [...diverted.stop_times,
+        { ...destination, expected_at: later, expected_local: later }] }]))
+    }, [stop, destination])
+    await selectStop()
+    const heading = await screen.findByRole('heading', { name: /partidas/i })
+    const departures = within(heading.parentElement!)
+    expect(await departures.findByText(/Percurso alternativo/)).toBeTruthy()
+    expect(heading.parentElement!.querySelectorAll('time')).toHaveLength(1)
+    expect(await within(await passages()).findByText(/Supressão confirmada/)).toBeTruthy()
+  })
+
+
+  it('keeps scheduled stop calls when the disruption request times out', async () => {
+    const timeout = new AbortController()
+    const originalTimeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+      ms === 10_000 ? timeout.signal : originalTimeout(ms))
+    const expected = '2026-07-01T22:30:00Z'
+    server((url, signal) => {
+      if (url.pathname.endsWith('/disruptions')) return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+      return response(answer([trip('available', expected)]))
+    })
+    await selectStop()
+    const scheduled = await passages()
+    expect(scheduled.querySelector('time')?.dateTime).toBe(expected)
+    await act(async () => { timeout.abort(new DOMException('Timed out', 'TimeoutError')) })
+    expect(await screen.findByText(/avisos de serviço podem estar desatualizados/)).toBeTruthy()
+    expect(scheduled.querySelector('time')?.dateTime).toBe(expected)
+  })
 
   it('excludes the terminal occurrence from next departures and keeps its arrival details', async () => {
     const earlier = '2026-07-01T06:05:00Z'

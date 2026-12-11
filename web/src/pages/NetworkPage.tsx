@@ -32,7 +32,7 @@ function Schedule({ lineId, variant, initialStopId = '', date }: { lineId: strin
           aria-controls={selected && date ? 'selected-stop-schedule' : undefined}
           onClick={() => setStopId(selected ? '' : stop.stop_id)}>{stop.name}</button>
         {selected && date && <div id="selected-stop-schedule" className="timetable-stop-schedule">
-          <StopSchedule station={stop.name} variants={[variant]}
+          <StopSchedule station={stop.name} variants={[variant]} showDisruptions
             key={date} stopId={stop.stop_id} lineId={lineId} variantId={variant.id} date={date} />
         </div>}
       </li>
