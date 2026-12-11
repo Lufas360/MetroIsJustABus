@@ -1,6 +1,3 @@
-import { useDisruptions } from '../api/disruptions'
-import DisruptionNotices from '../components/DisruptionNotices'
-import { journeyAlerts } from './disruptionApplicability'
 import { destinationTime } from '../api/stopTimes'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SubmitEvent } from 'react'
 import { api } from '../api/client'
@@ -47,7 +44,6 @@ function JourneyHero({ children }: { children: ReactNode }) {
 
 function Results({ query }: { query: Query }) {
   const board = useRef<HTMLElement>(null)
-  const disruptions = useDisruptions(query.lines.length > 0)
   const load = useCallback(async (signal: AbortSignal) => Promise.all(query.lines.map(async (line) =>
     ({ line, answer: await api.lineTrips(line.id, query.date, signal) }))), [query])
   const { result, retry } = useRequest(load, 'Uma linha da pesquisa já não está disponível.')
@@ -70,12 +66,10 @@ function Results({ query }: { query: Query }) {
     <p>Data de serviço: {query.date}. Hora de Lisboa.</p>
     {result.state === 'loading' && <p role="status">A pesquisar viagens diretas…</p>}
     {result.state === 'error' && <Failure message={result.message} retry={retry} />}
-    {disruptions.stale && <p role="status">{disruptions.failed ? 'Não foi possível atualizar os avisos de serviço.' : 'As perturbações automáticas podem estar desatualizadas.'}</p>}
     {result.state === 'ready' && (() => {
       const journeys = directJourneys(result.data, query.origin.id, query.destination.id)
       const nextDeparture = query.date === localDate.format(new Date())
-        ? journeys.find(({ origin, trip }) => Date.parse(origin.expected_at) >= Date.now()
-          && !journeyAlerts(disruptions.items, trip).some(alert => alert.kind === 'cancellation')) : undefined
+        ? journeys.find(({ origin }) => Date.parse(origin.expected_at) >= Date.now()) : undefined
       const missing = result.data.filter(({ answer }) => answer.availability === 'no_timetable')
       return <>
         {missing.length > 0 && <p role="status">Sem horário aplicável à data para: {missing.map(({ line }) => line.code).join(', ')}.</p>}
@@ -86,7 +80,6 @@ function Results({ query }: { query: Query }) {
             <ol className="journey-results" aria-label="Viagens diretas">{journeys.map(({ line, trip, origin, destination, durationSeconds }) =>
               <li key={`${trip.dated_trip_id}-${origin.position}-${destination.position}`} style={{ '--line-color': line.color } as CSSProperties}>
                 <h3><span className="line-color" style={{ backgroundColor: line.color }} aria-hidden="true" />{line.code} — {line.name}</h3>
-                <DisruptionNotices alerts={journeyAlerts(disruptions.items, trip)} />
                 {origin === nextDeparture?.origin && <strong className="next-departure">Próxima partida prevista</strong>}
                 <dl className="journey-times">
                   <div><dt>Saída na origem</dt><dd><JourneyTime at={origin.expected_at} serviceDate={query.date} /></dd></div>
