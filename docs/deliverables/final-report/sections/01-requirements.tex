@@ -1,15 +1,15 @@
 \section{Problem Analysis and Requirements Engineering}\label{sec:requirements}
 
 \subsection{Problem and Domain}
-The brief asks for a distributed system for an urban bus network and its passenger services. We modelled it on the Coimbra Metrobus (\emph{Sistema de Mobilidade do Mondego}), operated by Metro Mondego: five lines (Suburbano~1/2, Urbano~1/2/3) and about 42 stations. Passengers follow live buses, buy virtual QR tickets, validate them on board and receive notifications. Simulated buses report position, stop events and passenger counts.
+The challenge is to build a distributed system for an urban bus network and its passenger services. We modelled it on the Coimbra Metrobus (\emph{Sistema de Mobilidade do Mondego}), operated by Metro Mondego: five lines (Suburbano~1/2, Urbano~1/2/3) and about 42 stations. Passengers follow live buses, buy virtual QR tickets, validate them on board and receive notifications. Simulated buses report position, stop events and passenger counts.
 
 The actors are the passenger, operator, administrator, bus (device), validator (device) and the teaching staff. Network data comes from OpenStreetMap (stops and route shapes) and the Metro Mondego NeTEx dataset (stop order, trips, times), checked against the official timetable PDFs (\texttt{D-15}, \texttt{FR-01.5}).
 
 \subsection{Elicitation Process}
 Elicitation was agent-assisted and human-decided:
 \begin{itemize}
-\item \textbf{2026-10-06:} Codex read the brief and produced a first inventory (\texttt{FR-01}--\texttt{FR-08}, \texttt{NFR-01}--\texttt{NFR-07}, \texttt{PROC-01}) plus open questions.
-\item \textbf{2026-10-16:} Claude Code analysed the brief section by section, interviewed the team one decision at a time and wrote \texttt{docs/requirements.md}.
+\item \textbf{2026-10-06:} Codex read the challenge description and produced a first inventory (\texttt{FR-01}--\texttt{FR-08}, \texttt{NFR-01}--\texttt{NFR-07}, \texttt{PROC-01}) plus open questions.
+\item \textbf{2026-10-16:} Claude Code analysed the challenge section by section, interviewed the team one decision at a time and wrote \texttt{docs/requirements.md}.
 \item \textbf{2026-10-19 to 10-27:} answers to the open questions Q1--Q5 became decisions \texttt{D-15}--\texttt{D-18}, new requirements and assumption \texttt{A-06}.
 \end{itemize}
 
@@ -20,7 +20,7 @@ This produced 17 ambiguities (\texttt{AMB-01}--\texttt{AMB-17}: 8 missing items,
 \caption{Key ambiguities and how they were resolved.}\label{tab:amb}
 \begin{tabularx}{\textwidth}{lXl}
 \toprule
-ID & Problem in the brief & Resolution \\
+ID & Problem in the challenge & Resolution \\
 \midrule
 \texttt{AMB-01} & No ticket types, prices or validity & \texttt{D-02}, \texttt{D-17}, \texttt{FR-18} \\
 \texttt{AMB-02} & Payment not mentioned & \texttt{D-04}, mock payment \\
@@ -37,7 +37,7 @@ ID & Problem in the brief & Resolution \\
 \end{table}
 
 \subsection{Requirement Catalogue}
-\texttt{docs/requirements.md} is the single source of truth. It holds 52 functional IDs (8 from the brief, 5 dotted \texttt{FR-01.x} and 39 refined \texttt{FR-09}--\texttt{FR-47}), 13 non-functional requirements and one process requirement (\texttt{PROC-01}, AI evidence). Table~\ref{tab:fr} groups the functional ones.
+\texttt{docs/requirements.md} is the single source of truth. It holds 52 functional IDs (8 from the challenge, 5 dotted \texttt{FR-01.x} and 39 refined \texttt{FR-09}--\texttt{FR-47}), 13 non-functional requirements and one process requirement (\texttt{PROC-01}, AI evidence). Table~\ref{tab:fr} groups the functional ones.
 
 \begin{table}
 \centering

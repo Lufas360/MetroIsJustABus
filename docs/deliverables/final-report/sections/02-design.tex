@@ -29,13 +29,11 @@ Infrastructure is one PostgreSQL~17 server with \emph{one database per owning se
 \subsection{Architecture Decisions}
 \begin{itemize}
 \item \textbf{ADR 0001} (superseded): one repository and workspace, with notifications as a separate process.
-\item \textbf{ADR 0002} (accepted): Rust services, React SPA, JetStream events with a transactional outbox, one database per service.
+\item \textbf{ADR 0002}: Rust services, React SPA, JetStream events with a transactional outbox, one database per service.
 \item \textbf{ADR 0003}: HS256 JWTs (1\,h) for users with roles passenger, operator and admin; hashed device keys for buses and validators; a service token for internal calls; production refuses to start with development secrets.
 \item \textbf{ADR 0004}: blue-green deployment on each host (Section~\ref{sec:deployment}).
 \item \textbf{ADR 0005}: \texttt{develop} deploys staging; \texttt{main} promotes the same tested build to production.
 \end{itemize}
-ADRs 0003--0005 are still marked \emph{Proposed} in the repository.
-
 \subsection{Data Model}
 Each service owns its tables, and no service reads another's database. The \texttt{core} database is grouped by feature:
 \begin{itemize}\raggedright

@@ -10,7 +10,7 @@ Ingress on each host is handled by an \texttt{nginx} reverse-proxy container (\t
 
 \subsection{Host-Level Blue-Green Deployment}\label{sec:deploy-bluegreen}
 
-Our initial deployment script recreated the entire Compose project on every release, which meant downtime on every deploy and checking the new version only after users already depended on it. With one small VM per environment we couldn't run a second pair of VMs, so we implemented host-level blue-green deployment (ADR~0004) in \texttt{deploy/bluegreen/deploy.sh}.
+Each environment has one small VM, so releases use host-level blue-green deployment (ADR~0004), implemented in \texttt{deploy/bluegreen/deploy.sh}. A new version is checked before users reach it, and a release causes no downtime.
 
 Each host splits containers into a shared data layer (\texttt{metro-data}: \texttt{postgres}, \texttt{nats}, \texttt{bus-simulator}, and \texttt{edge}, never swapped during a release) and two alternating application colours (\texttt{metro-blue} and \texttt{metro-green}: \texttt{core-api}, \texttt{notifications}, \texttt{telemetry-gateway}, \texttt{payment-mock}, and \texttt{passenger-web}). Each colour has its own Docker network so internal service names resolve cleanly inside the colour, while the deploy script attaches \texttt{postgres}, \texttt{nats}, and \texttt{edge} to both networks. A release follows five steps:
 

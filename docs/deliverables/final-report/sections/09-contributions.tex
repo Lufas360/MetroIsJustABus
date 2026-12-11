@@ -32,32 +32,4 @@ André Ramos & 1 (4 slices) & The whole passenger web app, delivered in four sli
 
 The plan gave every member a final window (Dec 2--8) for bug fixing, evidence and defense preparation. It also set a drop order for overload: operator disruption editing first, then notification matching beyond disruptions, then admin pages other than network and disruptions. These are planned estimates; the plan itself states that durations are ``estimates, not measured effort''.
 
-\subsection{Repository Activity}
-Table~\ref{tab:contrib} counts activity on \texttt{develop} at \texttt{b43c540}. Each member's Git identities were merged. A pull request is attributed to the author of most of its branch commits, since all branches live in one repository.
-
-\begin{table}
-\centering
-\caption{Commits and merged pull requests on \texttt{develop} per member.}\label{tab:contrib}
-\begin{tabular}{lrr}
-\toprule
-Member & Commits & Merged PRs authored \\
-\midrule
-Simão Cavaleiro & 103 & 11 \\
-Luís Henriques & 92 & 20 \\
-Miguel Santos & 92 & 13 \\
-Ivo Freire & 28 & 8 \\
-André Ramos & 17 & 8 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-These numbers have clear limits:
-\begin{itemize}
-\item Commit counts include merge commits and say nothing about the size or difficulty of a change.
-\item Members committed differently: some made many small commits, others few large ones.
-\item Who reviewed each pull request is recorded on GitHub, not in the repository, so reviews are not counted here.
-\item \texttt{ai-log.csv} has no author column, and \texttt{git blame} is distorted by a commit that re-added older rows. We therefore do not attribute log rows to members.
-\item Actual effort was not measured (Section~\ref{sec:metrics}), so Table~\ref{tab:effort} shows the planned split, not hours spent.
-\end{itemize}
-
 \textit{[PENDING: each member's sign-off of this section before the final freeze.]}

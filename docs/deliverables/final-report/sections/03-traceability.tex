@@ -1,9 +1,9 @@
 \section{End-to-End Traceability}\label{sec:traceability}
 
 \subsection{Mechanism}
-Every requirement ID travels with the work from the brief to the deployed system:
+Every requirement ID travels with the work from the challenge to the deployed system:
 \begin{enumerate}
-\item \textbf{Brief $\rightarrow$ ID.} \texttt{docs/requirements.md} restates the brief as numbered requirements. Each has a source (brief page or decision) and a proposed verification. Refined requirements name their parent (e.g. ``Bus telemetry, refines \texttt{FR-02}, \texttt{FR-05}'').
+\item \textbf{Challenge $\rightarrow$ ID.} \texttt{docs/requirements.md} restates the challenge as numbered requirements. Each has a source (challenge page or decision) and a proposed verification. Refined requirements name their parent (e.g. ``Bus telemetry, refines \texttt{FR-02}, \texttt{FR-05}'').
 \item \textbf{ID $\rightarrow$ decision.} The decision log links each \texttt{D-xx} to the IDs it affects.
 \item \textbf{ID $\rightarrow$ spec.} Each Spec Kit feature (\texttt{specs/NNN-name/}) lists the requirements it covers. User stories justify their priority by requirement, and acceptance scenarios use feature-local IDs (e.g. \texttt{QRV-010} for validation).
 \item \textbf{Spec $\rightarrow$ contract and tasks.} Contracts live in each feature's \texttt{contracts/} folder and as typed code in \texttt{crates/contracts}. Tasks in \texttt{tasks.md} name the file, the test and the IDs they satisfy.
