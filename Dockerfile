@@ -1,4 +1,4 @@
-FROM rust:1.93.0-bookworm AS builder
+FROM rust:1.100.1-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates crates
